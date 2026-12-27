@@ -236,7 +236,7 @@ export class CombatSystem {
   private release(n: Npc) {
     const L = n.r.launch; n.r.launch = null; n.r.hold = 0; if (!L) return; this.knock(n, L.vel, L.at); if (n.ragdoll && Math.abs(L.spin) > 1) n.ragdoll.spin(L.spin);
   }
-  knock(n: Npc, vel: Vector3, at?: Vector3) { this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
+  knock(n: Npc, vel: Vector3, at?: Vector3) { n.met = null; n.rush.set(0, 0, 0); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
   blast(c: Vector3, r: number, dv: number) {
     for (const n of this.npcs) { const d = n.pos.clone().setY(n.pos.y + 0.9).sub(c), l = d.length(); if (l > r) continue; d.divideScalar(l || 1); d.y = Math.max(0.3, d.y); this.struck(n, d.normalize(), dv * (1 - l / r) + 1, c, true); }
   }
@@ -255,13 +255,8 @@ export class CombatSystem {
   contact(c: Contact) {
     for (const [a, b] of [[c.a, c.b], [c.b, c.a]] as const) {
       if (a.type === 'ragdoll' && a.part < 3) {
-        const n = a.ref as Npc, r = n.ragdoll, bd = r?.bodies[a.part]; if (!r || !bd || r.numb > 0 || c.speed < 3.5) continue;
-        if (a.part === 2) r.stun = Math.max(r.stun, Math.min(1.2, c.speed * 0.09)); const v = this.g.phys.preVel.get(bd.handle), sp = c.speed; if (sp < 6 || !v) continue; r.numb = 0.15; const go = v.clone(), dir = go.clone().normalize();
-        this.g.bus.emit('debrisHit', { p: n.pose.p[1].clone(), energy: 60 * sp * sp, material: 'flesh' });
-        if (n.hostile && n.byPlayer) { n.hp -= sp * 1.6; if (n.hp <= 0 && !n.ko) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); } }
-        if (b.type === 'structure' || b.type === 'landmark') this.splat(n, go, dir, sp, b.type === 'structure' ? b.ref.spec.material : b.ref.mat);
-        else if (b.type === 'prop') { const q = b.ref as Prop; if (sp > 7 && !q.held) { this.g.props.hit(q, n.pose.p[1].clone().addScaledVector(dir, 0.3), dir, 75 * n.scale ** 3 * sp * sp, n.byPlayer); if (q.type.mass > 150) this.g.bus.emit('splat', { p: n.pose.p[1].clone(), dir, strength: clamp(sp / 20, 0.3, 1.5), speed: sp, material: q.type.mat, through: false }); } }
-        else if (b.type === 'npc' && b.ref !== n) { this.struck(b.ref, dir.clone().setY(Math.max(dir.y, 0.15)).normalize(), sp * 0.7 * n.scale, n.pose.p[1].clone(), n.byPlayer); this.g.bus.emit('splat', { p: n.pose.p[1].clone(), dir, strength: clamp(sp / 20, 0.3, 1.5), speed: sp, material: 'flesh', through: false }); }
+        const n = a.ref as Npc, r = n.ragdoll, bd = r?.bodies[a.part]; if (!r || !bd || r.numb > 0 || c.speed < 3.5 || b.ref === n) continue; // its own arms do not count
+        if (a.part === 2) r.stun = Math.max(r.stun, Math.min(1.2, c.speed * 0.09)); const v = this.g.phys.preVel.get(bd.handle); if (c.speed >= 6 && v) this.crash(n, b, v, c.speed);
       }
       if (a.type === 'shard' && (b.type === 'npc' || (b.type === 'ragdoll' && b.ref.ragdoll?.numb <= 0))) { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle); if (v && c.speed > 4) { if (b.type === 'ragdoll') b.ref.ragdoll.numb = 0.15; this.struck(b.ref, v.clone().normalize(), clamp((c.speed * 2 * d.mass) / (d.mass + 80), 0, 22), V().copy(d.body.translation()), true); } }
       if (a.type === 'shard' && (b.type === 'ground' || b.type === 'structure')) { const d = a.ref, sp = c.speed; if (sp > 3) { const p = V().copy(d.body.translation()); this.g.bus.emit('debrisHit', { p, energy: c.energy, material: d.mat }); if (sp > 7 && d.area > 0.8) this.g.fx.dust(p, 1, 0.9, V(0, 0.3, 0), d.mat); this.g.destruct.landed(d, c.energy); } }
@@ -269,6 +264,22 @@ export class CombatSystem {
     }
   }
 
+  /** Looks one step ahead of a flying body: an arm that arrives first stops the trunk through its joints, and then no hard contact is ever reported. */
+  private ahead(n: Npc, dt: number) {
+    const r = n.ragdoll!; if (r.numb > 0) return; const b = r.bodies[1], v = this.fly.copy(b.linvel()); if (v.lengthSq() >= n.rush.lengthSq()) n.rush.copy(v); else v.copy(n.rush.multiplyScalar(Math.exp(-3 * dt))); const s = v.length(); if (s < 8) return; // what it came with, not what a leading arm has left of it
+    const d = this.flyD.copy(v).divideScalar(s), h = this.g.phys.ray(n.pose.p[1], d, s * dt + 0.4 * n.scale, G.STATIC | G.PROP | G.NPC, b); if (!h?.owner || h.owner.type === 'ground' || h.owner.type === 'ragdoll' || h.owner.ref === n.met) return;
+    const sp = -(v.x * h.n.x + v.y * h.n.y + v.z * h.n.z); if (sp > 7) { this.crash(n, h.owner, v, sp); if (h.owner.type === 'prop') { n.met = h.owner.ref; r.numb = 0.03; } }
+  }
+  private fly = V(); private flyD = V();
+  /** A flying body met something. */
+  private crash(n: Npc, b: Owner, v: Vector3, sp: number) {
+    const r = n.ragdoll!; r.numb = 0.15; n.rush.set(0, 0, 0); const go = v.clone(), dir = go.clone().normalize();
+    this.g.bus.emit('debrisHit', { p: n.pose.p[1].clone(), energy: 60 * sp * sp, material: 'flesh' });
+    if (n.hostile && n.byPlayer) { n.hp -= sp * 1.6; if (n.hp <= 0 && !n.ko) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); } }
+    if (b.type === 'structure' || b.type === 'landmark') this.splat(n, go, dir, sp, b.type === 'structure' ? b.ref.spec.material : b.ref.mat);
+    else if (b.type === 'prop') { const q = b.ref as Prop; if (sp > 7 && !q.held) { this.g.props.hit(q, n.pose.p[1].clone().addScaledVector(dir, 0.3), dir, 75 * n.scale ** 3 * sp * sp, n.byPlayer); if (q.type.mass > 150) this.g.bus.emit('splat', { p: n.pose.p[1].clone(), dir, strength: clamp(sp / 20, 0.3, 1.5), speed: sp, material: q.type.mat, through: false }); } }
+    else if (b.type === 'npc' && b.ref !== n) { this.struck(b.ref, dir.clone().setY(Math.max(dir.y, 0.15)).normalize(), sp * 0.7 * n.scale, n.pose.p[1].clone(), n.byPlayer); this.g.bus.emit('splat', { p: n.pose.p[1].clone(), dir, strength: clamp(sp / 20, 0.3, 1.5), speed: sp, material: 'flesh', through: false }); }
+  }
   /** A body driven into a wall. Slow enough and it folds against it and slides down; fast enough and it goes straight through. */
   private splat(n: Npc, v: Vector3, dir: Vector3, sp: number, mat: Mat) {
     const r = n.ragdoll!, at = n.pose.p[1].clone().addScaledVector(dir, 0.2), { destruct, fx, bus } = this.g, hard = sp > 17; if (sp < 8) return;
@@ -319,6 +330,7 @@ export class CombatSystem {
       if (n.state === 'ragdoll') {
         n.t += dt; const held = this.g.interact.held(0)?.ref === n || this.g.interact.held(1)?.ref === n;
         const r = n.ragdoll;
+        if (r && !held) this.ahead(n, dt);
         if (r && !held) { if (r.standing || n.t > 12) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
         if (!n.ragdoll && (n.state as string) === 'ragdoll') { if (n.hostile && n.hp <= 0) n.go('ko'); else this.beginGetup(n); } // its body was needed elsewhere: the beaten stay beaten
       } else if (n.state === 'ko') { n.t += dt; if (!n.ragdoll && n.t < 5) this.sag(n, dt); if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
@@ -369,7 +381,7 @@ export class CombatSystem {
     this.camps.forEach((c, i) => {
       const d = c.p.distanceTo(p), mine = this.npcs.filter((n) => n.squad === i && n.state !== 'ko');
       if (c.active && !mine.length) { c.active = false; c.cool = 80; }
-      if (!c.active) { c.cool -= dt; if (d < 78 && d > 18 && c.cool <= 0 && this.hostiles.length + c.kinds.length <= this.maxEnemies + 2 && (d > 64 || !this.sees(c.p))) { c.active = true; c.kinds.forEach((k, j) => { const q = this.clear(c.p.x + Math.cos(j * 1.7) * 2.6, c.p.z + Math.sin(j * 1.7) * 2.6); this.spawn(k, q.x, q.z, i); }); } }
+      if (!c.active) { c.cool -= dt; if (d < 100 && d > 18 && c.cool <= 0 && this.hostiles.length + c.kinds.length <= this.maxEnemies + 2 && (d > 88 || !this.sees(c.p))) { c.active = true; c.kinds.forEach((k, j) => { const q = this.clear(c.p.x + Math.cos(j * 1.7) * 2.6, c.p.z + Math.sin(j * 1.7) * 2.6); this.spawn(k, q.x, q.z, i); }); } }
     });
   }
 }

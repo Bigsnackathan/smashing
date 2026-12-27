@@ -30,7 +30,7 @@ export class Npc {
   pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; readonly scale: number; look: Look; pose: Pose = newPose();
   phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
   target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
-  leaving = false; /** The push of recent blows, still working its way through the body. */ readonly flinch = V(); /** Where to hide while the gun cools down. */ cover: Vector3 | null = null; vy = 0; jink = 0; burst = 0; burn = 0; shocked = 0; thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
+  /** How fast its body was flying a moment ago. */ readonly rush = V(); /** The last thing it flew into. */ met: unknown = null; leaving = false; /** The push of recent blows, still working its way through the body. */ readonly flinch = V(); /** Where to hide while the gun cools down. */ cover: Vector3 | null = null; vy = 0; jink = 0; burst = 0; burn = 0; shocked = 0; thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
   /** What the last blows are still doing to this body. */
   readonly r = new Reaction(); fist = [-9, -9];
   /** Which way the blow being thrown is committed, how long someone has been getting nowhere, and how long they have been on their way out. */
@@ -63,9 +63,9 @@ export function poseNpc(n: Npc, dt: number) {
   if (n.kind === 'shield' && !n.down && n.state !== 'flee') { aL = [-0.05, -0.35, -0.9]; fL = [0.35, 0.35, -0.9]; }
   if (n.state === 'attack') {
     const k = clamp(t / 0.55, 0, 1), wind = k < 0.45 ? k / 0.45 : 0, hit = k >= 0.45 ? Math.sin(clamp((k - 0.45) / 0.55, 0, 1) * Math.PI) : 0;
-    twist = n.side * (wind * 0.5 - hit * 0.7); lean -= hit * 0.18;
+    twist = n.side * (hit * 0.7 - wind * 0.8); lean += wind * 0.16 - hit * 0.24; crouch += wind * 0.05; // the striking shoulder goes back first, then through
     const A = n.side > 0 ? aR : aL, F = n.side > 0 ? fR : fL;
-    A[0] = n.side * lerp(0.5, 0.05, hit); A[1] = lerp(-0.4, 0.05, hit); A[2] = lerp(0.5 * wind, -1, hit); F[0] = 0; F[1] = lerp(0.5, 0.05, hit); F[2] = -1;
+    A[0] = n.side * lerp(0.5, 0.05, hit); A[1] = lerp(-0.4, 0.05, hit); A[2] = lerp(0.95 * wind, -1, hit); F[0] = 0; F[1] = lerp(0.5, 0.05, hit); F[2] = -1;
   } else if (n.state === 'throw') {
     const k = clamp(t / 0.7, 0, 1); if (k < 0.55) { aR = [0.6, 0.5, 0.5]; fR = [0.1, 0.8, 0.4]; twist = 0.5; } else { aR = [0.1, 0, -1]; fR = [0, -0.3, -1]; twist = -0.5; lean = -0.2; }
   } else if (n.state === 'aim') { aR = [0.12, -0.05, -1]; fR = [-0.05, 0.02, -1]; aL = [-0.1, -0.25, -1]; fL = [0.35, 0.15, -1]; }

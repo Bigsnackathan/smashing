@@ -10,14 +10,14 @@ interface Beat { at: number; s: number; ms: number }
 
 /** Queues controller pulses. Stronger pulses win over weaker ones that are still playing. */
 export class HapticsSystem {
-  private until = [0, 0]; private level = [0, 0]; private tail: Beat[][] = [[], []]; private t = 0;
+  private until = [0, 0]; private level = [0, 0]; private tail: Beat[][] = [[], []]; private t = 0; /** The pulse playing now is part of a blow, so the next step of that blow may replace it. */ private own = [false, false];
   readonly log: { hand: number; strength: number; ms: number }[] = [];
   constructor(private vr: VRController) {}
   pulse(hand: number | 'both', strength: number, ms: number) {
     if (hand === 'both') { this.pulse(0, strength, ms); this.pulse(1, strength, ms); return; }
     const now = performance.now(), s = Math.min(1, strength);
     if (now < this.until[hand] && s < this.level[hand] * 0.8) return;
-    this.until[hand] = now + ms; this.level[hand] = s;
+    this.until[hand] = now + ms; this.level[hand] = s; this.own[hand] = false;
     this.log.push({ hand, strength: s, ms });
     if (this.log.length > 64) this.log.shift();
     const act = (this.vr.sources[hand]?.gamepad as any)?.hapticActuators?.[0];
@@ -28,10 +28,10 @@ export class HapticsSystem {
    * louder and ring longer, and every material does it in its own way. k is the strength of the blow, 1 for a good punch.
    */
   blow(hand: number, k: number, mat: Mat) {
-    const f = FEEL[mat], s = Math.min(1, 0.42 + k * 0.5), q = this.tail[hand]; q.length = 0; this.until[hand] = 0; this.pulse(hand, s, f.crack + k * 10);
+    const f = FEEL[mat], s = Math.min(1, 0.42 + k * 0.5), q = this.tail[hand]; q.length = 0; this.until[hand] = 0; this.pulse(hand, s, f.crack + k * 10); this.own[hand] = true;
     let at = this.t + (f.crack + k * 10 + 14) / 1000, a = s * f.hum; const n = Math.min(12, Math.round(f.steps * (0.5 + k * 0.7)));
     for (let i = 0; i < n && a > 0.04; i++) { q.push({ at, s: a, ms: f.ms }); at += f.ms / 1000 + (mat === 'glass' ? 0.018 : 0.002); a *= f.fade; }
   }
   /** Plays what is left of earlier blows. Real time, so slow motion does not stretch them. */
-  update(raw: number) { this.t += raw; for (let i = 0; i < 2; i++) { const q = this.tail[i]; while (q.length && q[0].at <= this.t) { const b = q.shift()!; if (this.t - b.at < 0.05) this.pulse(i, b.s, b.ms); } } }
+  update(raw: number) { this.t += raw; for (let i = 0; i < 2; i++) { const q = this.tail[i]; while (q.length && q[0].at <= this.t) { const b = q.shift()!; if (this.t - b.at > 0.05) continue; if (this.own[i]) this.until[i] = 0; this.pulse(i, b.s, b.ms); this.own[i] = this.until[i] > 0 && this.level[i] === b.s; } } }
 }

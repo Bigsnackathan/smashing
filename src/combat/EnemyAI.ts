@@ -102,21 +102,21 @@ export class EnemyAI {
   /** The fist that is about to come catches the light. */
   private tell(n: Npc, dt: number) {
     const i = n.side > 0 ? PART.foreR : PART.foreL, f = V(n.side * 0.32, 0, 0).multiplyScalar(n.scale).applyQuaternion(n.pose.q[i]).add(n.pose.p[i]), k = n.t / 0.25, big = n.kind === 'brute' ? 1.7 : 1;
-    if (Math.random() < dt * 40) this.g.glow.mote(f, V(), (0.05 + 0.13 * k) * big, 0.02, 0.09, 0xffe2b0, 0xff3a12, 0, 0); if (k > 0.8 && !n.hitDone && n.burst !== -1) { n.burst = -1; this.g.glow.mote(f, V(), 0.42 * big, 0.05, 0.16, 0xffffff, 0xff4a18, 0, 0); }
+    if (Math.random() < dt * 40) this.g.glow.mote(f, V(), (0.03 + 0.05 * k) * big, 0.01, 0.07, 0xffe2b0, 0xff3a12, 0, 0); if (k > 0.8 && !n.hitDone && n.burst !== -1) { n.burst = -1; this.g.glow.mote(f, V(), 0.16 * big, 0.03, 0.14, 0xffe8c8, 0xff3a10, 0, 0); }
   }
   /**
    * Out of sight of the hero, people take the streets: from crossing to crossing, each time the one that brings them closest and that
    * they can walk to in a straight line. Someone who gets nowhere tries another way, and in the end turns up at a corner nobody was watching.
    */
   private route(n: Npc, d: number, dt: number, off = false): Vector3 | null {
-    n.markT += dt; if (n.markT > 1.3) { const far = n.mark.distanceTo(n.pos); n.markT = 0; n.mark.copy(n.pos); if (far < 0.5 && !n.seen && d > 9) { n.stuck++; n.side *= -1; n.path.length = 0; n.routeT = 0; if (n.stuck > 4) this.elsewhere(n, off); } else if (far > 2) n.stuck = 0; }
-    if ((n.seen && !off) || d < 9) { n.path.length = 0; return null; }
+    n.markT += dt; if (n.markT > 1.3) { const far = n.mark.distanceTo(n.pos); n.markT = 0; n.mark.copy(n.pos); if (far < 0.5 && (off || (n.seen ? d > 20 && (n.kind === 'leaper' || n.kind === 'brute' || n.kind === 'thug' || n.kind === 'runner' || n.kind === 'shield') : d > 9))) { n.stuck++; n.side *= -1; n.path.length = 0; n.routeT = 0; if (n.stuck > 4) this.elsewhere(n, off); } else if (far > 2) n.stuck = 0; }
+    if ((n.seen && !off && !n.stuck) || d < 9) { n.path.length = 0; return null; }
     const X = n.path[0]; n.routeT -= dt; if (X && Math.hypot(X.x - n.pos.x, X.z - n.pos.z) > 2.4 && n.routeT > 0) return X; if (!X && n.routeT > 0) return null;
     const i = Math.floor((n.pos.x + HALF) / PITCH), j = Math.floor((n.pos.z + HALF) / PITCH); n.routeT = 1.2; if (!cityAt(i, j) && !cityAt(i, j - 1) && !cityAt(i - 1, j)) { n.path.length = 0; return null; }
     const { phys, player: p } = this.g, o = n.pos.clone().setY(n.pos.y + 0.9), last = X?.clone(); n.path.length = 0; let best = 1e9;
     for (let a = -1; a <= 2; a++) for (let b = -1; b <= 2; b++) {
       const x = roadAt(i + a), z = roadAt(j + b), v = V(x - n.pos.x, 0, z - n.pos.z), l = v.length(); if (l < 3 || l > PITCH * 1.35 || (last && Math.hypot(last.x - x, last.z - z) < 1 && n.stuck)) continue;
-      const left = Math.hypot(p.pos.x - x, p.pos.z - z), score = off ? l * 0.4 - left : l * 0.7 + left + (n.stuck ? Math.random() * 40 : 0); if (score >= best) continue; if (phys.ray(o, v.divideScalar(l), l - 0.5, G.STATIC)) continue; best = score; n.path[0] = V(x, n.pos.y, z);
+      const left = Math.hypot(p.pos.x - x, p.pos.z - z), score = off ? l * 0.4 - left + (n.stuck ? Math.random() * 60 : 0) : l * 0.7 + left + (n.stuck ? Math.random() * 40 : 0); if (score >= best) continue; if (phys.ray(o, v.divideScalar(l), l - 0.5, G.STATIC)) continue; best = score; n.path[0] = V(x, n.pos.y, z);
     }
     n.routeT = n.path.length ? 9 : 1.2; return n.path[0] ?? null;
   }
