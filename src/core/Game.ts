@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Object3D, Vector3 } from 'three';
 import { Bus, V, clamp } from './util';
 import { RenderSystem } from '../render/Renderer';
 import { makeCityTexture } from '../render/TextureLab';
@@ -56,7 +56,7 @@ export class Game {
     await progress('Painting surfaces', 0.15); const tex = makeCityTexture(this.perf.tier ? 512 : 256); tex.anisotropy = this.perf.tier ? 8 : 2;
     await progress('Building the city', 0.35); this.city = generateCity(); this.chunks = this.city.chunks;
     this.player = new PlayerController(this); this.interact = new ObjectInteractionSystem(this);
-    const c = this.blockCenter(5, 6); this.player.init(c.x, c.z - MIRROR_Z + 3.4, 0);
+    const c = this.blockCenter(5, 6); this.player.init(c.x, c.z - MIRROR_Z + 2.3, 0);
     this.shards = new ShardMesh(tex, this.perf.shardVerts); this.render.scene.add(this.shards.mesh);
     this.fx = new Effects(this, this.perf.tier ? 1 : 0.55); this.render.scene.add(this.fx.group);
     this.transform = new TransformationSystem(this); this.slowmo = new SlowMotionSystem(this); this.jump = new SuperJumpSystem(this); this.speed = new SuperSpeedSystem(this);
@@ -68,8 +68,21 @@ export class Game {
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.challenges = new Challenges(this);
-    this.perf.apply(); this.phys.step(1 / 72); this.shards.flush(); this.render.follow(this.player.pos);
+    this.perf.apply(); await progress('Warming up', 0.95); this.warmUp();
     await progress('Ready', 1);
+  }
+
+  /** Runs the costly code paths once behind the loading bar, so the first punch does not stutter. */
+  private warmUp() {
+    const p = this.player.pos.clone(), at = V(p.x, 420, p.z), slabs = this.destruct.debris;
+    this.destruct.loosePlate(at, V(1, 0, 0), V(0, 1, 0), V(0, 0, 1), 9, 9, 0.3, 0, 0, 'concrete', [1, 1, 1], 14, V(), 1, 1);
+    this.fx.dust(at, 1, 1, V(), 'concrete'); this.fx.ring(at, 1, 0.1);
+    for (let i = 0; i < 70; i++) { this.update(1 / 72); this.destruct.update(0); }
+    for (const d of slabs) { this.shards.free(d.range); this.shards.freeSlot(d.slot); this.phys.removeBody(d.body); }
+    slabs.length = 0; this.shards.flush(); this.time = 0; this.player.teleport(p.x, p.y, p.z);
+    const { renderer, scene, camera } = this.render, hidden: Object3D[] = []; scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    renderer.compile(scene, camera); for (const o of hidden) o.visible = false;
+    this.render.follow(this.player.pos);
   }
 
   blockCenter(i: number, j: number) { return V(roadAt(i) + PITCH / 2, 0, roadAt(j) + PITCH / 2); }

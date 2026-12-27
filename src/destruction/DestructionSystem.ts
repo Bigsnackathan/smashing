@@ -249,10 +249,15 @@ export class DestructionSystem {
     return d;
   }
 
+  private born = 0;
   spawnDebris(p: Panel, s: Shard, vel: Vector3, glass = false): Debris | null {
     const mat = p.s.spec.material as Mat;
     const c = p.o.clone().addScaledVector(p.u, s.cx).addScaledVector(p.v, s.cy).addScaledVector(p.n, -p.t / 2);
     if (s.area < 0.1) { this.g.fx.chips(c, vel, 3, 0.09, mat); return null; }
+    // Spread the cost: in a frame that already made many bodies, small pieces become chips and only slabs stay solid
+    const cap = this.g.perf.tier ? 44 : 18;
+    if (this.born > cap * (s.area > 1.2 ? 1.7 : s.area > 0.5 ? 1 : 0.5)) { this.g.fx.chips(c, vel, 4, 0.14, mat); return null; }
+    this.born++;
     if (this.debris.length >= this.maxDebris) this.recycle();
     if (this.debris.length >= this.maxDebris) { this.g.fx.chips(c, vel, 5, 0.16, mat); return null; }
     const slot = this.g.shards.takeSlot();
@@ -404,6 +409,7 @@ export class DestructionSystem {
   }
 
   update(dt: number) {
+    this.born = 0;
     let k = 0;
     for (const p of this.dirtyCols) { this.rebuildCols(p); this.dirtyCols.delete(p); if (++k > 24) break; }
     for (let i = this.debris.length - 1; i >= 0; i--) {

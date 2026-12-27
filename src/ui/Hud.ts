@@ -30,7 +30,7 @@ export class Hud {
     c.textAlign = 'right'; c.font = '600 34px system-ui, sans-serif'; c.fillStyle = '#c9c0b0'; c.fillText(`${(s.height).toFixed(2)} m`, 484, 64);
     const bar = (y: number, k: number, col: string, l: string) => { c.fillStyle = 'rgba(255,255,255,0.13)'; c.fillRect(150, y - 21, 334, 22); c.fillStyle = col; c.fillRect(150, y - 21, 334 * clamp(k, 0, 1), 22); c.textAlign = 'left'; c.fillStyle = '#c9c0b0'; c.font = '600 27px system-ui, sans-serif'; c.fillText(l, 28, y); };
     bar(118, p.health / 100, '#7fb069', 'Health'); bar(160, t.rage, '#e2572b', 'Rage');
-    c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#f3ede2'; c.fillText(`${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, 28, 212); c.textAlign = 'right'; c.fillText(`${Math.round(p.vel.length() * 3.6)} km/h`, 484, 212);
+    c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#f3ede2'; c.fillText(`${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, 28, 212); c.textAlign = 'right'; c.fillText(`${Math.round(Math.hypot(p.vel.x, p.vel.z) * 3.6)} km/h`, 484, 212);
     c.textAlign = 'left'; c.fillStyle = '#f0b35a'; c.fillText(challenges.line() ?? ([speed.on ? 'Super speed' : '', slowmo.on ? 'Slow motion' : ''].filter(Boolean).join('  ·  ') || `${combat.kos} knocked out`), 28, 262);
     const hold = t.hold / 0.55 || this.g.jump.charge; c.fillStyle = 'rgba(255,255,255,0.13)'; c.fillRect(28, 288, 456, 8); c.fillStyle = '#ffffff'; c.fillRect(28, 288, 456 * clamp(hold, 0, 1), 8); this.wt.needsUpdate = true;
   }
@@ -55,7 +55,7 @@ export class Hud {
   private desktop() {
     const { transform: t, scaling: s, player: p, destruct, slowmo, speed, challenges, jump } = this.g, d = this.dom; if (!d.hud) return;
     d['h-stage'].textContent = `${t.busy ? 'CHANGING' : STAGE[t.stage]}  ${s.height.toFixed(2)} m`; d['h-hp'].style.transform = `scaleX(${p.health / 100})`; d['h-rage'].style.transform = `scaleX(${t.rage})`;
-    d['h-info'].textContent = [`${Math.round(p.vel.length() * 3.6)} km/h`, `${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, speed.on ? 'super speed' : '', slowmo.on ? 'slow motion' : '', challenges.line() ?? ''].filter(Boolean).join('   ');
+    d['h-info'].textContent = [`${Math.round(Math.hypot(p.vel.x, p.vel.z) * 3.6)} km/h`, `${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, speed.on ? 'super speed' : '', slowmo.on ? 'slow motion' : '', challenges.line() ?? ''].filter(Boolean).join('   ');
     d['h-charge'].style.transform = `scaleX(${Math.max(jump.charge, t.hold / 0.55)})`;
   }
 }
