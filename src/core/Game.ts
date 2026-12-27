@@ -68,6 +68,8 @@ export class Game {
   lights!: NightLights; guide!: Guide;
   /** Seconds of near-frozen world left after a heavy hit, so big blows read as heavy. */
   hitStop = 0;
+  /** Length of this frame before it was capped: a hitch must not make an arm look faster than it was. */
+  real = 0;
   time = 0; paused = true; private calibrated = false; private xrTime = 0;
 
   async init(canvas: HTMLCanvasElement, progress: (t: string, k: number) => Promise<void>, quality?: string | null) {
@@ -148,7 +150,7 @@ export class Game {
 
   /** Advances the whole game by one frame. raw is real time; the world may run slower. */
   update(raw: number, frame?: XRFrame) {
-    raw = Math.min(raw, 0.05); this.time += raw;
+    this.real = raw; raw = Math.min(raw, 0.05); this.time += raw;
     const inXR = this.vr.active;
     if (inXR) {
       this.vr.poll(this.input, frame);
@@ -161,7 +163,7 @@ export class Game {
     this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw); this.powers.update(dt, raw);
     this.world.update(raw); this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.response.update(dt); this.clap.update(dt);
     const n = dt > 1 / 45 ? 2 : 1;
-    for (let i = 0; i < n; i++) { this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat]) if (this.phys.live(c)) s.contact(c); }
+    for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat]) if (this.phys.live(c)) s.contact(c); }
     this.props.update(dt, raw); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.cityView.update(dt);
     this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
     this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.input.clearEdges();

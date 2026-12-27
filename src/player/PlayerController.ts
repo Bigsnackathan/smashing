@@ -8,8 +8,14 @@ export interface Hand {
   world: Vector3; prev: Vector3; quat: Quaternion; vel: Vector3; relVel: Vector3; radius: number; body: Body; tracked: boolean;
   /** Where the hand points, in the world. */
   aim: Vector3;
+  /** Best swing of the last moment: what a throw is made of. People open their fingers just after the arm has slowed down. */
+  swing: Vector3;
 }
+/** The last few frames of one hand, in a ring. */
+interface Motion { local: Vector3; seen: boolean; v: Vector3[]; t: number[]; i: number }
+const RING = 16, SWING = 0.13;
 
+const NOTURN = { x: 0, y: 0, z: 0, w: 1 };
 /** Body of the player: capsule movement, gravity, room-scale tracking, hands and the camera rig. */
 export class PlayerController {
   pos = V(); vel = V(); yaw = 0;
@@ -17,7 +23,7 @@ export class PlayerController {
   /** Vertical speed of the most recent touchdown. */
   private body!: Body; private col!: Collider; private kcc!: RAPIER.KinematicCharacterController;
   private capsH = 0;
-  readonly hands: Hand[] = [];
+  readonly hands: Hand[] = []; private motion: Motion[] = [];
   readonly eye = V(); readonly gaze = V(0, 0, -1); readonly headQuat = new Quaternion();
   private headLocal = V(); private prevHead: Vector3 | null = null;
   thirdPerson = false;
@@ -41,7 +47,8 @@ export class PlayerController {
     for (let i = 0; i < 2; i++) {
       const b = p.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, 1, z));
       p.own(p.world.createCollider(RAPIER.ColliderDesc.ball(0.09).setCollisionGroups(GROUPS.hand), b), { type: 'hand', ref: i });
-      this.hands.push({ world: V(x, 1, z), prev: V(x, 1, z), quat: new Quaternion(), vel: V(), relVel: V(), radius: 0.09, body: b, tracked: true, aim: V(0, 0, -1) });
+      this.hands.push({ world: V(x, 1, z), prev: V(x, 1, z), quat: new Quaternion(), vel: V(), relVel: V(), radius: 0.09, body: b, tracked: true, aim: V(0, 0, -1), swing: V() });
+      this.motion.push({ local: V(), seen: false, v: Array.from({ length: RING }, () => V()), t: new Array(RING).fill(1), i: 0 });
     }
   }
   private rebuildCapsule() {
@@ -54,12 +61,19 @@ export class PlayerController {
     for (const hd of this.hands) { hd.radius = 0.085 * s.scale * (1 + s.power * 0.12); hd.body.collider(0).setRadius(hd.radius); }
     this.kcc.enableAutostep(0.4 * s.scale, 0.15, true);
     this.kcc.setCharacterMass(s.mass);
+    this.place(); // a taller capsule has a higher middle: left where it was, its feet would be in the road
   }
+  /** Moves the capsule at once, so that queries before the next physics step already find it here. */
+  private place() { this.body.setTranslation({ x: this.pos.x, y: this.pos.y + this.capsH / 2, z: this.pos.z }, true); }
 
-  teleport(x: number, y: number, z: number) { this.g.combat?.hush();
-    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null;
-    this.body.setTranslation({ x, y: y + this.capsH / 2, z }, true);
+  /** What he carries comes along, and nothing he was hanging from does. */
+  teleport(x: number, y: number, z: number) {
+    this.g.combat?.hush(); const by = V(x, y, z).sub(this.pos);
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null; this.sunk = this.jam = 0; this.airTime = 0; this.place();
+    for (const m of this.motion) m.seen = false; this.bring(by);
   }
+  /** Hands and whatever they hold make the same jump as the body. */
+  private bring(by: Vector3) { for (const h of this.hands) { h.world.add(by); h.prev.copy(h.world); h.body.setTranslation(h.world, true); } this.g.interact.shift(by); }
 
   private tmp = V(); private wish = V(); private yq = new Quaternion(); private eu = new Euler(0, 0, 0, 'YXZ');
 
@@ -102,7 +116,7 @@ export class PlayerController {
     // Collide and slide
     this.g.speed.smashThrough(dt);
     const want = V(this.vel.x * dt + step.x, this.vel.y * dt, this.vel.z * dt + step.z).add(this.g.interact.climbDelta);
-    const solid = G.STATIC | G.BLOCK | (s.power < 1.5 ? G.PROP : 0);
+    const all = G.STATIC | G.BLOCK | (s.power < 1.5 ? G.PROP : 0), solid = this.jam < 1 ? all : all & ~G.PROP;
     this.kcc.computeColliderMovement(this.col, want, undefined, query(solid), (c) => !this.g.interact.isHeld(c));
     const got = V().copy(this.kcc.computedMovement() as Vector3), was = this.grounded, vy = this.vel.y;
     this.grounded = this.kcc.computedGrounded() && this.vel.y <= 0.5;
@@ -118,6 +132,7 @@ export class PlayerController {
       }
     }
     this.pos.x += got.x; this.pos.y += got.y; this.pos.z += got.z;
+    this.free(all, raw, (wl > 0.4 * raw || this.wish.lengthSq() > 0.09) && Math.hypot(got.x, got.z) < Math.max(wl * 0.1, 1e-4)); // held still, his speed never builds up, so what counts is that he wants to walk
     if (dt > 0 && !this.climbing) {
       const lx = Math.abs(want.x - got.x), lz = Math.abs(want.z - got.z);
       if (lx > Math.abs(want.x) * 0.5 + 1e-4) this.vel.x = (got.x / dt) * 0.8;
@@ -130,7 +145,7 @@ export class PlayerController {
     } else this.airTime += dt;
     // World limits, water you can wade and sprint across, and no way to fall out
     // No walls: far out over the open sea you come round to the other side
-    for (const k of ['x', 'z'] as const) if (Math.abs(this.pos[k]) > WRAP) { this.pos[k] -= Math.sign(this.pos[k]) * WRAP * 2; this.body.setTranslation({ x: this.pos.x, y: this.pos.y + this.capsH / 2, z: this.pos.z }, true); }
+    for (const k of ['x', 'z'] as const) if (Math.abs(this.pos[k]) > WRAP) { const by = V(); by[k] = -Math.sign(this.pos[k]) * WRAP * 2; this.pos.add(by); this.place(); this.bring(by); }
     const floor = this.g.terrain.base(this.pos.x, this.pos.z), fast = this.g.speed.on && Math.hypot(this.vel.x, this.vel.z) > 13, surf = SEA - (fast ? 0.1 : s.height * 0.55);
     if (floor < SEA - s.height * 0.55 && this.pos.y < surf) {
       if (this.vel.y < -6) { this.g.fx.splash(this.pos.clone().setY(SEA), 2 + s.power * 2); this.g.bus.emit('splash', { p: this.pos.clone(), size: 2 + s.power * 2 }); }
@@ -138,7 +153,7 @@ export class PlayerController {
       if (!fast) { this.vel.x *= Math.exp(-1.2 * dt); this.vel.z *= Math.exp(-1.2 * dt); }
       if (fast && Math.random() < 0.5) this.g.fx.dust(this.pos.clone(), 1, 1.4, V(0, 1.6, 0), 'glass', 0xe8f2f6, 0.6);
       if (this.wet > 6 && s.power < 0.5) { this.wet = 0; const q = this.g.shore(this.pos); this.teleport(q.x, q.y, q.z); this.g.bus.emit('toast', { text: 'BACK ON DRY LAND' }); }
-    } else { if (floor > SEA) this.wet = 0; const y = this.g.ground.heightAt(this.pos.x, this.pos.z); if (this.pos.y < y - 1.5) this.teleport(this.pos.x, y + 0.3, this.pos.z); }
+    } else { if (floor > SEA) this.wet = 0; this.surface(raw); }
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y + this.capsH / 2, z: this.pos.z });
 
     // Footsteps
@@ -180,16 +195,54 @@ export class PlayerController {
       const h = this.hands[i], hi = inp.hands[i];
       h.prev.copy(h.world); h.tracked = hi.tracked;
       if (hi.tracked) { h.world.copy(hi.pos).applyMatrix4(rig.matrixWorld); h.quat.copy(this.yq).multiply(hi.quat); h.aim.copy(hi.aim).applyQuaternion(this.yq); }
-      if (raw > 0) {
-        this.tmp.copy(h.world).sub(h.prev).divideScalar(Math.max(raw, 1e-3));
-        if (this.tmp.lengthSq() > 120 * 120) this.tmp.set(0, 0, 0);
-        h.vel.lerp(this.tmp, 0.65);
-        const bv = raw > 0 ? dt / raw : 1;
-        h.relVel.copy(h.vel).addScaledVector(this.vel, -bv); if (this.grounded) h.relVel.y += Math.min(0, this.vel.y) * bv; // the pull that keeps feet on the ground is not a swing
-      }
+      if (raw > 0) this.measure(i, hi.pos, hi.tracked, Math.max(raw, this.g.real), S, dt / raw);
       h.body.setNextKinematicTranslation(h.world);
     }
     void wrapAngle;
+  }
+
+  /**
+   * Speed of the real arm. It is measured inside tracking space, so turning, being carried and growing never look like a swing,
+   * and it is smoothed over time and not over frames, so it is the same at 36 and at 120 pictures a second.
+   */
+  private measure(i: number, at: Vector3, tracked: boolean, raw: number, S: number, bv: number) {
+    const h = this.hands[i], m = this.motion[i];
+    if (!tracked || !m.seen) { h.relVel.set(0, 0, 0); for (const v of m.v) v.set(0, 0, 0); } // found again after a gap: the jump in between was no movement
+    else {
+      this.tmp.copy(at).sub(m.local).multiplyScalar(S / Math.max(raw, 1e-3)).applyQuaternion(this.yq);
+      if (this.tmp.lengthSq() > (45 * S) ** 2) this.tmp.set(0, 0, 0); // no arm is that fast: the tracking skipped
+      h.relVel.lerp(this.tmp, damp(75, raw));
+    }
+    m.local.copy(at); m.seen = tracked; m.i = (m.i + 1) % RING; m.v[m.i].copy(h.relVel); m.t[m.i] = raw;
+    h.vel.copy(h.relVel).addScaledVector(this.vel, bv);
+    let top = -1; h.swing.set(0, 0, 0);
+    for (let k = 0, age = 0; k < RING && age < SWING; age += m.t[(m.i - k + RING) % RING], k++) { const v = m.v[(m.i - k + RING) % RING], l = v.lengthSq(); if (l > top) { top = l; h.swing.copy(v); } }
+  }
+
+  /** True while a body overlaps the capsule, or all but touches it. */
+  near(b: Body) { for (let i = 0; i < b.numColliders(); i++) if (b.collider(i).contactShape(this.col.shape, this.body.translation(), NOTURN, 0.06)) return true; return false; }
+
+  // ------------------------------------------------------------------ never stuck
+  /** Seconds spent below the ground, and seconds spent wedged in with no way to move. */
+  private sunk = 0; private jam = 0; private inside: Collider[] = []; private away = V();
+  /** Pushes the capsule out of anything that has moved, fallen or grown into it, or that it has grown into. */
+  private free(solid: number, raw: number, blocked: boolean) {
+    const { world, owners } = this.g.phys, list = this.inside, up = blocked || this.jam >= 1 ? 0.08 : 0, at = this.tmp.set(this.pos.x, this.pos.y + this.capsH / 2 + up, this.pos.z); list.length = 0;
+    world.intersectionsWithShape(at, NOTURN, this.col.shape, (c) => { list.push(c); return true; }, undefined, query(solid), this.col); at.y -= up; // a car lying on his head only touches it, and still holds him down
+    let wedged = false; this.away.set(0, 0, 0);
+    for (const c of list) {
+      if (this.g.interact.isHeld(c)) continue; const o = owners.get(c.handle), k = c.contactShape(this.col.shape, at, NOTURN, up); if (!k) continue; if (k.distance > -0.02) { if (o?.type === 'prop' && k.normal1.y < -0.3) wedged = true; continue; }
+      const n = k.normal1, d = -k.distance; wedged = true; if ((o?.type === 'ground' && o.ref === null) || (o?.type === 'prop' && this.jam >= 1)) continue; // the ground itself is looked after by surface()
+      if (n.y < -0.3) { const l = Math.hypot(n.x, n.z); if (l > 0.05) { this.away.x += (n.x / l) * d; this.away.z += (n.z / l) * d; } else if (d > 0.25) { const m = c.translation(), x = at.x - m.x, z = at.z - m.z, q = Math.hypot(x, z) || 1; this.away.x += (x / q) * d; this.away.z += (z / q) * d; } continue; } // something overhead only ever pushes sideways, never into the road
+      this.away.x += n.x * d; this.away.y += n.y * d; this.away.z += n.z * d;
+    }
+    this.jam = wedged && blocked ? this.jam + raw : this.jam >= 1 && wedged ? this.jam : 0; // pinned under a wreck: after a second he works his way out from under it
+    const l = this.away.length(); if (l < 0.03) return; this.away.multiplyScalar(Math.min(l, 0.05 + 7 * raw) / l); this.pos.add(this.away); // quick, but seen as a shove and not as a jump
+  }
+  /** The ground can rise under him or a tile can come late. Whatever happened, he comes back up at once. */
+  private surface(raw: number) {
+    const y = this.g.ground.heightAt(this.pos.x, this.pos.z), under = y - this.pos.y; this.sunk = under > 0.3 ? this.sunk + raw : 0;
+    if (under > 0.9 || this.sunk > 0.25) { this.pos.y = y + 0.05; this.vel.y = Math.max(0, this.vel.y); this.sunk = 0; this.place(); }
   }
 
   hurt(amount: number, dir: Vector3) {
