@@ -163,7 +163,7 @@ export class DestructionSystem {
     const t = p.kind === 'wall' ? p.s.trims.get(p.floor * 1000 + p.side * 100 + p.bay) : undefined; if (!t) return; p.s.trims.delete(p.floor * 1000 + p.side * 100 + p.bay);
     for (let i = 0; i < t.n; i++) this.g.chunks[p.s.chunk].hide(t.q + i); if (!burst) return;
     const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h / 2).addScaledVector(p.n, 0.8);
-    if (t.kind === 'ac') { const q = this.g.props.spawn('acunit', c.x, c.y, c.z, Math.atan2(p.n.x, p.n.z)); this.g.props.wake(q).wakeUp(); }
+    if (t.kind === 'ac') { const q = this.g.props.spawn('acunit', c.x, c.y, c.z, Math.atan2(p.n.x, p.n.z)); this.g.props.scrap(q); this.g.props.wake(q).wakeUp(); }
     else if (t.kind === 'balcony' || t.kind === 'escape') this.loosePlate(p.o.clone().addScaledVector(p.n, 1.1).addScaledVector(p.v, 0.1), p.u, p.n.clone().negate(), p.v, p.w, 1.1, 0.14, t.kind === 'escape' ? L.STEEL : L.CONCRETE, L.CONCRETE, t.kind === 'escape' ? 'metal' : 'concrete', [0.7, 0.7, 0.7], 3, p.n.clone().multiplyScalar(2), 1, 0.4);
     else if (t.kind === 'pier' || t.kind === 'trim') { const pier = t.kind === 'pier', w = pier ? 0.48 : p.w, h = pier ? p.h : 0.24; this.loosePlate(p.o.clone().addScaledVector(p.n, pier ? 0.34 : 0.3).addScaledVector(p.u, pier ? -0.24 : 0).addScaledVector(p.v, pier ? 0 : p.h - h), p.u, p.v, p.n, w, h, 0.3, L.CONCRETE, L.RUBBLE, 'concrete', p.s.spec.tint, 2, p.n.clone().multiplyScalar(1.6), w / 4, h / 4); }
     else this.g.fx.chips(c, p.n.clone().multiplyScalar(3), 5, 0.16, p.s.spec.material as Mat, p.w * 0.6);
@@ -323,7 +323,7 @@ export class DestructionSystem {
     p.s.furnished.add(key);
     const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.n, -2.1), ry = Math.atan2(p.n.x, p.n.z), y = p.s.spec.y + p.floor * p.s.spec.fh + 0.05;
     const kinds = p.s.spec.name === 'house' ? ['sofa', 'table'] : p.s.spec.name === 'warehouse' ? ['crate', 'barrel'] : p.floor === 0 ? ['shelf', 'table'] : ['desk', 'officechair'];
-    this.g.props.spawn(kinds[0], c.x, y, c.z, ry); const d = c.clone().addScaledVector(p.n, -1.3); this.g.props.spawn(kinds[1], d.x, y, d.z, ry + 0.4);
+    const { props } = this.g; props.scrap(props.spawn(kinds[0], c.x, y, c.z, ry)); const d = c.clone().addScaledVector(p.n, -1.3); props.scrap(props.spawn(kinds[1], d.x, y, d.z, ry + 0.4));
   }
 
   detach(p: Panel, s: Shard, vel: Vector3): Debris | null {
@@ -381,6 +381,8 @@ export class DestructionSystem {
     if (slot) { sm.setBody(slot, c, ID); return; }
     this.loose.pieces.pop(); if (this.loose.drop(o)) this.rest(o); else sm.free(range);
   }
+  /** Breaks panes that nobody sees until the browser has compiled the breaking: the first punch must not pay for that. */
+  warm() { const r = new Rng(3), w = Object.values(WINDOWS)[0]; for (let i = 0; i < 40; i++) for (const s of fracture(4, 3, i % 2 && w ? w : NONE, 2, 1.5, 0.9, r, 0.75)) breakPoly(s, r, 2); }
   private rest(o: LoosePiece<LooseRef>) {
     const own = o.on?.type, low = this.g.ground.heightAt(o.p.x, o.p.z);
     if (own !== 'structure' && own !== 'landmark' && o.p.y < low + o.half * 0.4 && low - o.p.y < 7) o.p.y = low + o.half * 0.5; // never under the street

@@ -20,6 +20,7 @@ export class TrafficSystem {
     g.bus.on('shock', (e) => { for (const c of this.cars) if (c.prop.pos.distanceTo(e.p) < 30 + e.power * 4) c.panic = 6; });
   }
   private call(p: Vector3) { if (this.calls.length < 1 && this.cars.filter((c) => c.service).length < 3) this.calls.push({ p: p.clone(), t: 5 }); }
+  private still: Prop[] = [];
   /** true when north-south traffic may go. */
   green(d: number) { const ph = this.time % 22; return d % 2 === 0 ? ph < 9.5 : ph > 11 && ph < 20.5; }
 
@@ -84,7 +85,7 @@ export class TrafficSystem {
       for (let k = this.cars.length - 1; k >= 0; k--) { const c = this.cars[k]; if (c.prop.pos.distanceTo(P) > (c.way ? 340 : 230) || (c.stuck > 25 && c.prop.pos.distanceTo(P) > 60)) { this.cars.splice(k, 1); this.g.props.remove(c.prop); } }
     }
     for (const c of [...this.calls]) { c.t -= dt; if (c.t > 0) continue; this.calls.splice(this.calls.indexOf(c), 1); const ti = Math.round((c.p.x + HALF) / PITCH), tj = Math.round((c.p.z + HALF) / PITCH); ['police', 'firetruck', 'ambulance'].forEach((n, k) => { const e = plateAt(c.p.x, c.p.z); if (!e) return; const i = clamp(ti + (tj % 2 ? 3 : -3), e.i0, e.i1), j = clamp(tj + k - 1, e.j0, e.j1), car = this.spawn(n, i, j, i > ti ? 3 : 1, 10, true); if (car) car.target = c.p.clone(); }); }
-    const at = V(), ps = this.g.scaling;
+    const at = V(), ps = this.g.scaling, still = this.still; still.length = 0; for (const o of this.g.props.live) if (o.type.vehicle && !o.driven) still.push(o); // once for all the cars: after a clap hundreds of things are awake
     for (const c of [...this.cars]) {
       const p = c.prop; if (p.gone || !p.driven) { const k = this.cars.indexOf(c); if (k >= 0) this.cars.splice(k, 1); continue; }
       c.panic = Math.max(0, c.panic - dt);
@@ -93,7 +94,7 @@ export class TrafficSystem {
       for (const o of this.cars) if (o !== c && Math.abs(o.prop.pos.x - p.pos.x) < 24 && Math.abs(o.prop.pos.z - p.pos.z) < 24) block(o.prop.pos, o.prop.type.half[2], 1.9);
       if (!c.panic) block(P, ps.radius, 1.7);
       let heap = false; for (const m of this.g.ground.mounds) if (Math.abs(m.x - p.pos.x) < 20 && Math.abs(m.z - p.pos.z) < 20) { const was = lim; block(V(m.x, p.pos.y, m.z), m.r * 0.8, 1 + m.r * 0.8); heap ||= lim < was; }
-      for (const o of this.g.props.live) if (o.type.vehicle && !o.driven && o !== p && Math.abs(o.pos.x - p.pos.x) < 18 && Math.abs(o.pos.z - p.pos.z) < 18) block(o.pos, 1.5, 1.75);
+      for (const o of still) if (o !== p && Math.abs(o.pos.x - p.pos.x) < 18 && Math.abs(o.pos.z - p.pos.z) < 18) block(o.pos, 1.5, 1.75);
       if (c.highway) {
         const span = this.g.highwayAt(p.pos.x + f.x * (half + 0.5), c.hz); if (!span || span.top === 0) { this.g.props.loosen(p); continue; }
         c.v += clamp(lim - c.v, -16 * dt, 5 * dt); at.copy(p.pos).addScaledVector(f, c.v * dt); { const e = CITIES.find((q) => q.hw !== undefined && roadAt(q.hw) === c.hz)!, r = cityRect(e, -3); if (at.x < r.x0 || at.x > r.x1) { this.cars.splice(this.cars.indexOf(c), 1); this.g.props.remove(p); continue; } }

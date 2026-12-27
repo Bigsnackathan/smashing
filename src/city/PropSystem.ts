@@ -58,6 +58,11 @@ export class PropSystem {
     this.cells.get(p.cell)?.delete(p); p.cell = k;
     let s = this.cells.get(k); if (!s) this.cells.set(k, (s = new Set())); s.add(p);
   }
+  private scraps: Prop[] = [];
+  /** Small things the destruction has added to the city: furniture, tyres, doors. They would go on adding up for as long as you play. */
+  scrap(p: Prop) { this.scraps.push(p); }
+  /** Past a number nobody can take in at once, the oldest that are far out of sight are swept up. */
+  private tidy(c: Vector3) { const S = this.scraps, max = this.g.perf.tier ? 1600 : 900; for (let n = 60; n > 0 && S.length > max; n--) { const p = S.shift()!; if (p.gone) continue; if (p.held || p.pos.distanceTo(c) < Math.max(110, p.type.view + 20)) S.push(p); else this.remove(p); } }
   relocate(p: Prop) { this.place(p); this.sync(p); }
   *near(p: { x: number; z: number }, r: number): Generator<Prop> {
     for (let a = Math.floor((p.x - r) / CELL); a <= Math.floor((p.x + r) / CELL); a++) for (let b = Math.floor((p.z - r) / CELL); b <= Math.floor((p.z + r) / CELL); b++) {
@@ -131,7 +136,7 @@ export class PropSystem {
   private wear(p: Prop, at: Vector3, dir: Vector3, energy: number) {
     const spots = p.type.geo.userData.wheels as WheelSpot[] | undefined; if (!spots || energy < 9000) return; const off = V(0, -p.type.cy, 0), out = (l: Vector3) => l.add(off).applyQuaternion(p.quat).add(p.pos), hard = energy / p.type.mass;
     if (!(p.lost & 16)) { p.lost |= 16; this.g.fx.glass(p.pos.clone().setY(p.pos.y + p.type.half[1] * 0.5), V(1, 0, 0), UP, dir, 1.6, 0.6); }
-    const throwOff = (name: string, l: Vector3, k: number) => { const w = out(l), q = this.spawn(name, w.x, w.y, w.z); q.color.copy(p.color); q.quat.copy(p.quat); const b = this.wake(q); b.wakeUp(); const v = w.clone().sub(p.pos).setY(0).normalize().multiplyScalar(3 + k).addScaledVector(dir, 3 + Math.min(9, hard * 0.05)); b.setLinvel({ x: v.x, y: 3 + Math.random() * 4, z: v.z }, true); b.setAngvel({ x: Math.random() * 12 - 6, y: Math.random() * 12 - 6, z: Math.random() * 12 - 6 }, true); };
+    const throwOff = (name: string, l: Vector3, k: number) => { const w = out(l), q = this.spawn(name, w.x, w.y, w.z); this.scrap(q); q.color.copy(p.color); q.quat.copy(p.quat); const b = this.wake(q); b.wakeUp(); const v = w.clone().sub(p.pos).setY(0).normalize().multiplyScalar(3 + k).addScaledVector(dir, 3 + Math.min(9, hard * 0.05)); b.setLinvel({ x: v.x, y: 3 + Math.random() * 4, z: v.z }, true); b.setAngvel({ x: Math.random() * 12 - 6, y: Math.random() * 12 - 6, z: Math.random() * 12 - 6 }, true); };
     const [hx, hy, hz] = p.type.half, side = V(1, 0, 0).applyQuaternion(p.quat).dot(at.clone().sub(p.pos)) > 0 ? 1 : -1;
     if (hard > 22 && !(p.lost & 32) && hz < 3) { p.lost |= 32; throwOff('cardoor', V(side * (hx + 0.3), hy, 0), 2); }
     if (hard > 60 && !(p.lost & 64) && hz < 3) { p.lost |= 64; throwOff('bonnet', V(0, p.type.cy + hy * 0.4, -hz * 0.7), 1); this.g.fx.dust(out(V(0, p.type.cy, -hz * 0.8)), 3, 1, V(0, 2, 0), 'metal', 0xe8e8e8, 0.5); }
@@ -317,7 +322,7 @@ export class PropSystem {
       const end = all ? total : Math.min(total, this.spot + Math.ceil(total / frames));
       for (; this.spot < end; this.spot++) { const s = this.cells.get(`${a0 + Math.floor(this.spot / W)},${b0 + (this.spot % W)}`); if (s) for (const p of s) if (!p.gone) this.judge(p, c, lod); }
       if (this.spot < total) return;
-      this.lastRefresh.copy(c); this.kind = 0; this.kinds = Object.keys(this.meshes); this.retire(c); if (!all) return;
+      this.lastRefresh.copy(c); this.kind = 0; this.kinds = Object.keys(this.meshes); this.retire(c); this.tidy(c); if (!all) return;
     }
     const end = all ? this.kinds.length : Math.min(this.kinds.length, this.kind + (frames > 5 ? 6 : 30)); for (; this.kind < end; this.kind++) this.sweep(this.meshes[this.kinds[this.kind]], c, lod);
     if (this.kind >= this.kinds.length) this.spot = 0;

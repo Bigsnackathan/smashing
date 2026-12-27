@@ -104,7 +104,7 @@ export class Game {
   private warmUp() {
     const p = this.player.pos.clone(), at = V(p.x, 420, p.z), slabs = this.destruct.debris;
     this.destruct.loosePlate(at, V(1, 0, 0), V(0, 1, 0), V(0, 0, 1), 9, 9, 0.3, 0, 0, 'concrete', [1, 1, 1], 14, V(), 1, 1);
-    this.fx.dust(at, 1, 1, V(), 'concrete'); this.fx.ring(at, 1, 0.1); this.props.warm(); this.ground.warm();
+    this.fx.dust(at, 1, 1, V(), 'concrete'); this.fx.ring(at, 1, 0.1); this.props.warm(); this.destruct.warm(); this.ground.warm();
     for (let i = 0; i < 70; i++) { this.update(1 / 72); this.destruct.update(0); }
     for (const d of slabs) { this.shards.free(d.range); this.shards.freeSlot(d.slot); this.phys.removeBody(d.body); }
     slabs.length = 0; for (const o of this.destruct.loose.pieces.splice(0)) this.destruct.loose.onLost(o); this.shards.flush(); this.time = 0; this.player.teleport(p.x, p.y, p.z);

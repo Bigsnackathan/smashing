@@ -32,14 +32,16 @@ export class GroundSystem {
   init() {
     this.add(this.g.city.ground);
   }
+  private laid = { X: 0, Z: 0, m: -1 };
   /** Flat street collision within r of the player, n tiles at a time. */
   solid(p: { x: number; z: number }, r: number, n: number) {
+    const X = Math.floor(p.x / TILE), Z = Math.floor(p.z / TILE), m = Math.ceil(r / TILE), o = this.laid; if (o.X === X && o.Z === Z && o.m === m) return; o.m = -1; // all there, and nobody has moved on
     for (const [k, c] of this.tiles) { const i = k.indexOf(','), x = +k.slice(0, i) + 15, z = +k.slice(i + 1) + 15; if (Math.abs(x - p.x) > r * 1.6 || Math.abs(z - p.z) > r * 1.6) { this.g.phys.removeCollider(c); this.tiles.delete(k); } }
-    const X = Math.floor(p.x / TILE), Z = Math.floor(p.z / TILE), m = Math.ceil(r / TILE);
     for (let d = 0; d <= m; d++) for (let a = -d; a <= d; a++) for (let b = -d; b <= d; b++) {
       if (Math.max(Math.abs(a), Math.abs(b)) !== d) continue; const x = (X + a) * TILE, z = (Z + b) * TILE, k = `${x},${z}`; if (this.tiles.has(k) || !plateAt(x + 15, z + 15)) continue;
       this.tiles.set(k, this.dug(x, z, x + TILE, z + TILE) ? this.tileMesh(x, z) : this.g.phys.staticBox(x + TILE / 2, -2, z + TILE / 2, TILE / 2, 2, TILE / 2, { type: 'ground', ref: null })); if (--n <= 0) return;
     }
+    o.X = X; o.Z = Z; o.m = m;
   }
   /** Forgets the streets of a sector that has been put away. */
   take(list: GroundQuad[]) { const s = new Set(list); for (const q of list) { const r = this.ranges.get(q); if (r) { this.g.shards.free(r); this.ranges.delete(q); } this.coarse.delete(q); this.bent.delete(q); this.cellsOf(q, (k) => { const l = this.grid.get(k)?.filter((x) => !s.has(x)); if (l?.length) this.grid.set(k, l); else this.grid.delete(k); }); } }
@@ -98,8 +100,8 @@ export class GroundSystem {
     for (const q of this.bent) { this.bent.delete(q); left -= this.remesh(q); if (left <= 0) break; }
     let n = hi ? 2 : 1; for (const k of this.hollow) { this.hollow.delete(k); const old = this.tiles.get(k); if (!old) continue; const [x, z] = k.split(',').map(Number); this.g.phys.removeCollider(old); this.tiles.set(k, this.tileMesh(x, z)); if (--n <= 0) break; }
     // After an hour of digging the holes would fill the whole vertex pool and push every other piece of rubble out of the world
-    if (this.bent.size) return; const full = this.g.shards.load > 0.5, far = hi ? 110 : 70;
-    for (let i = 0; i < 6; i++) { const o = (this.round ??= this.ranges.keys()).next(); if (o.done) { this.round = null; return; } const q = o.value, d = this.away(q), was = this.coarse.has(q); if (was ? d < far * 0.8 : full && d > far) { if (was) this.coarse.delete(q); else this.coarse.add(q); this.bent.add(q); return; } }
+    if (this.bent.size) return; const load = this.g.shards.load, full = load > 0.5, far = (hi ? 110 : 70) * (load > 0.8 ? 0.45 : load > 0.7 ? 0.65 : 1);
+    for (let i = 0; i < 6; i++) { const o = (this.round ??= this.ranges.keys()).next(); if (o.done) { this.round = null; return; } const q = o.value, d = this.away(q), was = this.coarse.has(q); if (was ? d < far * 0.7 : full && d > far) { if (was) this.coarse.delete(q); else this.coarse.add(q); this.bent.add(q); return; } }
   }
   crater(p: Vector3, r: number, depth: number) {
     r = clamp(r, 0.8, 7); depth = clamp(depth, 0.1, 1.3);
@@ -189,7 +191,7 @@ export class GroundSystem {
   }
   private later: { p: Vector3; r: number; d: number }[] = []; private skip = false;
   /** Cracks run outwards over several frames: it looks right and it spreads the cost. */
-  update() { this.crack(); this.redraw(); }
+  update() { this.crack(); this.redraw(); this.g.terrain.update(); }
   private crack() {
     if (!this.g.perf.tier && (this.skip = !this.skip)) return;
     const c = this.later.shift(); if (c) { this.crater(c.p, c.r, c.d); this.g.fx.dust(c.p, 1, 0.8, V(0, 1.4, 0), 'asphalt'); }

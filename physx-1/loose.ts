@@ -47,7 +47,7 @@ export class LooseField<T> {
   private lie(o: LoosePiece<T>) {
     const key = `${Math.floor(o.at.x / 1.1)},${Math.floor(o.at.z / 1.1)},${Math.round(o.at.y / 3)}`, h = this.heap.get(key) ?? 0, tilt = 0.12 + Math.min(0.5, h * 0.4), n = norm(v3(o.n.x + (Math.random() - 0.5) * tilt * 2, o.n.y, o.n.z + (Math.random() - 0.5) * tilt * 2));
     const f = turn(o.q, o.flat), s = dot(f, n) < 0 ? -1 : 1; unit(mulInto(o.to, between(v3(f.x * s, f.y * s, f.z * s), n), o.q));
-    o.at.y += o.half * 0.8 + h; this.heap.delete(key); this.heap.set(key, Math.min(2.6, h + (o.volume / 1.21) * 1.25)); if (this.heap.size > 6000) this.heap.delete(this.heap.keys().next().value!); // forgets the heaps nothing has landed on for longest
+    o.at.y += o.half * 0.8 + h; this.heap.delete(key); this.heap.set(key, Math.min(2.6, h + (o.volume / 1.21) * 1.25)); if (this.heap.size > 16000) this.heap.delete(this.heap.keys().next().value!); // forgets the heaps nothing has landed on for longest
   }
 
   step(dt: number, gravity: number) {
