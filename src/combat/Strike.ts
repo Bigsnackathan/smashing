@@ -61,16 +61,22 @@ export class Swing {
 export type Zone = 'head' | 'body' | 'hips' | 'arm' | 'leg';
 const BONES: [number, number, number, Zone, number][] = [[2, 0.21, 0.125, 'head', 0], [1, 0.3, 0.175, 'body', 0], [0, 0.14, 0.155, 'hips', 0.01], [3, 0, 0.06, 'arm', 0.05], [4, 0, 0.055, 'arm', 0.06], [5, 0, 0.06, 'arm', 0.05], [6, 0, 0.055, 'arm', 0.06], [7, 0, 0.09, 'leg', 0.02], [8, 0, 0.065, 'leg', 0.03], [9, 0, 0.09, 'leg', 0.02], [10, 0, 0.065, 'leg', 0.03]];
 const NEXT: Record<number, number> = { 3: 4, 5: 6, 7: 8, 9: 10 }, TAIL: Record<number, [number, number, number]> = { 4: [-0.33, 0, 0], 6: [0.33, 0, 0], 8: [0, -0.42, 0], 10: [0, -0.42, 0] };
+/** Below this arm speed a hand that comes down on a knee is only being drawn back for an uppercut. */
+export const LOW = 3;
+/** How squarely a limb has to be met, as a cosine. */
+const GRAZE = 0.4;
 export interface Touch { t: number; part: number; zone: Zone; at: Vector3 }
 const A = new Vector3(), B = new Vector3(), P = new Vector3(), ab = new Vector3(), near = new Vector3(), touch: Touch = { t: 0, part: 0, zone: 'body', at: new Vector3() };
 
 /**
  * First place where a ball moving from `a` to `b` meets a body as it is posed right now, or null. The physics capsule stands bolt
  * upright and is one frame old; this follows the leaning head and the raised arm the player actually sees. The result is reused.
+ * An arm or a leg the fist only brushes past is no contact: a hand dropped beside a knee, or an uppercut on its way up past it, goes on.
+ * A rising fist never means the bent knee it starts under, so legs give way to it and it lands on the trunk or the chin.
  */
-export function meet(pose: Pose, scale: number, a: Vector3, b: Vector3, r: number): Touch | null {
+export function meet(pose: Pose, scale: number, a: Vector3, b: Vector3, r: number, legs = true): Touch | null {
   const c = pose.p[1], reach = 1.35 * scale + r + a.distanceTo(b); if ((a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2 > reach * reach) return null;
-  const n = clamp(Math.ceil(a.distanceTo(b) / (r * 0.4 + 0.02)), 1, 16);
+  const far = a.distanceTo(b), n = clamp(Math.ceil(far / (r * 0.4 + 0.02)), 1, 16);
   for (let k = 0; k <= n; k++) {
     P.copy(a).lerp(b, k / n); let best = 0, hit = false;
     for (const [i, up, thick, zone, less] of BONES) {
@@ -78,6 +84,8 @@ export function meet(pose: Pose, scale: number, a: Vector3, b: Vector3, r: numbe
       if (i === 2) A.lerp(B, 0.35);
       ab.copy(B).sub(A); near.copy(A).addScaledVector(ab, clamp(((P.x - A.x) * ab.x + (P.y - A.y) * ab.y + (P.z - A.z) * ab.z) / (ab.lengthSq() || 1), 0, 1));
       const rad = thick * scale, d = P.distanceTo(near), deep = (rad + r - d) / (rad + r) - less; if (deep <= best) continue;
+      if (zone === 'leg' && (!legs || b.y - a.y > far * 0.35)) continue;
+      if (far > 1e-3 && d > 0.02 && (zone === 'arm' || zone === 'leg') && ((near.x - P.x) * (b.x - a.x) + (near.y - P.y) * (b.y - a.y) + (near.z - P.z) * (b.z - a.z)) / (d * far) < GRAZE) continue;
       best = deep; hit = true; touch.part = i; touch.zone = zone; touch.t = k / n; touch.at.copy(P).sub(near).setLength(Math.min(rad, d)).add(near);
     }
     if (hit) return touch;

@@ -92,7 +92,7 @@ this.g.combat.shove(want.clone().multiplyScalar(13 / (1 + s.power)).setY(s.power
 n.cool = 2; }
         if (n.pos.distanceTo(n.target) < 1.2 || n.t > 2.2) { n.cool = 1.6; n.go('chase'); } break;
       }
-      case 'flee': { want.copy(dir).negate(); speed = K.speed * 1.15; face = Math.atan2(dir.x, dir.z); if (n.leaving) { const way = this.route(n, d, dt, true); if (way) { want.copy(way).sub(n.pos).setY(0).normalize(); face = Math.atan2(-want.x, -want.z); } if (d > 75 || (n.leaveT > 9 && d > 22 && !this.g.combat.sees(n.pos)) || (n.leaveT > 40 && d > 30)) n.gone = true; break; } if (d > 45) { n.go('idle'); n.home.copy(n.pos); n.aware = 0; } break; }
+      case 'flee': { want.copy(dir).negate(); speed = K.speed * 1.15; face = Math.atan2(dir.x, dir.z); if (n.leaving) { const way = this.route(n, d, dt, true); if (way) { want.copy(way).sub(n.pos).setY(0).normalize(); face = Math.atan2(-want.x, -want.z); } if (d > 75 || (n.leaveT > 9 && (d > 22 || n.leaveT > 25) && !this.g.combat.sees(n.pos)) || (n.leaveT > 40 && d > 30)) n.gone = true; break; } if (d > 45) { n.go('idle'); n.home.copy(n.pos); n.aware = 0; } break; }
       case 'stagger': speed = 0; if (n.t > 0.5) n.go(n.aware > 0 ? 'chase' : 'alert'); break;
     }
     this.move(n, want, speed, face, dt);
@@ -114,7 +114,7 @@ n.cool = 2; }
    */
   private route(n: Npc, d: number, dt: number, off = false): Vector3 | null {
     n.markT += dt; if (n.markT > 1.3) { const far = n.mark.distanceTo(n.pos); n.markT = 0; n.mark.copy(n.pos); if (far < 0.5 && (off || (n.seen ? d > 20 && (n.kind === 'leaper' || n.kind === 'brute' || n.kind === 'thug' || n.kind === 'runner' || n.kind === 'shield') : d > 9))) { n.stuck++; n.side *= -1; n.path.length = 0; n.routeT = 0; if (n.stuck > 4) this.elsewhere(n, off); } else if (far > 2) n.stuck = 0; }
-    if ((n.seen && !off && !n.stuck) || d < 9) { n.path.length = 0; return null; }
+    if (!off && ((n.seen && !n.stuck) || d < 9)) { n.path.length = 0; return null; }
     const X = n.path[0]; n.routeT -= dt; if (X && Math.hypot(X.x - n.pos.x, X.z - n.pos.z) > 2.4 && n.routeT > 0) return X; if (!X && n.routeT > 0) return null;
     const i = Math.floor((n.pos.x + HALF) / PITCH), j = Math.floor((n.pos.z + HALF) / PITCH); n.routeT = 1.2; if (!cityAt(i, j) && !cityAt(i, j - 1) && !cityAt(i - 1, j)) { n.path.length = 0; return null; }
     const { phys, player: p } = this.g, o = n.pos.clone().setY(n.pos.y + 0.9), last = X?.clone(); n.path.length = 0; let best = 1e9;

@@ -26,6 +26,9 @@ describe('meeting a body', () => {
   it('tells a head from a belly from a shin', () => { const at = (y: number, x = 0) => meet(pose(), 1, V(x, y, 0.8), V(x, y, 0.05), 0.1)?.zone; expect(at(1.6)).toBe('head'); expect(at(1.22)).toBe('body'); expect(at(0.95)).toBe('hips'); expect(at(0.3, 0.09)).toBe('leg'); });
   it('catches a fist that crosses the whole body between two frames', () => { expect(meet(pose(), 1, V(0, 1.6, 1.2), V(0, 1.6, -1.2), 0.08)).not.toBeNull(); expect(meet(pose(), 1, V(-1, 1.25, 0.05), V(1, 1.25, 0.05), 0.08)).not.toBeNull(); });
   it('does not count a miss', () => { expect(meet(pose(), 1, V(0, 2.1, 0.8), V(0, 2.1, -0.8), 0.1)).toBeNull(); expect(meet(pose(), 1, V(0, 1.3, 0.9), V(0, 1.3, 0.45), 0.1)).toBeNull(); });
+  it('does not take brushing past a leg for a blow, but does take a real one', () => {
+    const p = pose(); expect(meet(p, 1, V(0.285, 0.9, 0), V(0.285, 0.3, 0), 0.12)).toBeNull(); expect(meet(p, 1, V(0.6, 0.6, 0), V(0.3, 0.55, 0), 0.12)?.zone).toBe('leg');
+    p.p[8].z = p.p[10].z = 0.2; expect(meet(p, 1, V(0.05, 0.3, 0.3), V(0.02, 1.2, 0.26), 0.12)?.zone).toBe('body'); expect(meet(p, 1, V(0.09, 0.7, 0.6), V(0.09, 0.4, 0.3), 0.12, false)).toBeNull(); }); // an uppercut starts under his bent knee
   it('follows a head that leans away', () => { const p = pose(); p.p[2].x += 0.45; const t = meet(p, 1, V(0.45, 1.6, 0.8), V(0.45, 1.6, 0), 0.1); expect(t?.zone).toBe('head'); expect(meet(p, 1, V(0, 1.72, 0.8), V(0, 1.72, 0.02), 0.06)).toBeNull(); });
 });
 
