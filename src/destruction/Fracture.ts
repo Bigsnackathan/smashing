@@ -1,0 +1,133 @@
+import { Rng, hash2 } from '../core/util';
+
+/** One irregular piece of a panel, in panel space (x along u, y along v). */
+export interface Shard {
+  pts: number[];            // x0, y0, x1, y1, ... counter-clockwise
+  cx: number; cy: number; area: number;
+  anchored: boolean;        // touches the panel border, so neighbouring structure holds it
+  nb: number[];             // adjacent shards
+  alive: boolean; start: number; count: number;
+}
+interface P { x: number; y: number; cut: boolean } // cut: the edge leaving this vertex is a fracture line
+
+function clip(poly: P[], nx: number, ny: number, c: number): P[] {
+  const out: P[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const da = a.x * nx + a.y * ny - c, db = b.x * nx + b.y * ny - c;
+    if (da <= 0) out.push(a);
+    if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+      const t = da / (da - db), x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+      out.push(da < 0 ? { x, y, cut: true } : { x, y, cut: a.cut });
+    }
+  }
+  return out;
+}
+
+export const polyArea = (p: number[]) => {
+  let a = 0;
+  for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; }
+  return a / 2;
+};
+export function inside(p: number[], x: number, y: number) {
+  let c = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2)
+    if (p[i + 1] > y !== p[j + 1] > y && x < ((p[j] - p[i]) * (y - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) c = !c;
+  return c;
+}
+
+/** Solid rectangles left over after cutting the window openings out of a w x h panel. */
+export function solidStrips(w: number, h: number, wins: readonly (readonly number[])[]): [number, number, number, number][] {
+  if (!wins.length) return [[0, 0, w, h]];
+  const out: [number, number, number, number][] = [];
+  const s = [...wins].sort((a, b) => a[0] - b[0]);
+  const v0 = Math.min(...s.map((r) => r[1])) * h, v1 = Math.max(...s.map((r) => r[3])) * h;
+  if (v0 > 0.02) out.push([0, 0, w, v0]);
+  if (v1 < h - 0.02) out.push([0, v1, w, h]);
+  let x = 0;
+  for (const r of s) { if (r[0] * w - x > 0.02) out.push([x, v0, r[0] * w, v1]); x = r[2] * w; }
+  if (w - x > 0.02) out.push([x, v0, w, v1]);
+  return out;
+}
+
+/**
+ * Voronoi fracture with sites crowded around the impact, so pieces are small at the breach and large further out.
+ * Straight fracture lines get a matching kink on both sides, which keeps pieces irregular but gap-free.
+ */
+export function fracture(w: number, h: number, wins: readonly (readonly number[])[], ix: number, iy: number, r: number, rng: Rng, detail = 1): Shard[] {
+  const sites: [number, number][] = [];
+  const near = Math.round(6 * detail), far = Math.round(Math.min(14, 4 + (w * h) / 3.2) * detail);
+  for (let i = 0; i < near; i++) { const a = (i / near) * 6.283 + rng.range(-0.5, 0.5), d = r * rng.range(0.15, 0.95); sites.push([ix + Math.cos(a) * d, iy + Math.sin(a) * d]); }
+  const gx = Math.max(1, Math.round(Math.sqrt((far * w) / h))), gy = Math.max(1, Math.round(far / gx));
+  for (let i = 0; i < gx; i++) for (let j = 0; j < gy; j++) sites.push([((i + rng.range(0.08, 0.92)) / gx) * w, ((j + rng.range(0.08, 0.92)) / gy) * h]);
+
+  const shards: Shard[] = [], eps = 0.015;
+  for (const [x0, y0, x1, y1] of solidStrips(w, h, wins)) for (let i = 0; i < sites.length; i++) {
+    const [sx, sy] = sites[i];
+    let p: P[] = [{ x: x0, y: y0, cut: false }, { x: x1, y: y0, cut: false }, { x: x1, y: y1, cut: false }, { x: x0, y: y1, cut: false }];
+    for (let j = 0; j < sites.length && p.length > 2; j++) {
+      if (j === i) continue;
+      const nx = sites[j][0] - sx, ny = sites[j][1] - sy;
+      if (nx * nx + ny * ny < 1e-6) { if (j < i) p = []; continue; }
+      p = clip(p, nx, ny, (sites[j][0] ** 2 + sites[j][1] ** 2 - sx * sx - sy * sy) / 2);
+    }
+    if (p.length < 3) continue;
+    const pts: number[] = [];
+    for (let k = 0; k < p.length; k++) {
+      const a = p[k], b = p[(k + 1) % p.length], len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (len < 0.02) continue;
+      pts.push(a.x, a.y);
+      if (a.cut && len > 0.65) {
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        const k2 = (hash2(Math.round(mx * 50), Math.round(my * 50)) - 0.5) * 0.3, flip = a.x < b.x || (a.x === b.x && a.y < b.y) ? 1 : -1;
+        pts.push(mx - (b.y - a.y) * k2 * flip, my + (b.x - a.x) * k2 * flip);
+      }
+    }
+    const area = polyArea(pts);
+    if (pts.length < 6 || area < 0.012) continue;
+    let cx = 0, cy = 0, edge = false;
+    for (let k = 0; k < pts.length; k += 2) {
+      cx += pts[k]; cy += pts[k + 1];
+      if (pts[k] < eps || pts[k + 1] < eps || pts[k] > w - eps || pts[k + 1] > h - eps) edge = true;
+    }
+    shards.push({ pts, cx: (cx / pts.length) * 2, cy: (cy / pts.length) * 2, area, anchored: edge, nb: [], alive: true, start: 0, count: 0 });
+  }
+  for (let i = 0; i < shards.length; i++) for (let j = i + 1; j < shards.length; j++) if (touching(shards[i].pts, shards[j].pts)) { shards[i].nb.push(j); shards[j].nb.push(i); }
+  return shards;
+}
+
+/** Bites uneven chunks out of the outer edge, so a torn-off wall never looks like a clean rectangle. */
+export function ragged(s: Shard, w: number, h: number, bite: number, rng: Rng) {
+  const p: number[] = [], n = s.pts.length, on = (x: number, y: number) => x < 0.02 || y < 0.02 || x > w - 0.02 || y > h - 0.02;
+  for (let i = 0; i < n; i += 2) {
+    const x = s.pts[i], y = s.pts[i + 1], j = (i + 2) % n, X = s.pts[j], Y = s.pts[j + 1], pull = (a: number, b: number, k: number) => { const l = Math.hypot(s.cx - a, s.cy - b) || 1, d = Math.min(l * 0.45, bite * k); p.push(a + ((s.cx - a) / l) * d, b + ((s.cy - b) / l) * d); };
+    if (!on(x, y)) { p.push(x, y); continue; }
+    pull(x, y, rng.next());
+    const len = Math.hypot(X - x, Y - y); if (on(X, Y) && len > bite * 1.4) { const m = rng.range(0.3, 0.7); pull(x + (X - x) * m, y + (Y - y) * m, rng.next() * 1.3); }
+  }
+  s.pts = p; s.area = Math.abs(polyArea(p));
+}
+
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+}
+function touching(a: number[], b: number[]) {
+  let hits = 0;
+  for (const [p, q] of [[a, b], [b, a]]) for (let i = 0; i < p.length; i += 2) for (let j = 0; j < q.length; j += 2) {
+    const k = (j + 2) % q.length;
+    if (segDist(p[i], p[i + 1], q[j], q[j + 1], q[k], q[k + 1]) < 0.02) { if (++hits > 1) return true; break; }
+  }
+  return false;
+}
+
+/** Shards that lost every path to the panel border: nothing holds them up any more. */
+export function floating(shards: Shard[]): number[] {
+  const ok = new Uint8Array(shards.length), stack: number[] = [];
+  shards.forEach((s, i) => { if (s.alive && s.anchored) { ok[i] = 1; stack.push(i); } });
+  while (stack.length) for (const j of shards[stack.pop()!].nb) if (shards[j].alive && !ok[j]) { ok[j] = 1; stack.push(j); }
+  return shards.map((s, i) => (s.alive && !ok[i] ? i : -1)).filter((i) => i >= 0);
+}
+
+/** Vertices needed by writePrism for a polygon with n corners. */
+export const prismVerts = (n: number) => ((n - 2) * 2 + n * 2) * 3;

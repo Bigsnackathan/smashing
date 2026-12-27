@@ -1,0 +1,432 @@
+import { Quaternion, Vector3 } from 'three';
+import type { Game } from '../core/Game';
+import { Rng, V, clamp, type Mat } from '../core/util';
+import { GROUPS, RAPIER, type Body } from '../physics/PhysicsSystem';
+import type { RGB } from '../render/GeoWriter';
+import type { Range } from '../render/ShardMesh';
+import { L, WINDOWS } from '../render/TextureLab';
+import { floating, fracture, ragged, inside, prismVerts, type Shard } from './Fracture';
+import { SIDES, Structure, Y, type Panel, type Slab } from './Structure';
+
+export interface Debris { body: Body; slot: number; range: Range; age: number; area: number; mass: number; mat: Mat; size: number; held: boolean }
+
+const STRENGTH: Record<Mat, number> = { concrete: 1, brick: 0.72, wood: 0.22, metal: 0.8, glass: 0.6, asphalt: 1.1, flesh: 1, dirt: 0.5 };
+const ID = new Quaternion();
+
+/**
+ * Turns impacts into persistent, material-aware damage. Structures are cheap textured shells until touched,
+ * then become panels, then irregular shards that stay in the wall or come loose as rigid bodies.
+ */
+export class DestructionSystem {
+  readonly rng = new Rng(99);
+  readonly debris: Debris[] = [];
+  private rubble: Range[] = [];
+  readonly active: Structure[] = [];
+  maxDebris = 120;
+  private dirtyCols = new Set<Panel>();
+  tonnes = 0;
+
+  constructor(private g: Game) {}
+
+  init() {
+    for (const s of this.g.city.structures) {
+      s.solid = this.g.phys.staticBox(s.spec.x, s.spec.y + s.height / 2, s.spec.z, s.w / 2, s.height / 2, s.d / 2, { type: 'structure', ref: s });
+      if (s.spec.kind === 'highway') { // open underneath: deck and pillars only
+        this.g.phys.removeCollider(s.solid);
+        s.solid = this.g.phys.staticBox(s.spec.x, s.height - 0.35, s.spec.z, s.w / 2, 0.35, s.d / 2, { type: 'structure', ref: s });
+        this.addPillars(s);
+      } else if (s.spec.skeleton) this.activate(s);
+      else if (s.gableH) for (const k of [1, -1]) {
+        const a = Math.atan2(s.gableH, s.d / 2), len = Math.hypot(s.gableH, s.d / 2);
+        const c = this.g.phys.staticBox(s.spec.x, s.spec.y + s.height + s.gableH / 2 - 0.1, s.spec.z + (k * s.d) / 4, s.w / 2, 0.1, len / 2, { type: 'structure', ref: s }, new Quaternion().setFromAxisAngle(V(1, 0, 0), k * a));
+        (s as any).gables = [...((s as any).gables ?? []), c];
+      }
+    }
+  }
+  private addPillars(s: Structure) {
+    s.walls = [[]];
+    for (let side = 0; side < 4; side++) {
+      const p = s.wallPanel(0, side, 0); s.walls[0][side] = [p];
+      const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.n, -p.t / 2);
+      p.cols.push(this.g.phys.staticBox(c.x, p.h / 2, c.z, 0.65, p.h / 2, 0.65, { type: 'structure', ref: s, part: p }));
+    }
+  }
+
+  // ------------------------------------------------------------------ activation
+  activate(s: Structure) {
+    if (s.active) return;
+    s.active = true; this.active.push(s);
+    const { phys } = this.g, sp = s.spec, own = { type: 'structure' as const, ref: s };
+    phys.removeCollider(s.solid); s.solid = null;
+    if (sp.kind === 'highway') s.walls[0].forEach((w) => { w[0].quad = -1; });
+    else for (let f = 0; f < sp.ny; f++) {
+      s.walls.push([]); s.strips.push([]);
+      for (let side = 0; side < 4; side++) {
+        const row: Panel[] = [];
+        for (let b = 0; b < s.bays(side); b++) { const p = s.wallPanel(f, side, b); p.quad = s.facadeQuad(f, side, b); row.push(p); }
+        s.walls[f].push(row);
+        if (sp.skeleton) { s.strips[f].push(null); for (const p of row) this.panelBox(p); continue; }
+        const { n } = SIDES[side], t = row[0].t / 2, r = s.reach(side) - t, len = (side % 2 ? s.d : s.w) / 2;
+        s.strips[f].push(phys.staticBox(sp.x + n.x * r, sp.y + (f + 0.5) * sp.fh, sp.z + n.z * r, side % 2 ? t : len, sp.fh / 2, side % 2 ? len : t, own));
+      }
+    }
+    for (let l = 0; l <= sp.ny; l++) {
+      const roof = l === sp.ny, slab: Slab = { y: sp.y + l * sp.fh, panels: [], split: false, whole: null, col: null };
+      s.slabs.push(slab);
+      if (l === 0) { if (sp.y > 0) continue; continue; }
+      const t = s.slabPanel(l, 0, 0).t / 2;
+      slab.col = phys.staticBox(sp.x, slab.y - t, sp.z, s.w / 2 - 0.02, t, s.d / 2 - 0.02, own);
+      if (!roof) slab.whole = this.slabQuads(s, l, V(sp.x - s.w / 2 + 0.05, slab.y + 0.02, sp.z + s.d / 2 - 0.05), s.w - 0.1, s.d - 0.1, t * 2);
+    }
+    if (sp.core) {
+      const hx = s.w * 0.15, hz = s.d * 0.15;
+      s.core = new Array(sp.ny).fill(1);
+      s.coreCol = phys.staticBox(sp.x, sp.y + s.height / 2, sp.z, hx, s.height / 2, hz, { type: 'structure', ref: s, part: 'core' });
+      this.coreMesh(s);
+    }
+  }
+  coreMesh(s: Structure) {
+    const sm = this.g.shards, hx = s.w * 0.15, hz = s.d * 0.15, H = s.top * s.spec.fh;
+    sm.free(s.coreRange);
+    s.coreRange = sm.begin(24);
+    if (s.coreRange) for (const { n, u } of SIDES) {
+      const r = Math.abs(n.x) * hx + Math.abs(n.z) * hz, l = Math.abs(u.x) * hx + Math.abs(u.z) * hz;
+      sm.quad(V(s.spec.x, s.spec.y, s.spec.z).addScaledVector(n, r).addScaledVector(u, -l), u.clone().multiplyScalar(l * 2), V(0, H, 0), n, [0, 0, 1, s.top], L.PLASTER, [0.8, 0.8, 0.8], 0, 0);
+    }
+  }
+  private slabQuads(s: Structure, level: number, o: Vector3, w: number, d: number, t: number): Range | null {
+    const sm = this.g.shards, p = s.slabPanel(level, 0, 0), r = sm.begin(12);
+    if (!r) return null;
+    sm.quad(o, V(w, 0, 0), V(0, 0, -d), Y, [0, 0, w / 5, d / 5], p.layer, [0.9, 0.9, 0.9], 0, 0);
+    sm.quad(V(o.x, o.y - t, o.z - d), V(w, 0, 0), V(0, 0, d), V(0, -1, 0), [0, 0, w / 5, d / 5], p.inner, [0.75, 0.75, 0.75], 0, 0);
+    return r;
+  }
+  private splitSlab(s: Structure, level: number) {
+    const slab = s.slabs[level];
+    if (slab.split) return;
+    slab.split = true;
+    this.g.shards.free(slab.whole); slab.whole = null;
+    this.g.phys.removeCollider(slab.col); slab.col = null;
+    for (let iz = 0; iz < s.gz; iz++) for (let ix = 0; ix < s.gx; ix++) {
+      const p = s.slabPanel(level, ix, iz);
+      if (level === s.spec.ny) p.quad = s.roofQuad0 + iz * s.gx + ix; else p.range = this.slabQuads(s, level, p.o, p.w, p.h, p.t);
+      slab.panels.push(p); this.panelBox(p);
+    }
+  }
+  private splitStrip(s: Structure, f: number, side: number) {
+    if (!s.strips[f]?.[side]) return;
+    this.g.phys.removeCollider(s.strips[f][side]); s.strips[f][side] = null;
+    for (const p of s.walls[f][side]) if (p.state !== 'gone' && !p.cols.length) this.panelBox(p);
+  }
+  private panelBox(p: Panel, x0 = 0, y0 = 0, x1 = p.w, y1 = p.h) {
+    const c = p.o.clone().addScaledVector(p.u, (x0 + x1) / 2).addScaledVector(p.v, (y0 + y1) / 2).addScaledVector(p.n, -p.t / 2);
+    const hw = (x1 - x0) / 2, hh = (y1 - y0) / 2, ht = p.t / 2, wall = p.kind === 'wall', xSide = Math.abs(p.n.x) > 0.5;
+    p.cols.push(this.g.phys.staticBox(c.x, c.y, c.z, wall ? (xSide ? ht : hw) : hw, wall ? hh : ht, wall ? (xSide ? hw : ht) : hh, { type: 'structure', ref: p.s, part: p }));
+  }
+  /** Approximates the surviving shards with a few boxes. */
+  private rebuildCols(p: Panel) {
+    for (const c of p.cols) this.g.phys.removeCollider(c);
+    p.cols.length = 0;
+    if (p.state === 'gone' || !p.shards) return;
+    const nx = Math.max(2, Math.round(p.w / 0.9)), ny = Math.max(2, Math.round(p.h / 0.9)), dx = p.w / nx, dy = p.h / ny;
+    for (let j = 0; j < ny; j++) {
+      let run = -1;
+      for (let i = 0; i <= nx; i++) {
+        const x = (i + 0.5) * dx, y = (j + 0.5) * dy, solid = i < nx && p.shards.some((s) => s.alive && inside(s.pts, x, y));
+        if (solid && run < 0) run = i;
+        if (!solid && run >= 0) { this.panelBox(p, run * dx, j * dy, i * dx, (j + 1) * dy); run = -1; }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ fracturing
+  private hideIntact(p: Panel) {
+    if (p.quad >= 0) { this.g.chunks[p.s.chunk].hide(p.quad); p.quad = -1; }
+    if (p.kind === 'slab' && p.range) { this.g.shards.free(p.range); p.range = null; }
+  }
+  private hideExtras(s: Structure, p: Panel) {
+    if (s.spec.kind === 'highway' && p.kind === 'wall') { const e = s.pillars[p.side]; for (let i = 0; i < e[1]; i++) this.g.chunks[s.chunk].hide(e[0] + i); }
+    // Loose roof furniture goes with the floor plate below it; gables go with the top walls.
+    if ((p.kind === 'slab' && p.floor === s.spec.ny) || (s.gableH && p.floor === s.spec.ny - 1)) this.dropRoof(s);
+  }
+  dropRoof(s: Structure) {
+    if (s.roofGone) return;
+    s.roofGone = true;
+    const m = this.g.chunks[s.chunk];
+    for (const [q, n] of s.extras) for (let i = 0; i < n; i++) m.hide(q + i);
+    for (const c of (s as any).gables ?? []) this.g.phys.removeCollider(c);
+    if (s.gableH) {
+      // Rafters and shingles come down as large plates
+      for (const k of [1, -1]) {
+        const hd = s.d / 2 + 0.4, len = Math.hypot(hd, s.gableH), v = V(0, s.gableH, -k * hd).normalize(), u = V(k, 0, 0), n = u.clone().cross(v).normalize();
+        this.loosePlate(V(s.spec.x - (k * s.w) / 2, s.spec.y + s.height, s.spec.z + k * hd), u, v, n, s.w, len, 0.16, L.SHINGLE, L.WOOD, 'wood', [1.1, 1.05, 1], 5, V(0, 0.6, k * 1.2), s.w * 0.55, len * 0.28);
+      }
+    }
+  }
+  /** Shatters a free rectangle straight into falling pieces. */
+  loosePlate(o: Vector3, u: Vector3, v: Vector3, n: Vector3, w: number, h: number, t: number, layer: number, inner: number, mat: Mat, tint: RGB, sites: number, vel: Vector3, uvw: number, uvh: number, glassLayer = false) {
+    const fake = { s: { spec: { material: mat, tint } } as any, kind: 'wall', floor: 0, side: 0, bay: 0, o, u, v, n, w, h, t, layer, inner, uvw, uvh, rnd: this.rng.next(), quad: -1, state: 'fractured', frac: 1, shards: null, range: null, cols: [] } as Panel;
+    const list = fracture(w, h, [], w / 2, h / 2, Math.min(w, h) * 0.35, this.rng, sites / 14);
+    for (const s of list) ragged(s, w, h, Math.min(1.1, Math.min(w, h) * 0.16), this.rng);
+    for (const s of list) this.spawnDebris(fake, s, vel.clone().add(V(this.rng.range(-1, 1), this.rng.range(-0.4, 0.8), this.rng.range(-1, 1))), glassLayer);
+  }
+
+  private writePrism(p: Panel, s: Shard, body: number, origin: Vector3 | null, glass = 0) {
+    const sm = this.g.shards, n = s.pts.length / 2, tint = p.s.spec.tint, rough: RGB = p.s.spec.material === 'brick' ? [1.05, 0.72, 0.6] : [1, 0.98, 0.95];
+    const rl = p.s.spec.material === 'wood' ? L.WOOD : p.s.spec.material === 'metal' ? L.METAL : L.RUBBLE;
+    const ox = origin?.x ?? 0, oy = origin?.y ?? 0, oz = origin?.z ?? 0, { o, u, v, n: N } = p;
+    const shrink = 0.985, back = 0.9;
+    const at = (i: number, b: boolean, d: number, nx: number, ny: number, nz: number, uu: number, vv: number, layer: number, c: RGB, g = 0) => {
+      const k = (i % n) * 2, f = b ? back : shrink, x = s.cx + (s.pts[k] - s.cx) * f, y = s.cy + (s.pts[k + 1] - s.cy) * f;
+      sm.vert(o.x + u.x * x + v.x * y - N.x * d - ox, o.y + u.y * x + v.y * y - N.y * d - oy, o.z + u.z * x + v.z * y - N.z * d - oz, nx, ny, nz, uu, vv, layer, c, p.rnd, body, g);
+    };
+    const F = (i: number) => at(i, false, 0, N.x, N.y, N.z, (s.pts[(i % n) * 2] / p.w) * p.uvw, (s.pts[(i % n) * 2 + 1] / p.h) * p.uvh, p.layer, p.kind === 'slab' ? [0.95, 0.95, 0.95] : tint, glass);
+    const B = (i: number) => at(i, true, p.t, -N.x, -N.y, -N.z, s.pts[(i % n) * 2] / 4, s.pts[(i % n) * 2 + 1] / 4, p.inner, [0.85, 0.85, 0.85]);
+    for (let i = 1; i < n - 1; i++) { F(0); F(i); F(i + 1); B(0); B(i + 1); B(i); }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ex = s.pts[j * 2] - s.pts[i * 2], ey = s.pts[j * 2 + 1] - s.pts[i * 2 + 1], l = Math.hypot(ex, ey) || 1, a = ey / l, b = -ex / l;
+      const nx = u.x * a + v.x * b, ny = u.y * a + v.y * b, nz = u.z * a + v.z * b, q = i * 0.37;
+      const S = (k: number, bk: boolean) => at(k === 0 ? i : j, bk, bk ? p.t : 0, nx, ny, nz, q + (k ? l / 2.2 : 0), q + (bk ? p.t / 2.2 : 0), rl, rough);
+      S(0, false); S(0, true); S(1, true); S(0, false); S(1, true); S(1, false);
+    }
+  }
+  fracturePanel(p: Panel, ix: number, iy: number, r: number) {
+    if (p.state === 'fractured' || p.state === 'gone') return;
+    if (p.kind === 'wall') this.splitStrip(p.s, p.floor, p.side);
+    this.hideIntact(p); this.hideExtras(p.s, p);
+    if (p.state === 'intact') this.breakGlass(p, false);
+    if (p.range) { this.g.shards.free(p.range); p.range = null; }
+    p.state = 'fractured';
+    p.shards = fracture(p.w, p.h, p.kind === 'wall' && !p.s.spec.skeleton ? WINDOWS[p.layer] ?? [] : [], ix, iy, Math.max(0.35, r), this.rng, this.g.perf.fractureDetail);
+    let total = 0;
+    for (const s of p.shards) { s.count = prismVerts(s.pts.length / 2); s.start = total; total += s.count; }
+    this.makeRoom(total);
+    p.range = this.g.shards.begin(total);
+    if (!p.range) { p.shards.forEach((s) => (s.alive = false)); p.state = 'gone'; p.frac = 0; this.rebuildCols(p); return; }
+    for (const s of p.shards) { s.start += p.range.start; this.writePrism(p, s, 0, null); }
+    this.furnish(p);
+    this.dirtyCols.add(p);
+  }
+  /** Glass falls out of a bay; the frame stays standing with a real opening. */
+  breakGlass(p: Panel, rebuild = true) {
+    const wins = p.kind === 'wall' && !p.s.spec.skeleton ? WINDOWS[p.layer] : undefined;
+    if (!wins || p.state !== 'intact') return;
+    for (const w of wins) {
+      const c = p.o.clone().addScaledVector(p.u, ((w[0] + w[2]) / 2) * p.w).addScaledVector(p.v, ((w[1] + w[3]) / 2) * p.h);
+      this.g.fx.glass(c, p.u, p.v, p.n, (w[2] - w[0]) * p.w, (w[3] - w[1]) * p.h);
+      this.g.bus.emit('glass', { p: c, size: (w[2] - w[0]) * p.w });
+    }
+    if (!rebuild) return;
+    // Four solid strips around the opening replace the flat quad.
+    this.splitStrip(p.s, p.floor, p.side);
+    this.hideIntact(p);
+    p.state = 'glassless';
+    const strips: Shard[] = stripShards(p.w, p.h, wins);
+    const total = strips.length * prismVerts(4);
+    this.makeRoom(total);
+    p.range = this.g.shards.begin(total);
+    if (p.range) for (const s of strips) this.writePrism(p, s, 0, null);
+    p.shards = strips; this.dirtyCols.add(p); this.furnish(p);
+  }
+
+  /** The first opening on a floor bay reveals a furnished room whose contents are loose physics objects. */
+  private furnish(p: Panel) {
+    if (p.kind !== 'wall' || p.s.spec.skeleton || p.s.spec.kind === 'highway' || p.s.furnished.size > 10) return;
+    const key = p.floor * 100 + p.side * 20 + p.bay;
+    if (p.bay % 2 || p.s.furnished.has(key)) return;
+    p.s.furnished.add(key);
+    const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.n, -2.1), ry = Math.atan2(p.n.x, p.n.z), y = p.s.spec.y + p.floor * p.s.spec.fh + 0.05;
+    const kinds = p.s.spec.name === 'house' ? ['sofa', 'table'] : p.s.spec.name === 'warehouse' ? ['crate', 'barrel'] : p.floor === 0 ? ['shelf', 'table'] : ['desk', 'officechair'];
+    this.g.props.spawn(kinds[0], c.x, y, c.z, ry); const d = c.clone().addScaledVector(p.n, -1.3); this.g.props.spawn(kinds[1], d.x, y, d.z, ry + 0.4);
+  }
+
+  detach(p: Panel, s: Shard, vel: Vector3): Debris | null {
+    if (!s.alive) return null;
+    s.alive = false;
+    const d = this.spawnDebris(p, s, vel);
+    this.g.shards.blank(s.start, s.count);
+    this.dirtyCols.add(p);
+    return d;
+  }
+
+  spawnDebris(p: Panel, s: Shard, vel: Vector3, glass = false): Debris | null {
+    const mat = p.s.spec.material as Mat;
+    const c = p.o.clone().addScaledVector(p.u, s.cx).addScaledVector(p.v, s.cy).addScaledVector(p.n, -p.t / 2);
+    if (s.area < 0.1) { this.g.fx.chips(c, vel, 3, 0.09, mat); return null; }
+    if (this.debris.length >= this.maxDebris) this.recycle();
+    if (this.debris.length >= this.maxDebris) { this.g.fx.chips(c, vel, 5, 0.16, mat); return null; }
+    const slot = this.g.shards.takeSlot();
+    if (slot < 0) return null;
+    const count = prismVerts(s.pts.length / 2);
+    this.makeRoom(count);
+    const range = this.g.shards.begin(count);
+    if (!range) { this.g.shards.freeSlot(slot); return null; }
+    this.writePrism(p, s, slot, c, glass ? 1 : 0);
+    const n = s.pts.length / 2, pts = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++) for (let b = 0; b < 2; b++) {
+      const f = b ? 0.9 : 0.985, x = (s.pts[i * 2] - s.cx) * f, y = (s.pts[i * 2 + 1] - s.cy) * f, z = b ? -p.t / 2 : p.t / 2, k = (i * 2 + b) * 3;
+      pts[k] = p.u.x * x + p.v.x * y + p.n.x * z; pts[k + 1] = p.u.y * x + p.v.y * y + p.n.y * z; pts[k + 2] = p.u.z * x + p.v.z * y + p.n.z * z;
+    }
+    const density = mat === 'wood' ? 300 : mat === 'metal' ? 700 : 950;
+    const { world } = this.g.phys;
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(c.x, c.y, c.z).setLinvel(vel.x, vel.y, vel.z).setAngvel({ x: this.rng.range(-3, 3), y: this.rng.range(-3, 3), z: this.rng.range(-3, 3) }).setLinearDamping(0.05).setAngularDamping(0.25));
+    const desc = (RAPIER.ColliderDesc.convexHull(pts) ?? RAPIER.ColliderDesc.ball(Math.sqrt(s.area) * 0.4)).setDensity(density).setFriction(0.85).setRestitution(0.06).setCollisionGroups(GROUPS.debris);
+    const d: Debris = { body, slot, range, age: 0, area: s.area, mass: s.area * p.t * density, mat, size: Math.sqrt(s.area), held: false };
+    this.g.phys.own(world.createCollider(desc, body), { type: 'shard', ref: d });
+    if (s.area > 0.35) this.g.phys.track(body);
+    this.g.shards.setBody(slot, c, ID);
+    this.debris.push(d);
+    return d;
+  }
+  private recycle() {
+    let best = -1, score = Infinity;
+    for (let i = 0; i < this.debris.length; i++) {
+      const d = this.debris[i];
+      if (d.held) continue;
+      const v = d.body.linvel(), sp = d.body.isSleeping() ? 0 : Math.hypot(v.x, v.y, v.z);
+      const k = sp * 3 - d.age * 0.2;
+      if (sp < 1.2 && k < score) { score = k; best = i; }
+    }
+    if (best >= 0) this.settle(best);
+  }
+  /** A resting piece becomes part of the static world: same look, no simulation cost. */
+  private settle(i: number) {
+    const d = this.debris[i], t = d.body.translation(), r = d.body.rotation();
+    this.g.shards.bake(d.range, t, new Quaternion(r.x, r.y, r.z, r.w));
+    this.rubble.push(d.range);
+    this.g.shards.freeSlot(d.slot); this.g.phys.removeBody(d.body);
+    this.debris.splice(i, 1);
+  }
+  addRubble(r: Range | null) { if (r) this.rubble.push(r); }
+  /** Keeps the vertex pool below its limit by forgetting the oldest settled rubble first. */
+  makeRoom(count: number) {
+    const a = this.g.shards.alloc;
+    let guard = 0;
+    while (a.used + count > a.capacity * 0.93 && this.rubble.length && guard++ < 400) this.g.shards.free(this.rubble.shift()!);
+  }
+
+  // ------------------------------------------------------------------ impacts
+  radiusFor(energy: number, mat: Mat) { return clamp(0.0272 * Math.cbrt(energy / STRENGTH[mat]), 0, 6.5); }
+
+  /** Damages every structure around p. Returns the number of pieces knocked loose. */
+  strike(p: Vector3, dir: Vector3, energy: number, byPlayer: boolean, minR = 0): number {
+    let loose = 0;
+    for (const s of this.near(p, 7)) {
+      const R = Math.max(minR, this.radiusFor(energy, s.spec.material));
+      if (!s.contains(p, R)) continue;
+      loose += this.damage(s, p, dir, R, byPlayer);
+    }
+    return loose;
+  }
+  *near(p: Vector3, r: number): Generator<Structure> {
+    for (const s of this.g.city.structures) if (s.top > 0 && Math.abs(p.x - s.spec.x) < s.w / 2 + r && Math.abs(p.z - s.spec.z) < s.d / 2 + r && p.y > s.spec.y - r && p.y < s.spec.y + s.top * s.spec.fh + s.gableH + r) yield s;
+  }
+
+  damage(s: Structure, p: Vector3, dir: Vector3, R: number, byPlayer: boolean): number {
+    if (R < 0.12) return 0;
+    this.activate(s);
+    if (byPlayer) s.byPlayer = true;
+    const sp = s.spec, hit: Panel[] = [], glass: Panel[] = [];
+    const rel = p.clone().sub(V(sp.x, sp.y, sp.z));
+    const f0 = clamp(Math.floor((rel.y - R * 1.7) / sp.fh), 0, s.top), f1 = clamp(Math.floor((rel.y + R * 1.7) / sp.fh), 0, s.top - 1);
+    for (let side = 0; side < 4; side++) {
+      const { n } = SIDES[side];
+      const dist = s.reach(side) - (rel.x * n.x + rel.z * n.z);
+      if (Math.abs(dist) > R * 1.7 && sp.kind !== 'highway') continue;
+      for (let f = f0; f <= f1; f++) for (const q of s.walls[f]?.[side] ?? []) {
+        if (q.state === 'gone') continue;
+        const d = panelDist(q, p);
+        if (d < R) hit.push(q); else if (d < R * 1.7 && q.state === 'intact') glass.push(q);
+      }
+    }
+    for (let l = Math.max(1, f0); l <= Math.min(s.top, f1 + 1); l++) {
+      const slab = s.slabs[l];
+      if (!slab || Math.abs(slab.y - p.y) > R) continue;
+      this.splitSlab(s, l);
+      for (const q of slab.panels) if (q.state !== 'gone' && panelDist(q, p) < R) hit.push(q);
+    }
+    let loose = 0, area = 0;
+    const crackOnly = R < 0.34;
+    for (const q of hit) {
+      const r = p.clone().sub(q.o), ix = clamp(r.dot(q.u), 0, q.w), iy = clamp(r.dot(q.v), 0, q.h);
+      if (crackOnly) { if (q.state === 'intact' && WINDOWS[q.layer]?.some((w) => ix > w[0] * q.w && ix < w[2] * q.w && iy > w[1] * q.h && iy < w[3] * q.h)) this.breakGlass(q); else if (R > 0.2) this.fracturePanel(q, ix, iy, 0.5); continue; }
+      this.fracturePanel(q, ix, iy, R * 0.7);
+      if (!q.shards) continue;
+      const depth = Math.abs(r.dot(q.n)), rr = Math.sqrt(Math.max(0, R * R - depth * depth));
+      for (const sh of q.shards) {
+        if (!sh.alive) continue;
+        const d = Math.hypot(sh.cx - ix, sh.cy - iy);
+        if (d > rr && !(d < rr * 1.25 && sh.area < 0.3)) continue;
+        const k = 1 - Math.min(1, d / (rr + 0.01)) * 0.6;
+        const vel = dir.clone().multiplyScalar((3 + R * 2.6) * k).add(V(this.rng.range(-1, 1), this.rng.range(-0.3, 1.6), this.rng.range(-1, 1)).multiplyScalar(0.7 + R * 0.4));
+        this.detach(q, sh, vel); loose++; area += sh.area;
+      }
+      this.settlePanel(q, dir);
+    }
+    for (const q of glass) this.breakGlass(q);
+    if (sp.core && Math.abs(rel.x) < s.w * 0.15 + R && Math.abs(rel.z) < s.d * 0.15 + R) for (let f = f0; f <= f1; f++) s.core[f] = Math.max(0, s.core[f] - R * 0.16);
+    if (loose) {
+      const t = area * 0.8; s.damageTonnes += t; this.tonnes += byPlayer ? t : 0;
+      this.g.bus.emit('destroyed', { tonnes: t, byPlayer });
+      this.g.fx.dust(p, 2 + R * 2.2, 0.8 + R * 0.7, dir, sp.material);
+    } else this.g.fx.chips(p, dir.clone().multiplyScalar(-2), 4, 0.05, sp.material);
+    this.g.structural.check(s);
+    return loose;
+  }
+  /** Drops pieces nothing holds up and updates the panel's remaining strength. */
+  settlePanel(q: Panel, dir: Vector3) {
+    if (!q.shards) return;
+    for (const i of floating(q.shards)) this.detach(q, q.shards[i], dir.clone().multiplyScalar(1.2));
+    let a = 0, full = 0;
+    for (const s of q.shards) { full += s.area; if (s.alive) a += s.area; }
+    q.frac = full ? a / full : 0;
+    if (q.frac < 0.26) {
+      for (const s of q.shards) this.detach(q, s, dir.clone().multiplyScalar(0.8));
+      q.frac = 0; q.state = 'gone'; this.g.shards.free(q.range); q.range = null; this.dirtyCols.add(q);
+    }
+  }
+  /** Removes a panel completely, throwing some of it as debris. */
+  shatterPanel(q: Panel, vel: Vector3, keep = 0.5) {
+    if (q.state === 'gone') return;
+    if (q.state === 'intact' || q.state === 'glassless') { if (this.rng.next() < keep) { q.state === 'glassless' && (q.state = 'intact', this.g.shards.free(q.range), q.range = null, q.quad = -1); this.fracturePanel(q, q.w / 2, q.h / 2, 1); } else { this.hideIntact(q); this.hideExtras(q.s, q); this.g.shards.free(q.range); } }
+    if (q.shards) for (const s of q.shards) { if (this.rng.next() < keep) this.detach(q, s, vel); else if (s.alive) { s.alive = false; } }
+    this.g.shards.free(q.range); q.range = null; q.state = 'gone'; q.frac = 0; this.dirtyCols.add(q);
+  }
+  /** Pops windows in a radius without breaking walls (shouts, claps, shock waves). */
+  shatterGlass(p: Vector3, r: number, max = 24) {
+    let n = 0;
+    for (const s of this.near(p, r)) {
+      if (s.spec.skeleton || s.spec.kind === 'highway') continue;
+      this.activate(s);
+      for (let f = 0; f < s.top; f++) for (let side = 0; side < 4; side++) for (const q of s.walls[f][side]) if (n < max && q.state === 'intact' && WINDOWS[q.layer] && panelDist(q, p) < r) { this.breakGlass(q); n++; }
+    }
+    return n;
+  }
+
+  update(dt: number) {
+    let k = 0;
+    for (const p of this.dirtyCols) { this.rebuildCols(p); this.dirtyCols.delete(p); if (++k > 24) break; }
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i], t = d.body.translation();
+      d.age += dt;
+      if (d.body.isSleeping()) { if (d.age > 25 && !d.held) this.settle(i); continue; }
+      if (t.y < -6) { this.g.shards.free(d.range); this.g.shards.freeSlot(d.slot); this.g.phys.removeBody(d.body); this.debris.splice(i, 1); continue; }
+      this.g.shards.setBody(d.slot, t, d.body.rotation() as any);
+    }
+  }
+}
+
+export function panelDist(q: Panel, p: Vector3) {
+  const rx = p.x - q.o.x, ry = p.y - q.o.y, rz = p.z - q.o.z;
+  const a = rx * q.u.x + ry * q.u.y + rz * q.u.z, b = rx * q.v.x + ry * q.v.y + rz * q.v.z, c = rx * q.n.x + ry * q.n.y + rz * q.n.z;
+  return Math.hypot(Math.max(0, -a, a - q.w), Math.max(0, -b, b - q.h), Math.max(0, c, -c - q.t));
+}
+function stripShards(w: number, h: number, wins: readonly (readonly number[])[]): Shard[] {
+  const v0 = wins[0][1] * h, v1 = wins[0][3] * h, r: number[][] = [];
+  if (v0 > 0.02) r.push([0, 0, w, v0]);
+  if (v1 < h - 0.02) r.push([0, v1, w, h]);
+  let x = 0;
+  for (const q of wins) { if (q[0] * w - x > 0.02) r.push([x, v0, q[0] * w, v1]); x = q[2] * w; }
+  if (w - x > 0.02) r.push([x, v0, w, v1]);
+  return r.map(([a, b, c, d]) => ({ pts: [a, b, c, b, c, d, a, d], cx: (a + c) / 2, cy: (b + d) / 2, area: (c - a) * (d - b), anchored: true, nb: [], alive: true, start: 0, count: 0 }));
+}

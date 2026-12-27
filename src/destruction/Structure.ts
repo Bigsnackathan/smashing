@@ -1,0 +1,163 @@
+import { Vector3 } from 'three';
+import { Rng, V, hash2, type Mat } from '../core/util';
+import type { QuadMesh, RGB } from '../render/GeoWriter';
+import type { Range } from '../render/ShardMesh';
+import type { Collider } from '../physics/PhysicsSystem';
+import { L } from '../render/TextureLab';
+import type { Shard } from './Fracture';
+
+export interface StructureSpec {
+  kind: 'building' | 'highway'; name: string;
+  x: number; y: number; z: number;
+  nx: number; nz: number; ny: number;      // bays and floors
+  bw: number; bd: number; fh: number;      // bay width (x), bay depth (z), floor height
+  ground: number; body: number; side: number;
+  door?: { side: number; layer: number; every?: number };
+  tint: RGB; material: Mat;
+  roof: 'flat' | 'gable' | 'deck';
+  core: boolean;
+  /** Bare frame: walls are only columns of this width. */
+  skeleton?: number;
+}
+
+export type PanelState = 'intact' | 'glassless' | 'fractured' | 'gone';
+
+/** A flat structural element (wall bay, floor plate, roof plate) that can be fractured. */
+export interface Panel {
+  s: Structure; kind: 'wall' | 'slab'; floor: number; side: number; bay: number;
+  o: Vector3; u: Vector3; v: Vector3; n: Vector3; w: number; h: number; t: number;
+  layer: number; inner: number; uvw: number; uvh: number; rnd: number;
+  quad: number; state: PanelState; frac: number;
+  shards: Shard[] | null; range: Range | null; cols: Collider[];
+}
+
+export interface Slab { y: number; panels: Panel[]; split: boolean; whole: Range | null; col: Collider | null }
+
+export const SIDES = [
+  { n: V(0, 0, 1), u: V(1, 0, 0) }, { n: V(1, 0, 0), u: V(0, 0, -1) }, { n: V(0, 0, -1), u: V(-1, 0, 0) }, { n: V(-1, 0, 0), u: V(0, 0, 1) },
+];
+export const Y = V(0, 1, 0);
+
+export class Structure {
+  readonly w: number; readonly d: number; readonly height: number;
+  above: Structure | null = null; below: Structure | null = null;
+  /** First facade quad in the chunk mesh; facade quads are ordered floor, side, bay. */
+  quad0 = 0; roofQuad0 = 0; extras: [number, number][] = []; pillars: [number, number][] = [];
+  gx = 1; gz = 1;                                 // floor-plate grid
+  active = false;
+  walls: Panel[][][] = [];                        // [floor][side][bay]
+  slabs: Slab[] = [];                             // index = level, ny = roof
+  strips: (Collider | null)[][] = [];             // [floor][side]
+  solid: Collider | null = null;                  // one box while untouched
+  coreCol: Collider | null = null; coreRange: Range | null = null; core: number[] = [];
+  innerRanges: (Range | null)[] = [];
+  top: number;                                    // standing floors
+  failing = 0; failFloor = -1; lean = new Vector3();
+  damageTonnes = 0; byPlayer = false; roofGone = false; furnished = new Set<number>();
+  readonly gableH: number;
+
+  constructor(readonly id: number, readonly spec: StructureSpec, readonly chunk: number) {
+    this.w = spec.nx * spec.bw; this.d = spec.nz * spec.bd; this.height = spec.ny * spec.fh; this.top = spec.ny;
+    this.gx = Math.max(1, Math.round(this.w / 7)); this.gz = Math.max(1, Math.round(this.d / 7));
+    this.gableH = spec.roof === 'gable' ? this.d * 0.32 : 0;
+  }
+  bays(side: number) { return side % 2 ? this.spec.nz : this.spec.nx; }
+  bayWidth(side: number) { return side % 2 ? this.spec.bd : this.spec.bw; }
+  /** Outward distance from the centre to a side. */
+  reach(side: number) { return side % 2 ? this.w / 2 : this.d / 2; }
+  get tonnes() { return (this.w * this.d * this.height * 0.16) | 0; }
+  contains(p: Vector3, m = 0) {
+    const s = this.spec;
+    return Math.abs(p.x - s.x) < this.w / 2 + m && Math.abs(p.z - s.z) < this.d / 2 + m && p.y > s.y - m && p.y < s.y + this.top * s.fh + this.gableH + m;
+  }
+
+  wallPanel(floor: number, side: number, bay: number): Panel {
+    const s = this.spec, { n, u } = SIDES[side], bw = this.bayWidth(side), nb = this.bays(side);
+    const o = V(s.x, s.y + floor * s.fh, s.z).addScaledVector(n, this.reach(side)).addScaledVector(u, bay * bw - (nb * bw) / 2);
+    let layer = floor === 0 ? s.ground : side % 2 ? s.side : s.body;
+    if (s.door && floor === 0 && side === s.door.side && (s.door.every ? bay % s.door.every === 1 : bay === 0)) layer = s.door.layer;
+    let w = bw;
+    if (s.roof === 'deck') {
+      // Highway spans stand on four corner pillars, one per side index.
+      const a = side === 0 || side === 1 ? 1 : -1, k = side === 0 || side === 3 ? 1 : -1, p = 1.3;
+      o.set(s.x + a * (this.w / 2 - 0.8), 0, s.z + k * (this.d / 2 - 0.7)).addScaledVector(n, p / 2).addScaledVector(u, -p / 2);
+      return { s: this, kind: 'wall', floor, side, bay, o, u, v: Y, n, w: p, h: s.fh - 0.8, t: p, layer: L.CONCRETE, inner: L.CONCRETE, uvw: 0.3, uvh: 1.8, rnd: 0, quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [] };
+    }
+    if (s.skeleton) { o.addScaledVector(u, bay === nb - 1 && nb > 1 ? bw - s.skeleton : 0); w = nb === 1 ? bw : s.skeleton; }
+    const inner = s.material === 'wood' ? L.WOOD : s.skeleton ? L.CONCRETE : L.PLASTER;
+    const scale = s.skeleton ? 4 : 0;
+    return {
+      s: this, kind: 'wall', floor, side, bay, o, u, v: Y, n, w, h: s.fh, t: s.skeleton ? s.skeleton : s.material === 'wood' ? 0.2 : s.material === 'metal' ? 0.16 : 0.34,
+      layer, inner, uvw: scale ? w / scale : 1, uvh: scale ? s.fh / scale : 1, rnd: hash2(this.id * 3.1 + side, floor * 7.7 + bay), quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [],
+    };
+  }
+  slabPanel(level: number, ix: number, iz: number): Panel {
+    const s = this.spec, w = this.w / this.gx, h = this.d / this.gz, roof = level === s.ny;
+    const o = V(s.x - this.w / 2 + ix * w, s.y + level * s.fh + (roof ? 0 : 0.02), s.z + this.d / 2 - iz * h);
+    const deck = s.roof === 'deck';
+    return {
+      s: this, kind: 'slab', floor: level, side: -1, bay: iz * this.gx + ix, o, u: SIDES[0].u, v: SIDES[2].n, n: Y, w, h, t: s.material === 'wood' ? 0.24 : deck ? 0.7 : 0.38,
+      layer: roof ? (deck ? L.ASPHALT : s.material === 'metal' ? L.METAL : L.ROOF) : s.material === 'wood' ? L.WOOD : s.skeleton ? L.CONCRETE : L.CARPET, inner: s.material === 'wood' ? L.WOOD : L.CONCRETE,
+      uvw: w / 5, uvh: h / 5, rnd: 0.5, quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [],
+    };
+  }
+
+  /** Emits the undamaged look: two triangles per bay, detail comes from the texture array and shader. */
+  buildIntact(m: QuadMesh, rng: Rng) {
+    const s = this.spec;
+    this.quad0 = m.quads;
+    for (let f = 0; f < s.ny; f++) for (let side = 0; side < 4; side++) for (let b = 0; b < this.bays(side); b++) {
+      const p = this.wallPanel(f, side, b);
+      if (s.roof === 'deck') { m.quad(p.o, p.u, p.v, p.n, 0, 0, [0, 0, 1, 1], p.layer, s.tint); continue; }
+      m.quad(p.o, p.u, p.v, p.n, p.w, p.h, [0, 0, p.uvw, p.uvh], p.layer, s.tint, p.rnd, f === 0 && s.y === 0 ? 0.72 : 0.94);
+    }
+    this.roofQuad0 = m.quads;
+    for (let iz = 0; iz < this.gz; iz++) for (let ix = 0; ix < this.gx; ix++) {
+      const p = this.slabPanel(s.ny, ix, iz);
+      if (s.roof === 'deck') m.quad(p.o.clone().add(V(0, 0, -this.d)), V(0, 0, 1), V(1, 0, 0), Y, this.d, this.w, [0, 0, 1, 2], L.ROAD, [1.1, 1.1, 1.1]);
+      else m.quad(p.o, p.u, p.v, p.n, p.w, p.h, [0, 0, p.uvw, p.uvh], p.layer, [1, 1, 1]);
+    }
+    const H = s.y + this.height, box = (...a: Parameters<QuadMesh['box']>) => this.extras.push(m.box(...a));
+    if (s.roof === 'flat' && !s.skeleton) {
+      const c: RGB = s.material === 'glass' ? [0.7, 0.75, 0.8] : [0.95, 0.92, 0.86], t = 0.35, ph = s.ny > 8 ? 1.1 : 0.8;
+      box(s.x, H, s.z + this.d / 2 - t / 2 + 0.08, this.w + 0.3, ph, t, L.CONCRETE, c); box(s.x, H, s.z - this.d / 2 + t / 2 - 0.08, this.w + 0.3, ph, t, L.CONCRETE, c);
+      box(s.x + this.w / 2 - t / 2 + 0.08, H, s.z, t, ph, this.d - 0.4, L.CONCRETE, c); box(s.x - this.w / 2 + t / 2 - 0.08, H, s.z, t, ph, this.d - 0.4, L.CONCRETE, c);
+      // Belt course above the ground floor
+      if (s.y === 0 && s.ny > 2 && s.material !== 'glass') for (const side of [0, 1, 2, 3]) {
+        const { n } = SIDES[side], r = this.reach(side) + 0.09, len = side % 2 ? this.d : this.w;
+        box(s.x + n.x * r, s.fh - 0.1, s.z + n.z * r, side % 2 ? 0.28 : len + 0.4, 0.3, side % 2 ? len + 0.4 : 0.28, L.CONCRETE, c);
+      }
+      const k = Math.max(1, Math.round((this.w * this.d) / 140));
+      for (let i = 0; i < k; i++) {
+        const sx = rng.range(1.6, 3.2), sz = rng.range(1.4, 2.6);
+        box(s.x + rng.range(-0.36, 0.36) * this.w, H, s.z + rng.range(-0.36, 0.36) * this.d, sx, rng.range(1, 2.2), sz, L.METAL, [0.95, 0.97, 1], 0.4);
+      }
+      if (s.core && !this.above) box(s.x, H, s.z, this.w * 0.3, 3.2, this.d * 0.3, L.CONCRETE, [0.9, 0.9, 0.9]);
+    } else if (s.roof === 'gable') {
+      const hw = this.w / 2 + 0.45, hd = this.d / 2 + 0.5, len = Math.hypot(hd, this.gableH), q0 = m.quads;
+      for (const k of [1, -1]) {
+        const v = V(0, this.gableH, -k * hd).normalize(), u = V(k, 0, 0), n = u.clone().cross(v).normalize();
+        m.quad(V(s.x - k * hw, H - 0.05, s.z + k * hd), u, v, n, hw * 2, len, [0, 0, hw * 0.55, len * 0.28], L.SHINGLE, [1.1, 1.05, 1]);
+        // Gable end: a quad with one collapsed edge
+        const gx = s.x + k * (this.w / 2 - 0.02);
+        m.quad(V(gx, H, s.z + k * this.d / 2), V(0, 0, -k), Y, V(k, 0, 0), this.d, 0.001, [0, 0, 1, 0], L.STUCCO, s.tint);
+        const i = m.pos.length - 6;
+        m.pos[i + 1] = m.pos[i + 4] = H + this.gableH * 0.93; m.pos[i + 2] = m.pos[i + 5] = s.z;
+      }
+      this.extras.push([q0, m.quads - q0]);
+      box(s.x + this.w * 0.25, H + this.gableH * 0.3, s.z + this.d * 0.2, 0.8, this.gableH, 0.8, L.BRICK, [1, 1, 1]);
+    } else if (s.roof === 'deck') {
+      for (const k of [1, -1]) box(s.x, H, s.z + k * (this.d / 2 - 0.2), this.w, 0.95, 0.32, L.CONCRETE, [1, 1, 1]);
+      for (const k of [1, -1]) box(s.x, H - 0.8, s.z + k * (this.d / 2 - 0.4), this.w, 0.8, 0.8, L.CONCRETE, [0.85, 0.85, 0.85]);
+      for (const a of [1, -1]) for (const k of [1, -1]) this.pillars.push(m.box(s.x + a * (this.w / 2 - 0.8), 0, s.z + k * (this.d / 2 - 0.7), 1.3, H - 0.8, 1.3, L.CONCRETE, [0.92, 0.92, 0.92]));
+      const q = m.quad(V(s.x - this.w / 2, H - 0.4, s.z - this.d / 2), V(1, 0, 0), V(0, 0, 1), V(0, -1, 0), this.w, this.d, [0, 0, this.w / 5, this.d / 5], L.CONCRETE, [0.7, 0.7, 0.7]);
+      this.extras.push([q, 1]);
+    }
+  }
+  facadeQuad(floor: number, side: number, bay: number) {
+    const per = 2 * (this.spec.nx + this.spec.nz);
+    let q = this.quad0 + floor * per + bay;
+    for (let k = 0; k < side; k++) q += this.bays(k);
+    return q;
+  }
+}
