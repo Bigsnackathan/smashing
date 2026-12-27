@@ -1,0 +1,100 @@
+import type { Game } from '../core/Game';
+import { V, clamp, damp, wrapAngle } from '../core/util';
+import { G } from '../physics/PhysicsSystem';
+import { PART } from './HumanoidRenderer';
+import { KINDS, type Npc } from './Npc';
+
+/**
+ * Behaviour per role. Thugs circle and swing, runners keep moving and throw bricks, brutes charge,
+ * gunners hold range behind a visible aim. All of them reconsider when the player is a giant.
+ */
+export class EnemyAI {
+  constructor(private g: Game) {}
+
+  update(n: Npc, dt: number) {
+    const { player: p, scaling: s } = this.g, K = KINDS[n.kind];
+    n.t += dt; n.cool -= dt; n.think -= dt;
+    const to = p.pos.clone().sub(n.pos); const dy = to.y; to.y = 0; const d = to.length(), dir = d > 0.01 ? to.clone().divideScalar(d) : V(0, 0, 1);
+    if (n.think <= 0) { n.think = 0.25 + Math.random() * 0.2; this.sense(n, d, dir); }
+    const reach = 0.95 * n.scale + s.radius, giant = s.power > 1.5;
+    let want = V(), speed = K.speed, face = Math.atan2(-dir.x, -dir.z);
+    switch (n.state) {
+      case 'idle': case 'walk': {
+        if (n.t > 3 + (n.id % 4)) { n.t = 0; n.target.copy(n.home).add(V((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 8)); n.state = n.state === 'idle' ? 'walk' : 'idle'; }
+        if (n.state === 'walk') { want = n.target.clone().sub(n.pos).setY(0); if (want.length() < 0.5) n.state = 'idle'; speed = 1.2; }
+        face = n.vel.lengthSq() > 0.05 ? Math.atan2(-n.vel.x, -n.vel.z) : n.yaw; break;
+      }
+      case 'alert': if (n.t > 0.45) n.go('chase'); break;
+      case 'chase': {
+        if (p.downed > 0 || d > 70) { n.aware = 0; n.go('idle'); n.home.copy(n.pos); break; }
+        if (giant && n.kind !== 'brute' && n.hp < K.hp * 0.45) { n.go('flee'); break; }
+        // Keep more distance from a giant, circle while waiting for an opening
+        const range = n.kind === 'gunner' ? 13 : n.kind === 'runner' ? 8 : giant && n.kind === 'thug' ? (n.cool > 0 ? 6 : 0) : n.cool > 0 ? 2.6 : 0;
+        const tang = V(-dir.z * n.side, 0, dir.x * n.side);
+        if (d > range + 1.2) want.copy(dir).addScaledVector(tang, 0.25); else if (d < range - 1) want.copy(dir).negate().addScaledVector(tang, 0.6); else { want.copy(tang); speed *= 0.45; }
+        if (Math.random() < dt * 0.35) n.side *= -1;
+        if (n.cool <= 0 && Math.abs(dy) < 2.4 + s.height * 0.5) {
+          if (n.kind === 'gunner' && d < 26 && n.seen) n.go('aim');
+          else if (n.kind === 'runner' && d < 15 && d > 3 && n.seen) n.go('throw');
+          else if (n.kind === 'brute' && d > 6 && d < 18 && n.seen) { n.target.copy(p.pos).addScaledVector(dir, 5); n.go('charge'); this.g.bus.emit('enemyShout', { p: n.pos.clone(), pitch: 0.6 }); }
+          else if (d < reach + 0.25) { n.side = Math.random() < 0.5 ? 1 : -1; n.go('attack'); }
+        } else if (n.cool <= 0 && dy > 3 && n.kind !== 'gunner' && d < 25 && n.seen) n.go('throw'); // you cannot just stand on a roof
+        break;
+      }
+      case 'attack': {
+        want.copy(dir); speed = n.t < 0.25 ? 0.6 : 2;
+        if (n.t > 0.25 && n.t < 0.5 && !n.hitDone) { // the fist has to arrive
+          const i = n.side > 0 ? PART.foreR : PART.foreL, f = V(n.side * 0.32, 0, 0).multiplyScalar(n.scale).applyQuaternion(n.pose.q[i]).add(n.pose.p[i]);
+          if (Math.hypot(f.x - p.pos.x, f.z - p.pos.z) < s.radius + 0.24 * n.scale && f.y > p.pos.y && f.y < p.pos.y + s.height + 0.2) {
+            n.hitDone = true; p.hurt(K.damage, dir.clone()); const kb = (n.kind === 'brute' ? 9 : 2.4) / (1 + s.power * 1.6); p.vel.addScaledVector(dir, kb); if (n.kind === 'brute' && s.power < 1) p.vel.y += 3;
+          }
+        }
+        if (n.t > 0.6) { n.cool = 0.7 + Math.random() * 1.1; n.go('chase'); } break;
+      }
+      case 'throw': if (n.t > 0.4 && !n.hitDone) { n.hitDone = true; this.throwBrick(n); } if (n.t > 0.75) { n.cool = 1.8 + Math.random() * 1.6; n.go('chase'); } break;
+      case 'aim': {
+        this.g.combat.aimLine(n, clamp(n.t / 0.85, 0, 1));
+        if (n.t > 0.85) { this.g.combat.shoot(n); n.cool = 1.5 + Math.random() * 1.3; n.go('chase'); } break;
+      }
+      case 'charge': {
+        const c = n.target.clone().sub(n.pos).setY(0); want.copy(c.normalize()); speed = 10.5; face = Math.atan2(-want.x, -want.z);
+        if (d < reach + 0.35 && !n.hitDone) { n.hitDone = true; p.hurt(K.damage, want.clone()); p.vel.addScaledVector(want, 13 / (1 + s.power)); if (s.power < 1.4) p.vel.y += 4; n.cool = 2; }
+        if (n.pos.distanceTo(n.target) < 1.2 || n.t > 2.2) { n.cool = 1.6; n.go('chase'); } break;
+      }
+      case 'flee': { want.copy(dir).negate(); speed = K.speed * 1.15; face = Math.atan2(dir.x, dir.z); if (d > 45) { n.go('idle'); n.home.copy(n.pos); n.aware = 0; } break; }
+      case 'stagger': if (n.t > 0.5) n.go(n.aware > 0 ? 'chase' : 'alert'); break;
+    }
+    this.move(n, want, speed, face, dt);
+  }
+
+  private sense(n: Npc, d: number, dir: { x: number; z: number }) {
+    const { player: p, phys, scaling: s } = this.g;
+    const o = n.pos.clone().setY(n.pos.y + 1.6 * n.scale), t = p.pos.clone().setY(p.pos.y + s.height * 0.7), r = t.sub(o), l = r.length();
+    n.seen = d < 55 && !phys.ray(o, r.divideScalar(l), Math.max(0.1, l - s.radius - 0.2), G.STATIC);
+    const facing = -Math.sin(n.yaw) * dir.x - Math.cos(n.yaw) * dir.z;
+    if ((n.state === 'idle' || n.state === 'walk') && p.downed <= 0 && ((n.seen && (facing > 0.2 || d < 7) && d < 30 + s.power * 10) || n.aware > 0)) {
+      n.aware = 1; n.go('alert'); this.g.bus.emit('enemyShout', { p: n.pos.clone(), pitch: n.kind === 'brute' ? 0.65 : 1 }); this.g.combat.rouse(n);
+    }
+    // Whiskers: slide around obstacles
+    const f = V(-Math.sin(n.yaw), 0, -Math.cos(n.yaw)), c = n.pos.clone().setY(n.pos.y + 0.8);
+    if (phys.ray(c, f, 2.2, G.STATIC | G.PROP)) { const L = phys.ray(c, V(f.z, 0, -f.x).add(f).normalize(), 3, G.STATIC | G.PROP), R = phys.ray(c, V(-f.z, 0, f.x).add(f).normalize(), 3, G.STATIC | G.PROP); n.avoid = (L?.t ?? 9) > (R?.t ?? 9) ? 1 : -1; } else n.avoid = 0;
+  }
+
+  move(n: Npc, want: ReturnType<typeof V>, speed: number, face: number, dt: number) {
+    if (n.avoid && want.lengthSq() > 0.01) { const x = want.x, z = want.z; want.set(x * 0.25 + z * n.avoid, 0, z * 0.25 - x * n.avoid); }
+    if (want.lengthSq() > 1) want.normalize();
+    // Keep out of each other
+    for (const o of this.g.combat.npcs) { if (o === n || o.down) continue; const dx = n.pos.x - o.pos.x, dz = n.pos.z - o.pos.z, q = dx * dx + dz * dz, m = 0.8 * n.scale; if (q < m * m && q > 1e-5) { const l = Math.sqrt(q); want.x += (dx / l) * 0.8; want.z += (dz / l) * 0.8; } }
+    const k = damp(7, dt); n.vel.x += (want.x * speed - n.vel.x) * k; n.vel.z += (want.z * speed - n.vel.z) * k;
+    const st = Math.hypot(n.vel.x, n.vel.z);
+    if (st > 0.2 && !n.far) { const c = n.pos.clone().setY(n.pos.y + 0.9), v = V(n.vel.x / st, 0, n.vel.z / st), h = this.g.phys.ray(c, v, 0.45 * n.scale + st * dt, G.STATIC | (n.state === 'charge' ? 0 : G.PROP), n.body ?? undefined); if (h) { if (n.state === 'charge') { this.g.destruct.strike(c.addScaledVector(v, h.t), v, 60000, false); this.g.combat.knock(n, v.clone().multiplyScalar(-3).setY(2)); } const into = n.vel.x * h.n.x + n.vel.z * h.n.z; if (into < 0) { n.vel.x -= h.n.x * into; n.vel.z -= h.n.z * into; } } }
+    n.pos.x += n.vel.x * dt; n.pos.z += n.vel.z * dt; n.pos.y = this.g.ground.heightAt(n.pos.x, n.pos.z);
+    n.yaw += wrapAngle(face - n.yaw) * damp(9, dt);
+  }
+
+  private throwBrick(n: Npc) {
+    const { player: p, props, scaling: s } = this.g, o = n.pose.p[PART.foreR].clone().add(V(0, 0.3, 0)), b = props.spawn('brick', o.x, o.y, o.z), T = p.pos.clone().setY(p.pos.y + s.height * 0.6).addScaledVector(p.vel, 0.25), d = T.sub(o), t = clamp(d.length() / 17, 0.25, 1.6);
+    const body = props.wake(b); body.wakeUp(); body.setLinvel({ x: d.x / t, y: d.y / t + 7 * t, z: d.z / t }, true); body.setAngvel({ x: 9, y: 4, z: 2 }, true);
+    this.g.combat.missiles.push({ prop: b, age: 0, dmg: KINDS[n.kind].damage });
+  }
+}

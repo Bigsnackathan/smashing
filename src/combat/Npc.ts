@@ -1,0 +1,77 @@
+import { Color, Quaternion, Vector3 } from 'three';
+import { Rng, UP, V, clamp, lerp } from '../core/util';
+import type { Body } from '../physics/PhysicsSystem';
+import { PART, PIVOT, newPose, type Look, type Pose } from './HumanoidRenderer';
+import type { Ragdoll } from './RagdollSystem';
+
+export type NpcKind = 'civilian' | 'thug' | 'runner' | 'brute' | 'gunner';
+export type NpcState = 'idle' | 'walk' | 'alert' | 'chase' | 'attack' | 'throw' | 'aim' | 'charge' | 'retreat' | 'flee' | 'stagger' | 'ragdoll' | 'getup' | 'ko';
+
+export const KINDS: Record<NpcKind, { hp: number; speed: number; scale: number; resist: number; damage: number; tint: number; pants: number }> = {
+  civilian: { hp: 30, speed: 1.45, scale: 1, resist: 1, damage: 0, tint: 0, pants: 0 },
+  thug: { hp: 42, speed: 4.4, scale: 1.05, resist: 1, damage: 11, tint: 0x5b2320, pants: 0x25272c },
+  runner: { hp: 30, speed: 6.2, scale: 1, resist: 1.15, damage: 8, tint: 0x8a7a1e, pants: 0x2d2f28 },
+  brute: { hp: 240, speed: 3.8, scale: 1.52, resist: 0.42, damage: 30, tint: 0x3a2b52, pants: 0x1b1c20 },
+  gunner: { hp: 46, speed: 3.6, scale: 1.08, resist: 1, damage: 9, tint: 0x24434c, pants: 0x1d2226 },
+};
+
+const rng = new Rng(4242);
+const SKINS = [0xe0ac85, 0xc58a63, 0x8d5a3b, 0x5d3a26, 0xf0c6a4], HAIRS = [0x1b1310, 0x3a2416, 0x6b4a2a, 0x9a7a45, 0x777777], SHIRTS = [0x9c3b34, 0x2f5f8a, 0xd8d2c2, 0x3f6b46, 0xc78a2c, 0x5a4a78, 0x2b2e33, 0xa85f7a, 0x5e8f94], PANTS = [0x2c3a52, 0x26282c, 0x6b5a42, 0x4c5158, 0x7a7466];
+
+export class Npc {
+  static next = 1;
+  readonly id = Npc.next++;
+  pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; readonly scale: number; look: Look; pose: Pose = newPose();
+  phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
+  target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
+  thrown = false; byPlayer = false; squad = -1; fear = 0; path: Vector3[] = []; far = false; lean = 0;
+  constructor(readonly kind: NpcKind) {
+    const k = KINDS[kind]; this.hp = k.hp; this.scale = k.scale * (kind === 'civilian' ? rng.range(0.93, 1.07) : 1);
+    this.look = { skin: new Color(rng.pick(SKINS)), hair: new Color(rng.pick(HAIRS)), shirt: new Color(kind === 'civilian' ? rng.pick(SHIRTS) : k.tint), pants: new Color(kind === 'civilian' ? rng.pick(PANTS) : k.pants) };
+  }
+  get hostile() { return this.kind !== 'civilian'; }
+  get down() { return this.state === 'ragdoll' || this.state === 'ko' || this.state === 'getup'; }
+  go(s: NpcState) { this.state = s; this.t = 0; this.hitDone = false; }
+}
+
+const X = V(1, 0, 0), nX = V(-1, 0, 0), a = V(), b = V();
+const rx = (t: number) => new Quaternion().setFromAxisAngle(X, t);
+const dirQ = (rest: Vector3, x: number, y: number, z: number) => new Quaternion().setFromUnitVectors(rest, a.set(x, y, z).normalize());
+
+/** Procedural full-body pose from movement and state. Local space faces -Z, like the hero. */
+export function poseNpc(n: Npc, dt: number) {
+  const s = n.scale, sp = Math.hypot(n.vel.x, n.vel.z), P = n.pose, run = clamp((sp - 2) / 3, 0, 1), mv = clamp(sp / 0.8, 0, 1);
+  n.phase += dt * (sp > 0.1 ? 3.6 + sp * 1.55 : 0) / s;
+  const sw = Math.sin(n.phase), cw = Math.cos(n.phase), Y = new Quaternion().setFromAxisAngle(UP, n.yaw);
+  let lean = -run * 0.22, dip = 0, crouch = 0, twist = 0;
+  let aL = [-0.12, -1, -sw * 0.55 * mv * (0.6 + run)], aR = [0.12, -1, sw * 0.55 * mv * (0.6 + run)], fL = [-0.05, -1 + run * 0.9, aL[2] - 0.15 - run * 0.9], fR = [0.05, -1 + run * 0.9, aR[2] - 0.15 - run * 0.9];
+  const guard = () => { aL = [-0.35, -0.75, -0.5]; fL = [0.25, 0.55, -0.8]; aR = [0.35, -0.75, -0.5]; fR = [-0.25, 0.55, -0.8]; crouch = 0.08; };
+  const t = n.t;
+  if (n.hostile && ['chase', 'attack', 'alert', 'retreat', 'stagger'].includes(n.state) && sp < 3) guard();
+  if (n.state === 'attack') {
+    const k = clamp(t / 0.55, 0, 1), wind = k < 0.45 ? k / 0.45 : 0, hit = k >= 0.45 ? Math.sin(clamp((k - 0.45) / 0.55, 0, 1) * Math.PI) : 0;
+    twist = n.side * (wind * 0.5 - hit * 0.7); lean -= hit * 0.18;
+    const A = n.side > 0 ? aR : aL, F = n.side > 0 ? fR : fL;
+    A[0] = n.side * lerp(0.5, 0.05, hit); A[1] = lerp(-0.4, 0.05, hit); A[2] = lerp(0.5 * wind, -1, hit); F[0] = 0; F[1] = lerp(0.5, 0.05, hit); F[2] = -1;
+  } else if (n.state === 'throw') {
+    const k = clamp(t / 0.7, 0, 1); if (k < 0.55) { aR = [0.6, 0.5, 0.5]; fR = [0.1, 0.8, 0.4]; twist = 0.5; } else { aR = [0.1, 0, -1]; fR = [0, -0.3, -1]; twist = -0.5; lean = -0.2; }
+  } else if (n.state === 'aim') { aR = [0.12, -0.05, -1]; fR = [-0.05, 0.02, -1]; aL = [-0.1, -0.25, -1]; fL = [0.35, 0.15, -1]; }
+  else if (n.state === 'charge') { lean = -0.55; aL = [-0.6, -0.5, -0.6]; aR = [0.6, -0.5, -0.6]; fL = [0.3, -0.1, -1]; fR = [-0.3, -0.1, -1]; }
+  else if (n.state === 'stagger') { lean = 0.35 * Math.sin(clamp(t / 0.5, 0, 1) * Math.PI); }
+  else if (n.state === 'flee') { aL = [-0.4, 0.75, -0.2 + sw * 0.3]; aR = [0.4, 0.75, -0.2 - sw * 0.3]; fL = [0.1, 1, -0.2]; fR = [-0.1, 1, -0.2]; lean = -0.25; }
+  dip = Math.abs(cw) * 0.03 * mv + crouch;
+  const pel = b.copy(n.pos).setY(n.pos.y + (PIVOT[0][1] - dip) * s), set = (i: number, parent: number, q: Quaternion) => {
+    P.q[i].copy(q);
+    if (parent >= 0) P.p[i].set(PIVOT[i][0] - PIVOT[parent][0], PIVOT[i][1] - PIVOT[parent][1], PIVOT[i][2] - PIVOT[parent][2]).multiplyScalar(s).applyQuaternion(P.q[parent]).add(P.p[parent]);
+  };
+  P.p[0].copy(pel); set(0, -1, Y.clone().multiply(rx(lean * 0.4)));
+  const chest = Y.clone().multiply(new Quaternion().setFromAxisAngle(UP, twist)).multiply(rx(lean)); set(1, 0, chest);
+  set(2, 1, Y.clone().multiply(rx(lean * 0.2 + (n.state === 'idle' ? Math.sin(n.phase * 0.2 + n.id) * 0.05 : 0))));
+  set(PART.armL, 1, chest.clone().multiply(dirQ(nX, aL[0], aL[1], aL[2]))); set(PART.foreL, PART.armL, chest.clone().multiply(dirQ(nX, fL[0], fL[1], fL[2])));
+  set(PART.armR, 1, chest.clone().multiply(dirQ(X, aR[0], aR[1], aR[2]))); set(PART.foreR, PART.armR, chest.clone().multiply(dirQ(X, fR[0], fR[1], fR[2])));
+  const amp = (0.45 + run * 0.45) * mv, bend = 0.25 + crouch * 3;
+  for (const [leg, shin, k, c] of [[PART.legL, PART.shinL, sw, cw], [PART.legR, PART.shinR, -sw, -cw]] as const) {
+    const h = k * amp + crouch * 2.2, kn = -(Math.max(0, c) * (0.5 + run * 1.1) * mv + bend * mv * 0.5 + crouch * 4);
+    set(leg, 0, Y.clone().multiply(rx(h))); set(shin, leg, Y.clone().multiply(rx(h + kn)));
+  }
+}
