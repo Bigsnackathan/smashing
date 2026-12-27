@@ -60,7 +60,7 @@ export class EnemyAI {
           // anywhere along the arm: a big man's fist ends up behind someone standing right in front of him
           const c = n.pose.p[1], ax = f.x - c.x, az = f.z - c.z, u = clamp(((p.pos.x - c.x) * ax + (p.pos.z - c.z) * az) / (ax * ax + az * az || 1), 0, 1);
           if (Math.hypot(c.x + ax * u - p.pos.x, c.z + az * u - p.pos.z) < s.radius + 0.24 * n.scale && f.y > p.pos.y && f.y < p.pos.y + s.height + 0.3 * n.scale) {
-            n.hitDone = true; p.hurt(K.damage, dir.clone()); const kb = (n.kind === 'brute' ? 9 : 2.4) / (1 + s.power * 1.6); p.vel.addScaledVector(dir, kb); if (n.kind === 'brute' && s.power < 1) p.vel.y += 3;
+            n.hitDone = true; p.hurt(K.damage, dir.clone()); const kb = (n.kind === 'brute' ? 9 : 2.4) / (1 + s.power * 1.6); p.knock(dir.clone().multiplyScalar(kb)); if (n.kind === 'brute' && s.power < 1) p.vel.y += 3;
           }
         }
         if (n.t > 0.6) { n.cool = 0.7 + Math.random() * 1.1; n.go('chase'); } break;
@@ -72,7 +72,7 @@ export class EnemyAI {
       }
       case 'charge': {
         const c = n.target.clone().sub(n.pos).setY(0); want.copy(c.normalize()); speed = 10.5; face = Math.atan2(-want.x, -want.z);
-        if (d < reach + 0.35 && !n.hitDone) { n.hitDone = true; p.hurt(K.damage, want.clone()); p.vel.addScaledVector(want, 13 / (1 + s.power)); if (s.power < 1.4) p.vel.y += 4; n.cool = 2; }
+        if (d < reach + 0.35 && !n.hitDone) { n.hitDone = true; p.hurt(K.damage, want.clone()); p.knock(want.clone().multiplyScalar(13 / (1 + s.power))); if (s.power < 1.4) p.vel.y += 4; n.cool = 2; }
         if (n.pos.distanceTo(n.target) < 1.2 || n.t > 2.2) { n.cool = 1.6; n.go('chase'); } break;
       }
       case 'flee': { want.copy(dir).negate(); speed = K.speed * 1.15; face = Math.atan2(dir.x, dir.z); if (n.leaving) { if (d > 75) n.gone = true; break; } if (d > 45) { n.go('idle'); n.home.copy(n.pos); n.aware = 0; } break; }
@@ -87,7 +87,7 @@ export class EnemyAI {
     if (!n.hitDone) { n.hitDone = true; const d = n.target.clone().sub(n.pos), T = clamp(Math.hypot(d.x, d.z) / 15, 0.75, 1.7); n.vel.set(d.x / T, 0, d.z / T); n.vy = (G0 * T) / 2 + d.y / T; n.high = false; n.yaw = Math.atan2(-d.x, -d.z); g.bus.emit('power', { kind: 'jetpack', p: n.pos.clone(), k: 1 }); g.fx.dust(n.pos, 4, 1.2, V(0, 0.4, 0), 'dirt'); }
     n.vy -= G0 * dt; n.pos.x += n.vel.x * dt; n.pos.z += n.vel.z * dt; n.pos.y += n.vy * dt; if (n.vy > -3) for (const k of [-0.16, 0.16]) g.glow.mote(n.pose.p[1].clone().add(V(k, -0.2, 0)), V(0, -9, 0).addScaledVector(n.vel, 0.5), 0.16, 0.35, 0.22, 0xfff0b8, 0xff5a1a, 0, 1);
     const wall = g.phys.ray(n.pos.clone().setY(n.pos.y + 0.9), V(n.vel.x, 0, n.vel.z).normalize(), 0.7, G.STATIC); if (wall) { n.vel.x *= -0.2; n.vel.z *= -0.2; } const y = g.ground.heightAt(n.pos.x, n.pos.z);
-    if (n.vy < 0 && n.pos.y <= y) { n.pos.y = y; n.vy = 0; n.vel.set(0, 0, 0); n.cool = 2 + Math.random() * 1.5; n.go('chase'); g.fx.ring(n.pos, 3.5, 0.3); g.fx.dust(n.pos, 5, 1.6, V(0, 0.3, 0), 'asphalt'); g.ground.crater(n.pos.clone(), 1.1, 0.14); g.bus.emit('impact', { p: n.pos.clone(), energy: 60000, material: 'asphalt', byPlayer: false }); const p = g.player, v = p.pos.clone().sub(n.pos), l = v.length(); if (l < 3 + g.scaling.radius) { p.hurt(KINDS.leaper.damage, v.setY(0).normalize()); p.vel.addScaledVector(v, 7 / (1 + g.scaling.power * 1.4)); } }
+    if (n.vy < 0 && n.pos.y <= y) { n.pos.y = y; n.vy = 0; n.vel.set(0, 0, 0); n.cool = 2 + Math.random() * 1.5; n.go('chase'); g.fx.ring(n.pos, 3.5, 0.3); g.fx.dust(n.pos, 5, 1.6, V(0, 0.3, 0), 'asphalt'); g.ground.crater(n.pos.clone(), 1.1, 0.14); g.bus.emit('impact', { p: n.pos.clone(), energy: 60000, material: 'asphalt', byPlayer: false }); const p = g.player, v = p.pos.clone().sub(n.pos), l = v.length(); if (l < 3 + g.scaling.radius) { p.hurt(KINDS.leaper.damage, v.setY(0).normalize()); p.knock(v.clone().multiplyScalar(7 / (1 + g.scaling.power * 1.4))); } }
   }
   private sense(n: Npc, d: number, dir: { x: number; z: number }) {
     const { player: p, phys, scaling: s } = this.g;

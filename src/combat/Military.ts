@@ -50,7 +50,7 @@ export class Military {
     const { g } = this, p = s.p, d = g.player.pos.clone().setY(g.player.pos.y + g.scaling.height * 0.5).distanceTo(p);
     g.fx.explosion(p, s.r); g.bus.emit('explosion', { p: p.clone(), r: s.r }); g.destruct.strike(p, dir, s.r * 40000, s.mine, s.r * 0.4); if (p.y - g.ground.heightAt(p.x, p.z) < 2) g.ground.crater(p, s.r * 0.45, 0.35);
     g.props.blast(p, s.r * 1.3, s.r * 1.6, true); g.combat.blast(p, s.r * 1.2, s.r * 1.7);
-    if (d < s.r + g.scaling.height * 0.4 && !s.mine) { const k = g.player.pos.clone().sub(p).setY(0).normalize(); g.player.hurt(s.dmg, k); g.player.vel.addScaledVector(k, 7 / (1 + g.scaling.power)); }
+    if (d < s.r + g.scaling.height * 0.4 && !s.mine) { const k = g.player.pos.clone().sub(p).setY(0).normalize(); g.player.hurt(s.dmg, k); g.player.knock(k.clone().multiplyScalar(7 / (1 + g.scaling.power))); }
   }
   /** A shock front turns shells around and shakes anything that flies. */
   clap(inside: (p: Vector3) => number, d: Vector3, push: number, seen: Set<unknown>) { for (const s of this.shells) if (!seen.has(s) && inside(s.p) >= 0) { seen.add(s); s.mine = true; s.age = 0; s.v.reflect(d).lerp(d.clone().multiplyScalar(s.v.length()), 0.8).setLength(60 + push * 2); } }

@@ -23,7 +23,7 @@ export class PowerSystem {
   shield = 0; private flash = 0; private disc: Mesh; private dome: Mesh; private domeT = 1; private domeR = 1; private hum = 0;
   /** Loudness of the looping sounds, read by the audio system. */
   readonly loud = { flame: 0, arc: 0, hum: 0, jet: 0 };
-  haymaker = [0, 0];
+  haymaker = [0, 0]; private glide = V();
   constructor(private g: Game) {
     this.fire = new FireSystem(g); const u = () => ({ a: { value: 0 }, t: { value: 0 }, f: { value: 0 } });
     this.disc = new Mesh(new CircleGeometry(1, 40), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: u(), vertexShader: 'varying vec2 p; void main(){ p = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: `uniform float a,t,f; varying vec2 p; ${HEX} void main(){ float r = length(p), e = smoothstep(0.42,0.5,hex(p)), rim = smoothstep(0.86,0.97,r), w = 0.5+0.5*sin(r*18.0-t*7.0), an = atan(p.y,p.x), ring = smoothstep(0.03,0.0,abs(r-0.66))*step(0.0,sin(an*9.0+t*2.0)); float k = (0.035+e*(0.12+0.16*w)+rim*0.42+ring*0.3+f*0.6)*a; gl_FragColor = vec4(mix(vec3(0.55,0.25,1.0),vec3(0.95,0.8,1.0),clamp(rim+f,0.0,1.0))*k, k); }` }));
@@ -72,7 +72,7 @@ export class PowerSystem {
     }
     const blue = this.type === 'blue';
     if (tap) {
-      if (!this.flying) { this.flying = true; if (p.grounded) { p.vel.y = blue ? 14 : 5; p.pos.y += 0.08; if (blue) { this.g.shock(p.pos, 6, 1.6, 'land', true); this.g.glow.burst(p.pos, 14, 9, 0.35, 0.4, 0xe6f6ff, 0x2a6cff); } } bus.emit('power', { kind: blue ? 'takeoff' : 'float', p: p.pos.clone(), k: 1 }); haptics.pulse('both', 0.7, 140); }
+      if (!this.flying) { this.flying = true; this.glide.copy(p.vel); if (p.grounded) { p.vel.y = blue ? 14 : 5; p.pos.y += 0.08; if (blue) { this.g.shock(p.pos, 6, 1.6, 'land', true); this.g.glow.burst(p.pos, 14, 9, 0.35, 0.4, 0xe6f6ff, 0x2a6cff); } } bus.emit('power', { kind: blue ? 'takeoff' : 'float', p: p.pos.clone(), k: 1 }); haptics.pulse('both', 0.7, 140); }
       else if (this.time - this.lastTap < 0.32) { this.flying = this.boost = false; }
       this.lastTap = this.time;
     }
@@ -81,8 +81,9 @@ export class PowerSystem {
     if (this.boost && inp.move.y < 0.2) this.boost = false;
     // Look where you want to go: the stick pushes along the view, the other stick lifts
     const g = p.gaze, side = V(-g.z, 0, g.x).normalize(), t = V().addScaledVector(g, inp.move.y).addScaledVector(side, inp.move.x), top = blue ? (this.boost ? 135 : 34) : 15; if (t.lengthSq() > 1) t.normalize(); t.multiplyScalar(top); t.y += (inp.lift + (inp.jump && this.time - this.lastTap > 0.2 ? 1 : 0)) * (blue ? 24 : 11);
-    if (!blue) t.y += Math.sin(this.time * 1.7) * 0.35;
-    p.vel.lerp(t, damp(blue ? (this.boost ? 1.5 : 3.2) : 4, dt)); if (p.pos.y > 1100) p.vel.y = Math.min(p.vel.y, 0);
+    if (!blue && !this.g.vr.active) t.y += Math.sin(this.time * 1.7) * 0.35; // a real head is never bobbed
+    // The push builds up and fades instead of switching, and coming out of a boost bleeds speed off
+    this.glide.lerp(t, damp(9, dt)); p.vel.lerp(this.glide, damp(blue ? (this.boost ? 1.6 : p.vel.length() > top * 1.3 ? 1.9 : 3.6) : 4.4, dt)); if (p.pos.y > 1100) p.vel.y = Math.min(p.vel.y, 0);
     if (p.grounded && t.y < 1) { if (this.time - this.lastTap > 0.6) this.flying = this.boost = false; } else p.grounded = false;
     void jump; return this.flying;
   }
@@ -113,7 +114,7 @@ export class PowerSystem {
   private cast(i: number, on: boolean, held: number, dt: number, raw: number) {
     const { g } = this, { bus, haptics, player: p } = g;
     if (this.type === 'red') {
-      if (!on && this.was[i] && this.hold[i] < 0.24 && this.cool[i] <= 0 && this.spend(0.1)) { const a = this.aimOf(i); this.cool[i] = 0.18; this.shots.push({ kind: 'fire', p: a.from, v: a.dir.multiplyScalar(62).add(p.vel.clone().multiplyScalar(0.4)), age: 0, k: 1, mark: null, phase: 0 }); g.glow.burst(a.from, 8, 5, 0.25, 0.3, 0xffe08a, 0xff3a0a); bus.emit('power', { kind: 'fireball', p: a.from.clone(), k: 1 }); haptics.pulse(i, 0.9, 90); }
+      if (!on && this.was[i] && g.input.hands[i].tracked && this.hold[i] < 0.24 && this.cool[i] <= 0 && this.spend(0.1)) { const a = this.aimOf(i); this.cool[i] = 0.18; this.shots.push({ kind: 'fire', p: a.from, v: a.dir.multiplyScalar(62).add(p.vel.clone().multiplyScalar(0.4)), age: 0, k: 1, mark: null, phase: 0 }); g.glow.burst(a.from, 8, 5, 0.25, 0.3, 0xffe08a, 0xff3a0a); bus.emit('power', { kind: 'fireball', p: a.from.clone(), k: 1 }); haptics.pulse(i, 0.9, 90); }
       if (on && held > 0.24 && this.spend(raw * 0.12)) this.stream(i, dt, raw);
     } else if (this.type === 'blue') { if (on && this.spend(raw * 0.14)) this.arc(i, held, raw); }
     else if (i === 1 && on && this.cool[1] <= 0 && this.spend(0.055)) {

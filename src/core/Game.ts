@@ -12,6 +12,7 @@ import { InputState } from '../player/Input';
 import { DesktopInput } from '../player/DesktopInput';
 import { VRController } from '../player/VRController';
 import { PlayerController } from '../player/PlayerController';
+import { HeightSettler } from '../player/Tracking';
 import { CharacterScalingSystem } from '../player/CharacterScalingSystem';
 import { TransformationSystem } from '../player/TransformationSystem';
 import { people } from '../player/People';
@@ -70,7 +71,7 @@ export class Game {
   hitStop = 0;
   /** Length of this frame before it was capped: a hitch must not make an arm look faster than it was. */
   real = 0;
-  time = 0; paused = true; private calibrated = false; private xrTime = 0;
+  time = 0; paused = true; private calibrated = false; private xrTime = 0; private settler = new HeightSettler();
 
   async init(canvas: HTMLCanvasElement, progress: (t: string, k: number) => Promise<void>, quality?: string | null) {
     await progress('Starting physics', 0.05); await this.phys.init();
@@ -153,10 +154,10 @@ export class Game {
     this.real = raw; raw = Math.min(raw, 0.05); this.time += raw;
     const inXR = this.vr.active;
     if (inXR) {
-      this.vr.poll(this.input, frame);
+      this.vr.poll(this.input, frame, raw);
       this.xrTime += raw; // the first frames can still carry the desktop camera's height
-      if (!this.calibrated && this.xrTime > 0.35 && this.render.camera.position.y > 0.4) { this.calibrated = true; this.scaling.calibrate(this.render.camera.position.y); }
-    } else { this.calibrated = false; this.xrTime = 0; this.scaling.calib = 1; this.scaling.lift = 0; this.aimAssist(); this.desktop.relaxed = this.player.thirdPerson; this.desktop.pace = this.player.grounded ? Math.hypot(this.player.vel.x, this.player.vel.z) / this.scaling.scale : 0; this.desktop.poll(this.input, raw, 1.585); }
+      if (!this.calibrated && this.xrTime > 0.1 && this.settler.update(this.render.camera.position.y, raw)) { this.calibrated = true; this.scaling.calibrate(this.render.camera.position.y); }
+    } else { this.calibrated = false; this.xrTime = 0; this.settler.reset(); this.scaling.calib = 1; this.scaling.lift = 0; this.aimAssist(); this.desktop.relaxed = this.player.thirdPerson; this.desktop.pace = this.player.grounded ? Math.hypot(this.player.vel.x, this.player.vel.z) / this.scaling.scale : 0; this.desktop.poll(this.input, raw, 1.585); }
     this.vr.snapTurn = this.settings.v.turn === 'snap'; this.slowmo.update(raw);
     this.hitStop = Math.max(0, this.hitStop - raw); const dt = raw * this.slowmo.world * (this.hitStop > 0 ? 0.12 : 1), pdt = raw * this.slowmo.player;
     this.transform.update(raw); this.jump.update(raw); this.speed.update(pdt);

@@ -15,6 +15,7 @@ export class SuperJumpSystem {
     if (!this.g.powers.green) { this.gravity = 16; this.charge = 0; this.from = null; if (this.mark) this.mark.visible = false; return; }
     const { input, player: p, scaling: s, haptics } = this.g;
     this.gravity = lerp(11, 20, clamp(s.power, 0, 1)); this.queuedFor -= raw; if (this.from) this.peak = Math.max(this.peak, p.pos.y);
+    if (input.cancel) { this.charge = this.queued = 0; this.wasDown = false; } // the controller went to sleep, nobody let go
     const canJump = (p.grounded || p.climbing || p.airTime < 0.12) && p.downed <= 0;
     if (input.jump && p.downed <= 0) {
       if (s.power < 0.5) { if (!this.wasDown && canJump) this.launch(0.2); }

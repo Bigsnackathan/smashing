@@ -6,12 +6,11 @@ import type { Structure } from '../destruction/Structure';
 
 /** Sprinting that turns the body into a projectile: wind, wake, and walls that do not stop you. */
 export class SuperSpeedSystem {
-  on = false; accel = 9; private wake = 0; private trail = 0; private hitCool = 0;
+  on = false; private wake = 0; private trail = 0; private hitCool = 0;
   constructor(private g: Game) {}
   get speed() { return Math.hypot(this.g.player.vel.x, this.g.player.vel.z); }
   targetSpeed(mag: number) {
     const s = this.g.scaling;
-    this.accel = this.on && s.power > 0.5 ? 2.6 : 9;
     return mag * (this.on ? s.run : s.walk);
   }
   update(dt: number) {
