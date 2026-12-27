@@ -23,7 +23,7 @@ export class Avatar {
   private inv = new Matrix4();
 
   constructor(private g: Game) {
-    this.c = buildCharacter(g.perf.tier ? 1 : 1.42);
+    this.c = buildCharacter();
     this.b = this.c.rig.bones;
     this.group.add(this.c.rig.bones.hips);
     for (const m of [...this.c.parts, ...this.c.heads]) this.g.render.scene.add(m);

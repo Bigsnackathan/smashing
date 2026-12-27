@@ -1,5 +1,5 @@
-import { BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, Matrix4, MeshStandardMaterial, Euler, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector3 } from 'three';
-import { Rng, V, type Mat } from '../core/util';
+import { BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Matrix4, MeshStandardMaterial, Euler, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
+import { Rng, V, clamp, type Mat } from '../core/util';
 
 export interface PropType {
   geo: BufferGeometry; /** Cheap stand-in for distance. */ far?: BufferGeometry; half: [number, number, number]; cy: number; mass: number; mat: Mat;
@@ -7,7 +7,9 @@ export interface PropType {
   anchor: number; view: number; vehicle?: boolean; hp: number; round?: boolean; breaks?: boolean; colR?: number;
 }
 type Fin = [paint: number, rough: number, metal: number, glow: number];
-const MATTE: Fin = [0, 0.85, 0, 0], METAL: Fin = [0, 0.4, 0.8, 0], PAINT: Fin = [1, 0.28, 0.35, 0], GLASS: Fin = [0, 0.06, 0.7, 0], RUBBER: Fin = [0, 0.95, 0, 0], GLOW: Fin = [0, 0.4, 0, 1];
+const MATTE: Fin = [0, 0.85, 0, 0], METAL: Fin = [0, 0.4, 0.8, 0], PAINT: Fin = [1, 0.28, 0.35, 0], GLASS: Fin = [0, 0.06, 0.7, 0], RUBBER: Fin = [0, 0.95, 0, 0], GLOW: Fin = [0, 0.4, 0, 1], CHROME: Fin = [0, 0.16, 0.95, 0];
+/** Foliage: a mottled mass of leaves, or cards of separate leaves (their second and third numbers then hold the place on the card). */
+const BUSH: Fin = [0, 0.95, 0, -2];
 
 class B {
   p: number[] = []; n: number[] = []; c: number[] = []; m: number[] = [];
@@ -23,6 +25,14 @@ class B {
   }
   box(col: number, f: Fin, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) { return this.add(new BoxGeometry(sx, sy, sz), col, f, x, y, z, rx, ry, rz); }
   cyl(col: number, f: Fin, x: number, y: number, z: number, r1: number, r2: number, h: number, seg = 10, rx = 0, rz = 0) { return this.add(new CylinderGeometry(r1, r2, h, seg), col, f, x, y, z, rx, 0, rz); }
+  /** A smooth skin over rows of points, mirrored left to right. paint(i, j) picks the finish of each cell. */
+  skin(rows: Vector3[][], paint: (i: number, j: number) => [number, Fin] | null) {
+    const N = rows.map((r) => r.map(() => V())), R = rows.length, C = rows[0].length, a = V(), b = V();
+    for (let i = 0; i < R - 1; i++) for (let j = 0; j < C - 1; j++) { a.subVectors(rows[i + 1][j + 1], rows[i][j]); b.subVectors(rows[i][j + 1], rows[i + 1][j]); a.cross(b).multiplyScalar(-1); for (const [x, y] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) N[x][y].add(a); }
+    for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { if (rows[i][j].x < 1e-4) N[i][j].x = 0; N[i][j].normalize(); }
+    const k = new Color(); for (let i = 0; i < R - 1; i++) for (let j = 0; j < C - 1; j++) { const f = paint(i, j); if (!f) continue; k.set(f[0]); for (const s of [1, -1]) for (const [x, y] of s > 0 ? [[i, j], [i + 1, j + 1], [i + 1, j], [i, j], [i, j + 1], [i + 1, j + 1]] : [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]]) { const P = rows[x][y], n = N[x][y]; this.p.push(P.x * s, P.y, P.z); this.n.push(n.x * s, n.y, n.z); this.c.push(k.r, k.g, k.b); this.m.push(...f[1]); } }
+    return this;
+  }
   build() {
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new Float32BufferAttribute(this.c, 3)); g.setAttribute('aMat', new Float32BufferAttribute(this.m, 4));
@@ -34,12 +44,18 @@ class B {
 export function propMaterial() {
   const m = new MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat; varying vec4 vMat; varying vec3 vTintI;')
-      .replace('#include <color_vertex>', 'vColor.rgb = color; vMat = aMat; vTintI = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\n vTintI = instanceColor.rgb;\n#endif');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vMat; varying vec3 vTintI;')
-      .replace('#include <color_fragment>', 'diffuseColor.rgb = vColor.rgb * mix(vec3(1.0), vTintI, vMat.x);')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.z;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * vMat.w * 1.6;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat; varying vec4 vMat; varying vec3 vTintI; varying vec3 vObj;')
+      .replace('#include <color_vertex>', 'vColor.rgb = color; vMat = aMat; vObj = position; vTintI = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\n vTintI = instanceColor.rgb;\n#endif');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vMat; varying vec3 vTintI; varying vec3 vObj;
+      float lh(vec3 p){ p = fract(p*vec3(0.1031,0.103,0.0973)); p += dot(p, p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+      float ln(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x),mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x),f.y),mix(mix(lh(i+vec3(0,0,1)),lh(i+vec3(1,0,1)),f.x),mix(lh(i+vec3(0,1,1)),lh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
+      .replace('#include <color_fragment>', `diffuseColor.rgb = vColor.rgb * mix(vec3(1.0), vTintI, vMat.x); bool leafy = vMat.w < -0.5;
+        if (vMat.w < -1.5) { float q = ln(vObj*3.1)*0.5 + ln(vObj*11.0)*0.5; diffuseColor.rgb *= 0.45 + 1.1*q; }
+        else if (leafy) { // separate leaves, thinning out towards the edge of the card
+          vec2 g = vMat.yz*6.0, c = floor(g), d = fract(g) - 0.5; float h = lh(vec3(c, vColor.g*913.0)), a = h*6.283; d += (vec2(h, fract(h*7.7)) - 0.5)*0.3; vec2 r = vec2(d.x*cos(a) + d.y*sin(a), d.y*cos(a) - d.x*sin(a));
+          vec2 m = (c + 0.5)/6.0 - 0.5; if (abs(r.y) > 0.25*(1.0 - 4.2*r.x*r.x) || dot(m, m)*3.6 > 0.45 + 0.6*fract(h*13.3)) discard; diffuseColor.rgb *= 0.7 + 0.7*fract(h*5.1) - 0.25*step(abs(r.y), 0.02); }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = leafy ? 0.75 : vMat.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = leafy ? 0.0 : vMat.z;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += leafy ? diffuseColor.rgb * 0.09 : vColor.rgb * vMat.w * 1.6;');
   };
   m.customProgramCacheKey = () => 'prop';
   return m;
@@ -47,34 +63,45 @@ export function propMaterial() {
 export const PAINTS = [0xb3201c, 0x1d3f73, 0xd8d8d4, 0x24272b, 0x6d747a, 0x8a8f3c, 0xc66a1c, 0x1f5b46, 0x7b1f3a, 0xe3b63a, 0x4b86a8, 0x3c3a37].map((c) => new Color(c));
 
 interface CarSpec { L: number; W: number; H: number; belt: number; hood: number; ws: number; rs: number; deck: number; clear: number; r: number; boxy?: boolean }
+const mixAt = (k: [number, number][], z: number) => { for (let i = 1; i < k.length; i++) if (z <= k[i][0]) { const [a, p] = k[i - 1], [b, q] = k[i], t = clamp((z - a) / (b - a || 1), 0, 1); return p + (q - p) * t * t * (3 - 2 * t); } return k[k.length - 1][1]; };
+let WHEEL: ((r: number) => B) | null = null;
+function wheel(b: B, x: number, y: number, z: number, r: number, side: number) {
+  WHEEL ??= (R) => { // a rounded tyre, a dished rim and five spokes, lying on its side
+    const w = new B(), t = 0.105, tyre = new LatheGeometry([[0.66, -t], [0.9, -t], [0.985, -t * 0.72], [1, 0], [0.985, t * 0.72], [0.9, t], [0.66, t * 0.86]].map(([a, h]) => new Vector2(a * R, h * (R / 0.33))), 18);
+    w.add(tyre, 0x141416, RUBBER).add(new LatheGeometry([[0.66, 0.086], [0.62, 0.05], [0.58, 0.02], [0, 0.03]].map(([a, h]) => new Vector2(a * R, h)).reverse(), 18), 0x25272a, METAL);
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.2832; w.box(0xc4c8cc, CHROME, Math.cos(a) * R * 0.33, 0.066, Math.sin(a) * R * 0.33, R * 0.62, 0.03, R * 0.17, 0, -a, 0); } return w.cyl(0xc4c8cc, CHROME, 0, 0.07, 0, R * 0.14, R * 0.17, 0.05, 10).add(new TorusGeometry(R * 0.63, R * 0.035, 4, 18), 0xc4c8cc, CHROME, 0, 0.08, 0, Math.PI / 2); };
+  const g = WHEEL(r), m = new Matrix4().makeRotationZ(side > 0 ? -Math.PI / 2 : Math.PI / 2).setPosition(x, y, z), n = V();
+  for (let i = 0; i < g.p.length; i += 3) { n.set(g.p[i], g.p[i + 1], g.p[i + 2]).applyMatrix4(m); b.p.push(n.x, n.y, n.z); n.set(g.n[i], g.n[i + 1], g.n[i + 2]).transformDirection(m); b.n.push(n.x, n.y, n.z); } b.c.push(...g.c); b.m.push(...g.m);
+}
+/** A car body stretched over cross-sections: rounded corners in plan, crowned bonnet, open wheel arches, curved glass. */
 function car(s: CarSpec, extra?: (b: B) => void): BufferGeometry {
-  const b = new B(), h = s.L / 2, r = s.r, ax = h - r * 2.15, a = r * 1.14, y0 = s.clear;
-  const sh = new Shape(); // side view, front at -x
-  sh.moveTo(-h + 0.06, y0 + 0.05);
-  for (const cx of [-ax, ax]) { sh.lineTo(cx - a, y0); for (let i = 0; i <= 7; i++) { const t = Math.PI - (i / 7) * Math.PI; sh.lineTo(cx + Math.cos(t) * a, r + Math.sin(t) * a - 0.02); } sh.lineTo(cx + a, y0); }
-  sh.lineTo(h - 0.05, y0 + 0.07); sh.lineTo(h, s.belt * 0.72); sh.lineTo(h - 0.04, s.deck);
-  sh.lineTo(s.rs + 0.1, s.belt); sh.lineTo(s.ws, s.belt); sh.lineTo(-h + 0.22, s.hood); sh.lineTo(-h, s.hood * 0.78); sh.closePath();
-  const bev = 0.07, ex = (q: Shape, w: number, bv = bev) => { const g = new ExtrudeGeometry(q, { depth: w - bv * 2, bevelEnabled: true, bevelSize: bv * 0.8, bevelThickness: bv, bevelSegments: 2, steps: 1, bevelOffset: -bv * 0.8 }); g.translate(0, 0, -(w - bv * 2) / 2); g.rotateY(-Math.PI / 2); return g; };
-  b.add(ex(sh, s.W), 0xffffff, PAINT);
-  const run = s.boxy ? 0.12 : 0.62, back = s.boxy ? 0.06 : 0.5;
-  const top = (o: number) => { const q = new Shape(); q.moveTo(s.ws + o, s.belt - 0.03); q.lineTo(s.rs + 0.08 - o, s.belt - 0.03); q.lineTo(s.rs - back - o * 0.4, s.H - o); q.lineTo(s.ws + run + o * 0.4, s.H - o); q.closePath(); return q; };
-  const taper = (g: BufferGeometry) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) * (1 - Math.max(0, (p.getY(i) - s.belt) / (s.H - s.belt)) * (s.boxy ? 0.05 : 0.17))); g.computeVertexNormals(); return g; };
-  b.add(taper(ex(top(0.035), s.W * 0.93, 0.03)), 0x1c2429, GLASS);
-  // Roof and pillars over the glass
-  const tw = s.W * 0.93 * (s.boxy ? 0.95 : 0.83), x0 = s.ws + run, x1 = s.rs - back;
-  b.box(0xffffff, PAINT, 0, s.H - 0.015, (x0 + x1) / 2, tw, 0.07, x1 - x0 + 0.1);
+  const b = new B(), h = s.L / 2, r = s.r, ax = h - r * 2.15, a = r * 1.17, y0 = s.clear, W = s.W / 2, R = s.boxy ? 0.16 : 0.34, belt = s.belt, white = 0xffffff;
+  const top: [number, number][] = [[-h, s.hood * 0.9], [-h + 0.35, s.hood], [s.ws - 0.05, belt + 0.015], [s.rs + 0.1, belt + 0.02], [Math.max(s.rs + 0.15, h - 0.12), s.deck + 0.01], [h, s.deck * 0.97]], st = new Set<number>();
+  for (let i = 0; i <= 4; i++) { const q = 1 - Math.cos((i / 4) * 1.5708); st.add(-h + R * q); st.add(h - R * q); } for (const c of [-ax, ax]) for (let i = 0; i <= 8; i++) st.add(c - Math.cos((i / 8) * Math.PI) * a); for (let i = 1; i < 9; i++) st.add(-h + R + ((s.L - 2 * R) * i) / 9);
+  const zs = [...st].sort((p, q) => p - q).filter((z, i, l) => !i || z - l[i - 1] > 0.004), arch: number[] = [];
+  const rows = zs.map((z, k) => {
+    const e = Math.max(0, 1 - (h - Math.abs(z)) / R), cut = 1 - Math.sqrt(Math.max(0, 1 - e * e)), front = z < 0, w = W * (1 - 0.025 * Math.min(1, Math.abs(z) / h) ** 2) - cut * R * (s.boxy ? 0.8 : 1.15), T = mixAt(top, z) - cut * (front ? 0.16 : 0.08);
+    let lo = y0 + cut * 0.1; arch[k] = 0; for (const c of [-ax, ax]) { const d = Math.abs(z - c); if (d < a - 1e-3) { lo = Math.max(lo, r + Math.sqrt(a * a - d * d) - 0.02); arch[k] = 1; } }
+    const mid = y0 + (T - y0) * 0.5, crease = y0 + (T - y0) * 0.74, bulge = arch[k] ? 0.012 : 0;
+    return [[w - 0.2, lo], [w * 0.985 - 0.012 + bulge, lo], [w - 0.004 + bulge, Math.max(lo + 0.035, y0 + 0.12)], [w + bulge, Math.max(lo + 0.07, mid)], [w - 0.004, Math.max(lo + 0.1, crease)], [w - 0.03, Math.max(lo + 0.11, T - 0.06)], [w - 0.085, T - 0.012], [w * 0.55, T + (front ? 0.028 : 0.018)], [0, T + (front ? 0.038 : 0.024)]].map(([x, y]) => V(Math.max(0, x), y, z));
+  });
+  b.skin(rows, (_i, j) => (j === 0 ? [0x0c0d0e, MATTE] : j === 1 && !s.boxy ? [0x1a1b1d, MATTE] : [white, PAINT]));
+  for (const [row, d] of [[rows[0], -1], [rows[rows.length - 1], 1]] as const) b.skin(d < 0 ? [row.map((p) => V(0, p.y, p.z - 0.012)), row] : [row, row.map((p) => V(0, p.y, p.z + 0.012))], (_i, j) => (j < 2 ? [0x1a1b1d, MATTE] : [white, PAINT]));
+  // The glasshouse
+  const run = s.boxy ? 0.16 : 0.72, back = s.boxy ? 0.08 : 0.62, zf = s.ws, zb = s.rs + 0.1, cz: [number, number][] = []; for (let i = 0; i <= 5; i++) { const t = i / 5; cz.push([zf + run * t, Math.sin(t * 1.5708) ** (s.boxy ? 0.5 : 0.92)]); } for (let i = 1; i < 5; i++) cz.push([zf + run + (zb - back - zf - run) * (i / 5), 1]); for (let i = 5; i >= 0; i--) { const t = i / 5; cz.push([zb - back * t, Math.sin(t * 1.5708) ** (s.boxy ? 0.5 : 0.95)]); }
+  const tw = s.W * 0.5 * (s.boxy ? 0.92 : 0.74), bw = s.W * (s.boxy ? 0.485 : 0.455), base = belt - 0.03, mid = (zf + zb) / 2 + 0.06;
+  const glass = cz.map(([z, k]) => { const T = base + (s.H - base) * k, end = Math.min(1, Math.min(z - zf, zb - z) / 0.5), q = 0.86 + 0.14 * Math.sqrt(Math.max(0, end)), at = (x: number, y: number) => V(x * q, y, z), side = (f: number) => bw + (tw - bw) * f * k; return [at(side(0), base), at(side(0.55) + 0.012, base + (T - base) * 0.55), at(side(0.9), base + (T - base) * 0.9), at(side(1) - 0.05, T - 0.012 * k), at(tw * 0.5, T + 0.022 * k), at(0, T + 0.03 * k)]; });
+  const pillar = (i: number) => i === 4 || i === 10 || (s.boxy && (i < 4 || i > 10)) || Math.abs((cz[i][0] + cz[i + 1][0]) / 2 - mid) < 0.14; b.skin(glass, (i, j) => { const slope = i < 5 || i > cz.length - 7; return j < 2 ? (pillar(i) ? [white, PAINT] : [0x11171b, GLASS]) : j === 2 ? [white, PAINT] : slope ? [0x11171b, GLASS] : [white, PAINT]; });
   for (const k of [-1, 1]) {
-    for (const [zb, zt] of [[s.ws + 0.03, x0], [(s.ws + s.rs) / 2 + 0.05, (x0 + x1) / 2 + 0.05], [s.rs + 0.04, x1]]) {
-      const A = V(k * s.W * 0.462, s.belt - 0.02, zb), T = V(k * tw * 0.5, s.H - 0.02, zt), d = T.clone().sub(A), q = new Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize()), e = new Euler().setFromQuaternion(q), m = A.add(T).multiplyScalar(0.5);
-      b.box(0xffffff, PAINT, m.x, m.y, m.z, 0.05, d.length(), 0.09, e.x, e.y, e.z);
-    }
-    for (const z of [-ax, ax]) { b.cyl(0x17181a, RUBBER, k * (s.W / 2 - 0.12), r, z, r, r, 0.23, 14, 0, Math.PI / 2); b.cyl(0xa9adb0, METAL, k * (s.W / 2 - 0.02), r, z, r * 0.6, r * 0.6, 0.05, 8, 0, Math.PI / 2); }
-    b.box(0xfff2d8, GLOW, k * s.W * 0.36, s.hood * 0.83, -h - 0.005, s.W * 0.2, 0.13, 0.05); b.box(0x9c0f0c, GLOW, k * s.W * 0.38, s.deck * 0.84, h - 0.015, s.W * 0.16, 0.14, 0.05);
-    b.box(0xffffff, PAINT, k * (s.W / 2 + 0.08), s.belt + 0.06, s.ws + 0.28, 0.16, 0.12, 0.09); b.box(0x0c0c0c, MATTE, k * (s.W / 2 + 0.003), s.belt - 0.16, (s.ws + s.rs) / 2 + 0.24, 0.012, 0.03, 0.16);
-    b.box(0x101112, MATTE, k * (s.W / 2 + 0.001), (s.belt + y0) / 2 + 0.06, (s.ws + s.rs) / 2, 0.006, s.belt - y0 - 0.2, 0.014);
+    for (const z of [-ax, ax]) { wheel(b, k * (W - 0.125), r, z, r, k); b.cyl(0x0a0b0c, MATTE, k * (W - 0.3), r, z, a * 0.98, a * 0.98, 0.1, 14, 0, Math.PI / 2); }
+    const light = new SphereGeometry(1, 12, 8), hx = s.W * 0.34, hy = s.hood * 0.8; b.add(light.clone(), 0x15171a, CHROME, k * hx, hy, -h + 0.035, 0, -k * 0.3, 0, s.W * 0.115, 0.085, 0.09).add(light.clone(), 0xfff2d8, GLOW, k * hx * 0.98, hy, -h + 0.012, 0, -k * 0.3, 0, s.W * 0.08, 0.055, 0.085).add(light, 0xa8100c, GLOW, k * s.W * 0.36, s.deck * 0.85, h - 0.03, 0, k * 0.3, 0, s.W * 0.1, 0.065, 0.075);
+    b.add(new SphereGeometry(1, 10, 7), white, PAINT, k * (W + 0.09), belt + 0.09, s.ws + 0.42, 0, 0, 0, 0.105, 0.075, 0.07).box(0x9fb0ba, CHROME, k * (W + 0.09), belt + 0.09, s.ws + 0.482, 0.16, 0.1, 0.01).box(0x16181a, MATTE, k * (W + 0.01), belt + 0.03, s.ws + 0.42, 0.1, 0.03, 0.05);
+    const sx = W - 0.0035, sy = (belt + y0) / 2 + 0.03, sh = belt - y0 - 0.16; for (const z of [s.ws + 0.12, mid, Math.min(zb - 0.12, ax - a - 0.02)]) if (Math.abs(z) < ax - a) b.box(0x08090a, MATTE, k * sx, sy, z, 0.012, sh, 0.012); for (const z of [mid - 0.26, zb - 0.55]) if (Math.abs(z) < ax - a + 0.3) b.box(0xb9bec3, CHROME, k * (W + 0.006), y0 + (belt - y0) * 0.78, z, 0.022, 0.028, 0.19);
+    b.box(0x121315, MATTE, k * bw * 0.985, belt + 0.004, (zf + zb) / 2 + 0.02, 0.03, 0.022, zb - zf - 0.5);
   }
-  b.box(0x0e0f10, MATTE, 0, s.hood * 0.6, -h - 0.01, s.W * 0.62, s.hood * 0.2, 0.05); b.box(0x1a1b1d, MATTE, 0, y0 + 0.12, -h + 0.01, s.W * 0.94, 0.18, 0.1); b.box(0x1a1b1d, MATTE, 0, y0 + 0.14, h - 0.01, s.W * 0.94, 0.18, 0.1);
-  b.box(0xe8e8e2, MATTE, 0, y0 + 0.32, h + 0.01, 0.46, 0.13, 0.02); b.box(0x0a0b0c, MATTE, 0, y0 + 0.05, 0, s.W * 0.9, 0.06, s.L * 0.9);
+  const gy = s.hood * 0.63; b.box(0x0a0b0c, MATTE, 0, gy, -h - 0.004, s.W * 0.42, s.hood * 0.17, 0.03); for (let i = 0; i < 4; i++) b.box(0xaeb3b8, CHROME, 0, gy - s.hood * 0.065 + i * s.hood * 0.043, -h - 0.018, s.W * 0.4, 0.012, 0.014);
+  b.box(0x111214, MATTE, 0, y0 + 0.13, -h + 0.0, s.W * 0.6, 0.12, 0.04).box(0x1a1b1d, MATTE, 0, y0 + 0.12, h - 0.0, s.W * 0.66, 0.15, 0.05).box(0xe8e8e2, MATTE, 0, y0 + 0.36, h + 0.014, 0.46, 0.13, 0.02).box(0xe8e8e2, MATTE, 0, y0 + 0.19, -h - 0.022, 0.42, 0.11, 0.015).box(0x0a0b0c, MATTE, 0, y0 + 0.06, 0, s.W * 0.86, 0.08, s.L * 0.86);
+  if (!s.boxy) b.box(0x0c0d0e, MATTE, 0.3, belt + 0.03, s.ws + 0.03, 0.6, 0.012, 0.02, 0, 0.12).box(0x0c0d0e, MATTE, -0.3, belt + 0.03, s.ws + 0.03, 0.6, 0.012, 0.02, 0, 0.12).cyl(0x6e7276, METAL, W * 0.6, y0 + 0.03, h - 0.02, 0.035, 0.035, 0.14, 8, Math.PI / 2);
   extra?.(b);
   return b.build();
 }
@@ -96,11 +123,15 @@ function tree(seed: number, detail = 1) {
   const b = new B(), r = new Rng(seed);
   b.cyl(0x5a4433, MATTE, 0, 1.5, 0, 0.1, 0.19, 3.2, detail ? 7 : 4);
   if (detail) for (const [a, l] of [[0.5, 1.4], [2.6, 1.2], [4.4, 1.3]]) b.cyl(0x5a4433, MATTE, Math.cos(a) * 0.4, 3.2, Math.sin(a) * 0.4, 0.04, 0.08, l, 5, Math.sin(a) * 0.6, -Math.cos(a) * 0.6);
-  for (let i = 0; i < 6; i++) {
-    const g = new IcosahedronGeometry(detail ? 1 : 1.15, detail), p = g.attributes.position;
-    for (let k = 0; k < p.count; k++) { const h = 0.8 + 0.32 * Math.abs(Math.sin(p.getX(k) * 7 + p.getY(k) * 11 + p.getZ(k) * 5 + i)); p.setXYZ(k, p.getX(k) * h, p.getY(k) * h, p.getZ(k) * h); }
-    g.computeVertexNormals();
-    const a = i * 1.26, d = i === 5 ? 0 : 0.95; b.add(g, LEAF[i % 3], [0, 0.95, 0, 0], Math.cos(a) * d, i === 5 ? 5 : 3.7 + r.next() * 0.8, Math.sin(a) * d, 0, r.next() * 6, 0, 1.15, 0.85, 1.15, 0.22);
+  if (detail) for (let i = 0; i < 7; i++) { const a = i * 2.4, u = V(Math.cos(a), 1.1, Math.sin(a)).normalize(), e = new Euler().setFromQuaternion(new Quaternion().setFromUnitVectors(V(0, 1, 0), u)); b.add(new CylinderGeometry(0.018, 0.05, 1.7, 4), 0x5a4433, MATTE, u.x * 1.0, 3.5 + u.y * 0.9, u.z * 1.0, e.x, e.y, e.z); }
+  for (let i = 0; i < 6; i++) { // the dense middle of the crown
+    const g = new IcosahedronGeometry(1, detail ? 2 : 1), p = g.attributes.position, n = g.attributes.normal, a = i * 1.26, d = i === 5 ? 0 : 0.95, R = detail ? 0.93 : 1.2;
+    for (let k = 0; k < p.count; k++) { const h = 0.86 + 0.26 * Math.abs(Math.sin(p.getX(k) * 4 + p.getY(k) * 5 + p.getZ(k) * 3 + i)); n.setXYZ(k, p.getX(k), p.getY(k), p.getZ(k)); p.setXYZ(k, p.getX(k) * h, p.getY(k) * h, p.getZ(k) * h); }
+    b.add(g, detail ? 0x39551f : LEAF[i % 3], BUSH, Math.cos(a) * d, i === 5 ? 5 : 3.7 + r.next() * 0.8, Math.sin(a) * d, 0, r.next() * 6, 0, R, R * 0.8, R, 0.22);
+  }
+  if (detail) for (let i = 0; i < 74; i++) { // sprays of leaves around it
+    const h = 1 - (i / 74) * 1.75, a = i * 2.39996, q = Math.sqrt(Math.max(0, 1 - h * h)), n = V(Math.cos(a) * q, h, Math.sin(a) * q), c = V(n.x * 1.75, 4.25 + n.y * 1.35, n.z * 1.75).add(V(r.range(-0.2, 0.2), r.range(-0.2, 0.2), r.range(-0.2, 0.2))), face = n.clone().add(V(r.range(-0.9, 0.9), r.range(-0.5, 0.9), r.range(-0.9, 0.9))).normalize(), u = V(0, 1, 0).cross(face).normalize(), v = face.clone().cross(u), S = r.range(0.62, 0.92), k = new Color(LEAF[i % 3]).multiplyScalar(r.range(0.9, 1.35));
+    for (const s of [1, -1]) for (const [x, y] of s > 0 ? [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] : [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]]) { const p = c.clone().addScaledVector(u, (x * 2 - 1) * S).addScaledVector(v, (y * 2 - 1) * S); b.p.push(p.x, p.y, p.z); b.n.push(n.x, n.y, n.z); b.c.push(k.r, k.g, k.b); b.m.push(0, x, y, -1); }
   }
   return b.build();
 }
@@ -162,10 +193,10 @@ export function makePropTypes(): Record<string, PropType> {
   P('cablecar', cc, [1.2, 1.65, 3.9], 1.65, 6800, 'wood', 0, 260, 1, { vehicle: true });
   const rw = (d: number) => { const b = new B(), q = new Rng(12), s = d ? 9 : 5; b.cyl(0x7a4129, MATTE, 0, 9, 0, 0.72, 1.25, 18, s).cyl(0x6e3b26, MATTE, 0, 27, 0, 0.16, 0.72, 18, s).cyl(0x6a3823, MATTE, 0, 0.7, 0, 1.2, 1.9, 1.5, s);
     if (d) for (let i = 0; i < 7; i++) { const a = i * 0.9; b.box(0x5d3120, MATTE, Math.cos(a) * 1.05, 5, Math.sin(a) * 1.05, 0.22, 10, 0.3, 0, -a, 0.03); }
-    for (let i = 0; i < (d ? 20 : 8); i++) { const f = i / (d ? 20 : 8), y = 12 + f * 23.5, R = (1 - f) * 4.3 + 0.9, g = new ConeGeometry(R, d ? 2.6 : 5.4, d ? 9 : 5, 1), pos = g.attributes.position; for (let k = 0; k < pos.count; k++) { const w = 0.72 + 0.45 * Math.abs(Math.sin(pos.getX(k) * 3.7 + pos.getZ(k) * 5.1 + i)); pos.setXYZ(k, pos.getX(k) * w, pos.getY(k) - (pos.getY(k) < 0 ? w * 0.7 : 0), pos.getZ(k) * w); } g.computeVertexNormals(); b.add(g, [0x2f4a28, 0x38552d, 0x284023][i % 3], [0, 0.95, 0, 0], q.range(-0.3, 0.3), y, q.range(-0.3, 0.3), q.range(-0.12, 0.12), q.range(0, 6), q.range(-0.12, 0.12), 1, 1, 1, 0.18); }
+    for (let i = 0; i < (d ? 20 : 8); i++) { const f = i / (d ? 20 : 8), y = 12 + f * 23.5, R = (1 - f) * 4.3 + 0.9, g = new ConeGeometry(R, d ? 2.6 : 5.4, d ? 9 : 5, 1), pos = g.attributes.position; for (let k = 0; k < pos.count; k++) { const w = 0.72 + 0.45 * Math.abs(Math.sin(pos.getX(k) * 3.7 + pos.getZ(k) * 5.1 + i)); pos.setXYZ(k, pos.getX(k) * w, pos.getY(k) - (pos.getY(k) < 0 ? w * 0.7 : 0), pos.getZ(k) * w); } g.computeVertexNormals(); b.add(g, [0x2f4a28, 0x38552d, 0x284023][i % 3], BUSH, q.range(-0.3, 0.3), y, q.range(-0.3, 0.3), q.range(-0.12, 0.12), q.range(0, 6), q.range(-0.12, 0.12), 1, 1, 1, 0.18); }
     return b.build(); };
   t.redwood = { geo: rw(1), far: rw(0), half: [1.05, 17, 1.05], cy: 17, mass: 9500, mat: 'wood', anchor: 60000, view: 460, hp: 1e9, round: true };
-  const fern = (n: number, len: number, col: number[], up: number) => { const b = new B(); for (let i = 0; i < n; i++) { const a = i * 2.4, l = len * (0.7 + 0.3 * Math.sin(i * 7)); b.add(new ConeGeometry(0.13 * len, l, 3, 1), col[i % col.length], [0, 0.95, 0, 0], Math.sin(a) * l * 0.36, l * up, Math.cos(a) * l * 0.36, Math.cos(a) * 1.0, 0, -Math.sin(a) * 1.0, 1, 1, 0.3, 0.2); } return b; };
+  const fern = (n: number, len: number, col: number[], up: number) => { const b = new B(); for (let i = 0; i < n; i++) { const a = i * 2.4, l = len * (0.7 + 0.3 * Math.sin(i * 7)); b.add(new ConeGeometry(0.13 * len, l, 3, 1), col[i % col.length], BUSH, Math.sin(a) * l * 0.36, l * up, Math.cos(a) * l * 0.36, Math.cos(a) * 1.0, 0, -Math.sin(a) * 1.0, 1, 1, 0.3, 0.2); } return b; };
   P('fern', fern(14, 1.3, [0x3f6a2c, 0x355a26, 0x4c7a34], 0.3), [0.4, 0.4, 0.4], 0.4, 6, 'wood', 40, 70); P('shrub', fern(16, 1.0, [0x7d7a4c, 0x6c6a40, 0x8f8558], 0.36), [0.35, 0.4, 0.35], 0.4, 8, 'wood', 60, 110);
   const big = rock.clone().scale(2.5, 2.4, 2.5); for (const [n, c] of [['boulder', 0xffffff]] as const) P(n, new B().add(big, c, [1, 0.95, 0, 0], 0, 1.05, 0), [1.55, 1.05, 1.4], 1.05, 5200, 'concrete', 0, 230);
   P('log', new B().cyl(0x6e3b26, MATTE, 0, 0.7, 0, 0.62, 0.74, 9, 10, 0, Math.PI / 2).cyl(0xb98a5a, MATTE, 4.52, 0.7, 0, 0.6, 0.6, 0.04, 10, 0, Math.PI / 2), [4.5, 0.65, 0.65], 0.7, 3600, 'wood', 0, 200);

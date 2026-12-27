@@ -1,7 +1,7 @@
 import { Color, Quaternion, Vector3 } from 'three';
 import { Rng, UP, V, clamp, damp, lerp } from '../core/util';
 import type { Body } from '../physics/PhysicsSystem';
-import { PART, PIVOT, newPose, type Look, type Pose } from './HumanoidRenderer';
+import { OUTFITS, PART, PIVOT, newPose, type Look, type Outfit, type Pose } from './HumanoidRenderer';
 import type { Ragdoll } from './RagdollSystem';
 
 export type NpcKind = 'civilian' | 'thug' | 'runner' | 'brute' | 'gunner';
@@ -16,7 +16,7 @@ export const KINDS: Record<NpcKind, { hp: number; speed: number; scale: number; 
 };
 
 const rng = new Rng(4242);
-const SKINS = [0xe0ac85, 0xc58a63, 0x8d5a3b, 0x5d3a26, 0xf0c6a4], HAIRS = [0x1b1310, 0x3a2416, 0x6b4a2a, 0x9a7a45, 0x777777], SHIRTS = [0x9c3b34, 0x2f5f8a, 0xd8d2c2, 0x3f6b46, 0xc78a2c, 0x5a4a78, 0x2b2e33, 0xa85f7a, 0x5e8f94], PANTS = [0x2c3a52, 0x26282c, 0x6b5a42, 0x4c5158, 0x7a7466];
+const HAIRS = [0x1b1310, 0x3a2416, 0x6b4a2a, 0x9a7a45, 0x777777], SHIRTS = [0x9c3b34, 0x2f5f8a, 0xd8d2c2, 0x3f6b46, 0xc78a2c, 0x5a4a78, 0x2b2e33, 0xa85f7a, 0x5e8f94], PANTS = [0x2c3a52, 0x26282c, 0x6b5a42, 0x4c5158, 0x7a7466];
 
 export class Npc {
   static next = 1;
@@ -27,7 +27,8 @@ export class Npc {
   thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
   constructor(readonly kind: NpcKind) {
     const k = KINDS[kind]; this.hp = k.hp; this.scale = k.scale * (kind === 'civilian' ? rng.range(0.93, 1.07) : 1);
-    this.look = { skin: new Color(rng.pick(SKINS)), hair: new Color(rng.pick(HAIRS)), shirt: new Color(kind === 'civilian' ? rng.pick(SHIRTS) : k.tint), pants: new Color(kind === 'civilian' ? rng.pick(PANTS) : k.pants) };
+    const o: Outfit = kind === 'civilian' ? rng.pick(['shirt', 'tee', 'tee', 'suit', 'casual', 'casual', 'office'] as Outfit[]) : kind === 'brute' ? 'brute' : kind === 'gunner' ? 'soldier' : 'thug', f = OUTFITS[o], one = () => new Color(1, 1, 1).multiplyScalar(rng.range(0.8, 1.05));
+    this.look = { outfit: o, skinLayer: rng.pick(f.skins as readonly number[] as number[]), hair: new Color(rng.pick(HAIRS)).multiplyScalar(1.6), gear: new Color(kind === 'gunner' ? 0x4a5136 : kind === 'brute' ? 0x2a2c30 : k.tint), shirt: kind === 'gunner' ? new Color(0.95, 1, 0.8) : kind === 'brute' ? new Color(0.45, 0.42, 0.4) : f.dye[0] ? new Color(rng.pick(SHIRTS)).multiplyScalar(1.25) : one(), pants: kind === 'gunner' ? new Color(0.62, 0.62, 0.38) : kind === 'brute' ? new Color(0.62, 0.38, 0.2) : f.dye[1] ? new Color(rng.pick(PANTS)).multiplyScalar(1.4) : one() };
   }
   get hostile() { return this.kind !== 'civilian'; }
   get down() { return this.state === 'ragdoll' || this.state === 'ko' || this.state === 'getup'; }

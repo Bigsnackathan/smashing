@@ -12,6 +12,7 @@ import { VRController } from '../player/VRController';
 import { PlayerController } from '../player/PlayerController';
 import { CharacterScalingSystem } from '../player/CharacterScalingSystem';
 import { TransformationSystem } from '../player/TransformationSystem';
+import { people } from '../player/People';
 import { Avatar } from '../player/Avatar';
 import { HapticsSystem } from '../haptics/HapticsSystem';
 import { PerformanceManager } from '../perf/PerformanceManager';
@@ -71,6 +72,7 @@ export class Game {
     this.transform = new TransformationSystem(this); this.slowmo = new SlowMotionSystem(this); this.jump = new SuperJumpSystem(this); this.speed = new SuperSpeedSystem(this);
     this.cityView = new CitySystem(this, tex);
     this.destruct = new DestructionSystem(this); this.structural = new StructuralDamageSystem(this); this.ground = new GroundSystem(this); this.landmarks = new LandmarkSystem(this);
+    await progress('Meeting the locals', 0.5); await people.load(this.perf.tier ? 512 : 256);
     await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.people = new PeopleSystem(this);
     this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this);
     this.ground.init(); this.terrain.build(terrainMaterial(tex)); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init();

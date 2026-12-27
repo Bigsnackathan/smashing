@@ -11,7 +11,7 @@ interface Camp { p: Vector3; kinds: NpcKind[]; active: boolean; cool: number }
 /** Fists and slams on one side; everyone who can be hit by them on the other. */
 export class CombatSystem {
   readonly npcs: Npc[] = [];
-  private light: HumanoidRenderer; private heavy: HumanoidRenderer;
+  private crowd: HumanoidRenderer; private order: [number, Npc][] = [];
   private cool = [0, 0]; private slamCool = [0, 0];
   readonly missiles: { prop: Prop; age: number; dmg: number }[] = [];
   private lines: LineSegments; private linePts: number[] = []; private tracers: { a: Vector3; b: Vector3; t: number }[] = [];
@@ -21,10 +21,10 @@ export class CombatSystem {
 
   constructor(private g: Game) {
     const lo = g.perf.tier === 0;
-    this.light = new HumanoidRenderer(g.perf.people + 8, false); this.heavy = new HumanoidRenderer(28, true); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 4 : 8;
+    this.crowd = new HumanoidRenderer(g.perf.people + 30, lo ? 5 : 9, lo ? 9 : 15); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 4 : 8;
     const lg = new BufferGeometry(); lg.setAttribute('position', new Float32BufferAttribute(new Float32Array(240), 3)); lg.setDrawRange(0, 0);
     this.lines = new LineSegments(lg, new LineBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false })); this.lines.frustumCulled = false;
-    g.render.scene.add(this.light.mesh, this.heavy.mesh, this.lines);
+    g.render.scene.add(...this.crowd.meshes, this.lines);
     g.bus.on('shock', (e) => { if (e.power > 1.5) this.alarm(e.p, e.r * 5); });
     g.bus.on('impact', (e) => { if (e.byPlayer && e.energy > 5000) { this.alarm(e.p, 32); this.heat += 0.006; } });
     g.bus.on('collapse', (e) => { this.alarm(e.p, 110); if (e.byPlayer) this.heat += 0.45; });
@@ -184,9 +184,10 @@ export class CombatSystem {
     }
     for (const t of this.tracers) { t.t -= dt; this.linePts.push(...t.a.toArray(), ...t.b.toArray()); } this.tracers = this.tracers.filter((t) => t.t > 0);
     const at = this.lines.geometry.attributes.position; const n = Math.min(this.linePts.length, 240); (at.array as Float32Array).set(this.linePts.slice(0, n)); at.needsUpdate = true; this.lines.geometry.setDrawRange(0, n / 3); this.lines.visible = n > 0;
-    this.light.begin(); this.heavy.begin();
-    const f = p.gaze; for (const q of this.npcs) { const dx = q.pos.x - p.eye.x, dz = q.pos.z - p.eye.z; if (dx * f.x + dz * f.z < -8 && !p.thirdPerson) continue; (q.hostile ? this.heavy : this.light).push(q.pose, q.scale, q.look); }
-    this.light.end(); this.heavy.end();
+    this.crowd.begin(); this.order.length = 0;
+    const f = p.gaze; for (const q of this.npcs) { const dx = q.pos.x - p.eye.x, dz = q.pos.z - p.eye.z; if (dx * f.x + dz * f.z < -8 && !p.thirdPerson) continue; this.order.push([Math.hypot(dx, dz), q]); }
+    this.order.sort((a, b) => a[0] - b[0]); for (const [d, q] of this.order) this.crowd.push(q.pose, q.scale, q.look, d);
+    this.crowd.end();
   }
   /** Standing people near the player get a capsule so fists, cars and debris can touch them. */
   private bodyOf(n: Npc, d: number) {
