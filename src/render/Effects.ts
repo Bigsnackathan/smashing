@@ -27,7 +27,7 @@ function cloudTexture() {
   const n = (x: number, y: number, k: number) => { const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return (h(a, b, k) * (1 - s) + h(a + 1, b, k) * s) * (1 - t) + (h(a, b + 1, k) * (1 - s) + h(a + 1, b + 1, k) * s) * t; };
   for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
     let f = 0, w = 0.5; for (let k = 4; k < 64; k *= 2) { f += w * n((i / S) * k, (j / S) * k, k); w *= 0.5; }
-    const d = Math.hypot(i - 63.5, j - 63.5) / 63.5, e = clamp(1 - d * d * 1.02, 0, 1), o = (j * S + i) * 4; im.data[o] = im.data[o + 1] = im.data[o + 2] = 255; im.data[o + 3] = 255 * clamp(e * (0.35 + f * 1.05), 0, 1) * Math.min(1, e * 3);
+    const d = Math.hypot(i - 63.5, j - 63.5) / 63.5, e = clamp(1 - d * d * 1.02, 0, 1), o = (j * S + i) * 4; im.data[o] = im.data[o + 1] = im.data[o + 2] = 255; im.data[o + 3] = 255 * clamp(e * (0.12 + f * 1.45), 0, 1) * Math.min(1, e * 3);
   }
   c.putImageData(im, 0, 0); return new CanvasTexture(cv);
 }
@@ -65,10 +65,10 @@ export class Effects {
           vL = vec3(dot(uSky.xyz, r), dot(uSky.xyz, u), dot(uSky.xyz, f)); vU = vec2(vU.x, vU.y); vM.z = q.x*2.0; vM.x = q.y*2.0;
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
       fragmentShader: `uniform sampler2D map; uniform vec4 uSky, uHaze, uSunGlow; varying vec2 vU; varying vec4 vC; varying vec3 vL; varying vec4 vM; varying float vY;
-        void main(){ float t = texture2D(map, vU).a; float a = smoothstep(vM.w*0.42, vM.w*0.42 + 0.5, t) * vC.a * clamp(vY, 0.0, 1.0); if (a < 0.006) discard;
+        void main(){ float t = texture2D(map, vU).a; float a = smoothstep(0.2 + vM.w*0.26, 0.62 + vM.w*0.22, t) * vC.a * clamp(vY, 0.0, 1.0); if (a < 0.006) discard;
           vec3 col = vC.rgb;
           if (vM.y < 1.7) { vec2 p = vec2(vM.z, vM.x); vec3 n = vec3(p, sqrt(max(0.05, 1.0 - dot(p, p)))); n.xy += (t - 0.5)*0.7; float d = dot(normalize(n), vL)*0.5 + 0.5, day = 1.0 - 0.86*uSky.w, back = pow(max(-vL.z, 0.0), 3.0)*(1.0 - a)*uSunGlow.a;
-            col *= mix(vec3(0.5), uHaze.rgb*1.15 + 0.12, 0.5)*mix(1.0, 0.5, uSky.w) + vec3(0.95,0.88,0.78)*d*d*0.92*day; col += uSunGlow.rgb*back*0.55*day; }
+            col *= mix(vec3(0.5), uHaze.rgb*1.15 + 0.12, 0.5)*mix(1.0, 0.5, uSky.w) + vec3(0.95,0.86,0.74)*d*d*0.6*day; col += uSunGlow.rgb*back*0.55*day; }
           gl_FragColor = vec4(col, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

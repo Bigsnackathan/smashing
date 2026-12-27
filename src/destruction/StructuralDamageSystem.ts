@@ -97,10 +97,10 @@ export class StructuralDamageSystem {
     let shown = 0; for (const b of g.bonds) if (b.level !== undefined && b.alive && b.strain > 0.55 && shown < 14) for (const e of [b.a, b.b]) { const q = (g.nodes[e].ref as Ref | null)?.p, k = b.strain > 0.85 ? 3 : b.strain > 0.7 ? 2 : 1; if (q && (q.wound & 3) < k) { shown++; this.g.destruct.mark(q, k); if (k > 1) this.joint(q); if (k > 2 && q.quad >= 0) this.g.chunks[s.chunk].bend(q.quad, q.o, q.u, q.v, q.n, q.w, q.h, 0, 0.1); } }
     if (r.worst > 0.8 && fr.groan <= 0) { fr.groan = 1.6; const f = r.broken[0]?.level ?? 0; const p = V(s.spec.x, s.spec.y + f * s.spec.fh, s.spec.z); this.g.bus.emit('failing', { p, size: s.w }); this.g.bus.emit('strain', { p, k: clamp(r.worst * 0.6, 0, 0.7), size: Math.max(s.w, s.d) }); }
     // A storey with hardly anything left to stand on takes all above it down in one go.
+    const all = this.all.fill(0, 0, ny), left = this.left.fill(0, 0, ny); for (const b of g.bonds) if (b.level !== undefined) { all[b.level] += b.k; if (b.alive) left[b.level] += b.k * Math.min(g.nodes[b.a].whole, g.nodes[b.b].whole); }
     for (let f = 0; f < s.top; f++) {
-      let all = 0, left = 0; for (const b of g.bonds) if (b.level === f) { all += b.k; if (b.alive) left += b.k * Math.min(g.nodes[b.a].whole, g.nodes[b.b].whole); }
       const sup = supportOf(s, f); // or with one whole side cut out from under it
-      if (left < all * 0.24 || sup.side[sup.weakest] < 0.13) { this.fail(s, f); return; }
+      if (left[f] < all[f] * 0.24 || sup.side[sup.weakest] < 0.13) { this.fail(s, f); return; }
     }
     for (const is of r.islands) this.tear(s, is);
     const roof = s.above && s.above.top > 0 ? fr.slabs[ny].filter((i) => g.nodes[i].alive).length / fr.slabs[ny].length : 1;
@@ -108,7 +108,7 @@ export class StructuralDamageSystem {
     while (s.top > 0 && s.walls[s.top - 1].every((row) => row.every((p) => p.state === 'gone')) && s.slabs[s.top].split && s.slabs[s.top].panels.every((p) => p.state === 'gone')) this.dropFloors(s, s.top - 1);
     if (!r.broken.length && !r.islands.length) this.working.delete(s);
   }
-  private crush = 0;
+  private crush = 0; private all = new Float64Array(128); private left = new Float64Array(128);
   /** Grit squeezed out of the seam under a wall. */
   private joint(q: Panel) { this.g.fx.jetOut(q.o.clone().addScaledVector(q.u, Math.random() * q.w).addScaledVector(q.n, 0.1), q.n, 1.4, 2.6, 0.45, q.s.spec.material); }
   /** How much lopsidedness a storey takes before its edge crushes. */
@@ -165,7 +165,7 @@ export class StructuralDamageSystem {
     const t = s.w * s.d * H * 0.16;
     if (s.byPlayer) g.destruct.tonnes += t;
     g.bus.emit('destroyed', { tonnes: t, byPlayer: s.byPlayer });
-    for (let k = 0; k < 4; k++) for (let i = 0; i < 2; i++) g.fx.jetOut(V(sp.x, y0 + 1.2, sp.z).addScaledVector(SIDES[k].n, s.reach(k)).addScaledVector(SIDES[k].u, (Math.random() - 0.5) * s.w * 0.8), SIDES[k].n, 3, 11, 2.2, sp.material);
+    for (let k = 0; k < 4; k++) for (let i = 0; i < 2; i++) g.fx.jetOut(V(sp.x, y0 + 1.2, sp.z).addScaledVector(SIDES[k].n, s.reach(k)).addScaledVector(SIDES[k].u, (Math.random() - 0.5) * s.w * 0.8), SIDES[k].n, 4, 11, 3.2, sp.material);
 
     // The failed floor itself bursts apart
     for (const row of s.walls[f]) for (const p of row) g.destruct.shatterPanel(p, p.n.clone().multiplyScalar(3), 0.4);
@@ -265,12 +265,12 @@ export class StructuralDamageSystem {
     for (let k = 0; k < 4; k++) {
       const n = SIDES[k].n, u = SIDES[k].u, w = k % 2 ? b.d : b.w, reach = k % 2 ? b.w / 2 : b.d / 2, N = n.clone().applyQuaternion(q), o = at(n.x * reach - (u.x * w) / 2, y, n.z * reach - (u.z * w) / 2);
       g.destruct.loosePlate(o, u.clone().applyQuaternion(q), up.clone(), N, w, fh, 0.4, sp.skeleton ? L.CONCRETE : sp.body, L.PLASTER, mat, sp.tint, hi ? 7 : 3, N.clone().multiplyScalar(2.2 + speed * 0.22).add(V(v.x * 0.4, 0.5, v.z * 0.4)), b.s.bays(k), 1);
-      if (hi || (k + i) % 2 === 0) g.fx.jetOut(at(n.x * reach, y + fh * 0.4, n.z * reach).addScaledVector(u, (Math.random() - 0.5) * w * 0.6), N, 3, 7 + speed * 0.7, 1.8, mat);
+      if (hi || (k + i) % 2 === 0) g.fx.jetOut(at(n.x * reach, y + fh * 0.4, n.z * reach).addScaledVector(u, (Math.random() - 0.5) * w * 0.6), N, 4, 7 + speed * 0.7, 3, mat);
       if (!sp.skeleton && (k + i) % 4 === 0) g.fx.glass(at(n.x * reach, y + fh / 2, n.z * reach), u, up, N, 2.4, 1.6);
     }
     if (hi || i % 2 === 0) g.destruct.loosePlate(at(-b.w * 0.42, y + 0.3, b.d * 0.42), V(1, 0, 0).applyQuaternion(q), V(0, 0, -1).applyQuaternion(q), up.clone(), b.w * 0.84, b.d * 0.84, 0.34, L.CARPET, L.CONCRETE, sp.material === 'wood' ? 'wood' : 'concrete', [0.85, 0.85, 0.85], hi ? 6 : 3, V(v.x * 0.4, 0.4, v.z * 0.4), b.w / 5, b.d / 5);
     const size = Math.max(b.w, b.d), low = V(c.x, 0, c.z), foot = at(0, y, 0); low.y = g.ground.heightAt(foot.x, foot.z); low.x = foot.x; low.z = foot.z; const down = Math.abs(foot.y - low.y) < 5;
-    if (down) { g.fx.roll(low, size * 0.42, hi ? 10 : 6, 5 + speed * 0.55, 2.1 + size * 0.05, mat, 0.6); if (b.crushed === 1) { g.shock(low, size * 0.9, clamp(speed * 0.35, 2, 9), 'land', false); if (b.byPlayer) for (let j = 0; j < 3; j++) g.ground.fissure(low.clone(), V(Math.cos(j * 2.1), 0, Math.sin(j * 2.1)), size, 0.9); } }
+    if (down) { g.fx.roll(low, size * 0.42, hi ? 12 : 9, 5 + speed * 0.55, 2.4 + size * 0.12, mat, 0.82); if (b.crushed % 2) g.fx.haze(low, size * 0.55, 2, mat, 0.34); if (b.crushed === 1) { g.shock(low, size * 0.9, clamp(speed * 0.35, 2, 9), 'land', false); if (b.byPlayer) for (let j = 0; j < 3; j++) g.ground.fissure(low.clone(), V(Math.cos(j * 2.1), 0, Math.sin(j * 2.1)), size, 0.9); } }
     g.bus.emit('floorCrush', { p: down ? low : foot, size, left: b.hi - b.lo, speed });
     if (b.hi <= b.lo) { this.finish(b, low, down, size); return; }
     this.hull(b); b.hit = null; b.still = 0; b.next = b.age + 0.03;
@@ -280,7 +280,7 @@ export class StructuralDamageSystem {
   private finish(b: Block, p: Vector3, down: boolean, size: number) {
     const { g } = this, sp = b.s.spec, t = b.body.translation(), r = b.body.rotation(), q = new Quaternion(r.x, r.y, r.z, r.w);
     for (const [x, y, z, sx, sy, sz] of b.top.splice(0)) { const e = Math.max(sx, sz), u = V(sx > sz ? 1 : 0, 0, sx > sz ? 0 : -1), n = u.clone().cross(UP), o = V(x, y, z).addScaledVector(u, -e / 2).applyQuaternion(q).add(t as Vector3); g.destruct.loosePlate(o, u.applyQuaternion(q), UP.clone().applyQuaternion(q), n.applyQuaternion(q), e, sy, Math.min(0.4, sx, sz), L.CONCRETE, L.RUBBLE, 'concrete', sp.tint, 2, V(0, 1, 0), e / 4, sy / 4); }
-    if (down) { g.ground.mound(p, size * 0.62, clamp(b.h * 0.13, 0.7, 4.5), sp.material, sp.tint); g.fx.haze(p, size * 0.8, g.perf.tier ? 9 : 6, sp.material, 0.26); } else g.fx.haze(V(t.x, t.y, t.z), size * 0.5, 4, sp.material, 0.26);
+    if (down) { g.ground.mound(p, size * 0.62, clamp(b.h * 0.13, 0.7, 4.5), sp.material, sp.tint); g.fx.haze(p, size * 0.8, g.perf.tier ? 9 : 6, sp.material, 0.36); } else g.fx.haze(V(t.x, t.y, t.z), size * 0.5, 4, sp.material, 0.26);
     this.remove(b);
   }
   private remove(b: Block) { const { shards, phys } = this.g; for (const f of b.floors) shards.free(f); shards.free(b.range); shards.freeSlot(b.slot); phys.removeBody(b.body); b.broken = true; b.lo = b.hi; }
@@ -304,7 +304,7 @@ export class StructuralDamageSystem {
           const f = s.top - 1;
           for (const row of s.walls[f]) for (const q of row) this.g.destruct.shatterPanel(q, q.n.clone().multiplyScalar(5), 0.25);
           this.dropFloors(s, f); this.check(s);
-          for (let i = 0; i < 4; i++) { const k = SIDES[i].n; this.g.fx.jetOut(V(s.spec.x, s.spec.y + (f + 0.5) * s.spec.fh, s.spec.z).addScaledVector(k, s.reach(i)), k, 3, 8 + speed * 0.6, 2, s.spec.material); }
+          for (let i = 0; i < 4; i++) { const k = SIDES[i].n; this.g.fx.jetOut(V(s.spec.x, s.spec.y + (f + 0.5) * s.spec.fh, s.spec.z).addScaledVector(k, s.reach(i)), k, 4, 8 + speed * 0.6, 3.2, s.spec.material); }
           this.g.bus.emit('floorCrush', { p: V(s.spec.x, s.spec.y + f * s.spec.fh, s.spec.z), size: Math.max(s.w, s.d), left: f, speed });
           if (v) bl.body.setLinvel({ x: v.x, y: v.y * 0.82, z: v.z }, true);
         } else if (s !== bl.s) { bl.hp -= 0.25; this.g.destruct.damage(s, p, v!.clone().normalize(), clamp(2.2 + speed * 0.14, 2, 6), bl.byPlayer); if (v) bl.body.setLinvel({ x: v.x * 0.5, y: v.y * 0.7, z: v.z * 0.5 }, true); }
@@ -329,7 +329,8 @@ export class StructuralDamageSystem {
   }
   update(dt: number) {
     this.crush = this.g.perf.tier ? 6 : 3; let busy = 0; // one or two buildings think per frame
-    for (const s of this.working) { if (s.top <= 0) { this.working.delete(s); continue; } if (s.failing > 0) continue; const fr = this.frame(s); fr.t -= dt; fr.groan -= dt; if (fr.t <= 0 && busy < 2) { busy++; fr.t = 0.11; this.think(s); } }
+    for (const s of this.working) { if (s.top <= 0) { this.working.delete(s); continue; } if (s.failing > 0) continue; if (!this.frames.has(s)) { if (busy) continue; busy = 2; this.frame(s); continue; } // working out a new building is a frame's work by itself
+      const fr = this.frame(s); fr.t -= dt; fr.groan -= dt; if (fr.t <= 0 && busy < (this.g.perf.tier ? 2 : 1)) { busy++; fr.t = 0.11; this.think(s); } }
     for (let i = this.failing.length - 1; i >= 0; i--) {
       const s = this.failing[i];
       s.failing -= dt;
