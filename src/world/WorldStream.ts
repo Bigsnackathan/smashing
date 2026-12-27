@@ -1,0 +1,137 @@
+import { BoxGeometry, ConeGeometry, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Color, type BufferGeometry, type Material, type Texture } from 'three';
+import type { Game } from '../core/Game';
+import { UP, V, clamp } from '../core/util';
+import { Structure } from '../destruction/Structure';
+import type { Prop } from '../city/PropSystem';
+import type { GroundQuad, PropSpawn } from '../city/Blocks';
+import { cityMaterial, terrainMaterial } from '../render/CityMaterial';
+import { QuadMesh } from '../render/GeoWriter';
+import { CITIES, LAND, PLACES, PLATE, ROADS, SITES, TILE, cityRect, placeAt, roadAt, type Place } from './Atlas';
+import { JOBS, LEVELS, NODE, SPAN, WOOD, farBox, type FarData, type Job, type NodeData, type RoadData, type SectorData, type TreeData } from './Baker';
+import type { Node } from './Terrain';
+
+interface Sector { key: string; chunk: number; mesh: Mesh; structures: Structure[]; ground: GroundQuad[]; props: Prop[]; x: number; z: number; r: number }
+interface Far { mesh: Mesh; q: QuadMesh; parts: Map<string, [number, number]>; }
+const S = SPAN * 60;
+
+/**
+ * Keeps the part of the world around you in full detail and the rest as a cheap skyline. A worker builds the pieces;
+ * they are put in place a few at a time so that no frame has to pay for a whole neighbourhood.
+ */
+export class WorldStream {
+  private worker: Worker | null = null; private waiting = new Map<number, (r: never) => void>(); private next = 1; private steps: (() => void)[] = [];
+  private nodes = new Map<string, Node>(); private sectors = new Map<string, Sector | null>(); private tiles = new Map<string, Prop[] | null>(); private woods = new Map<string, InstancedMesh[] | null>();
+  private far: Far[] = []; private roads: { q: QuadMesh; at: Float32Array }[] = []; private free: number[] = [];
+  /** Buildings you brought down stay down, even after you have been to the other end of the map. */
+  private fallen = new Map<string, Set<number>>();
+  private city: Material; private ground: Material; private near = { value: 150 }; private eye = { value: V() }; private leaves!: MeshStandardMaterial; private shapes: BufferGeometry[];
+  private tick = 0; private t = 0; place: Place | null = null; readonly found = new Set<string>(); private bay: { full: Mesh[]; far: Mesh } | null = null;
+  /** How far away city blocks and wild props are kept in full. */
+  /** How many damaged neighbourhoods far away stay exactly as you left them. */
+  keep = 10; readonly reach: number; readonly wild: number;
+
+  constructor(private g: Game, tex: Texture) {
+    const hi = g.perf.tier > 0; this.reach = hi ? 420 : 250; this.wild = hi ? 300 : 210; if (hi) this.keep = 24; this.city = cityMaterial(tex, null, hi); this.ground = terrainMaterial(tex); g.terrain.use(this.ground);
+    try { this.worker = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' }); this.worker.onmessage = (e: MessageEvent<{ id: number; r: never }>) => { const f = this.waiting.get(e.data.id); this.waiting.delete(e.data.id); f?.(e.data.r); }; this.worker.onerror = () => { this.worker = null; for (const k of [...this.waiting.keys()]) this.waiting.delete(k); this.reset(); }; } catch { this.worker = null; }
+    const m = (this.leaves = new MeshStandardMaterial({ roughness: 1 })); m.onBeforeCompile = (s) => { s.uniforms.uNear = this.near; s.uniforms.uEye = this.eye; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNear; uniform vec3 uEye;').replace('#include <begin_vertex>', 'vec3 transformed = distance(instanceMatrix[3].xz, uEye.xz) < uNear ? vec3(0.0) : position;'); };
+    const cone = new ConeGeometry(2.1, 9.6, 5, 1, true).translate(0, 6.2, 0), ball = new IcosahedronGeometry(2.5, 0).scale(1, 0.85, 1).translate(0, 4.6, 0); this.shapes = [ball, cone]; void BoxGeometry;
+  }
+  /** If the worker cannot run, everything it still owed is asked for again on this thread. */
+  private reset() { for (const [k, v] of this.sectors) if (!v) this.sectors.delete(k); for (const [k, v] of this.tiles) if (!v) this.tiles.delete(k); for (const [k, v] of this.woods) if (!v) this.woods.delete(k); for (const n of this.nodes.values()) if (!n.mesh) n.asked = false; }
+  private ask<T>(job: Job, args: number[], f: (r: T) => void, now = false) {
+    if (now || !this.worker) { f((JOBS[job] as (...a: number[]) => unknown)(...args) as T); return; }
+    const id = this.next++; this.waiting.set(id, f as never); this.worker.postMessage({ id, job, args });
+  }
+  get busy() { return this.waiting.size + this.steps.length; }
+
+  /** Skylines, roads and the coarse ground: always there, whatever the distance. */
+  init() {
+    const { g } = this, { scene } = g.render, add = (q: QuadMesh, mat = this.city) => { const m = new Mesh(q.geo, mat); m.matrixAutoUpdate = false; m.receiveShadow = true; scene.add(m); return m; };
+    for (const c of CITIES) if (c.id) for (let a = 0; a * 8 < c.i1 - c.i0; a++) for (let b = 0; b * 8 < c.j1 - c.j0; b++) this.ask<FarData>('far', [c.id, a, b], (d) => { const q = QuadMesh.from(d.mesh); q.geo.boundingSphere!.radius += 1; const f: Far = { q, mesh: add(q), parts: new Map(d.parts.map(([k, s, n]) => [k, [s, n]])) }; this.far.push(f); for (const k of f.parts.keys()) if (this.sectors.get(k)) this.skyline(k, false); });
+    this.ask('verges', [], (d: SectorData['mesh']) => add(QuadMesh.from(d)));
+    const rm = this.city.clone() as MeshStandardMaterial; rm.onBeforeCompile = this.city.onBeforeCompile; rm.customProgramCacheKey = this.city.customProgramCacheKey; rm.polygonOffset = true; rm.polygonOffsetFactor = -2; rm.polygonOffsetUnits = -4;
+    ROADS.forEach((_, i) => this.ask<RoadData>('road', [i], (d) => { const q = QuadMesh.from(d.mesh); this.roads.push({ q, at: d.at }); add(q, rm); }));
+    // The first city is always loaded; from far away it is drawn as a skyline too
+    const q = new QuadMesh(); q.quad(V(-367, -0.12, 367), V(1, 0, 0), V(0, 0, -1), UP, 734, 734, [0, 0, 100, 100], 16, [1, 1, 1]); for (const s of g.city.structures) if (Math.abs(s.spec.x) < PLATE && Math.abs(s.spec.z) < PLATE) farBox(q, s);
+    q.build(); const far = add(q); far.visible = false; this.bay = { full: g.cityView.meshes, far };
+    g.menu.places = PLACES.map((p) => ({ name: p.name, p: V(p.x, 0, p.z) }));
+  }
+
+  // ------------------------------------------------------------------ ground patches
+  private node(level: number, a: number, b: number) { const key = `${level}:${a},${b}`; let n = this.nodes.get(key); if (!n) this.nodes.set(key, (n = { key, level, a, b, mesh: null, seen: 0, asked: false })); return n; }
+  private want(n: Node, now: boolean) { n.seen = this.t; if (n.mesh || (n.asked && !now)) return; if (!now && this.waiting.size > 14) return; n.asked = true; this.ask<NodeData>('node', [n.level, n.a, n.b], (d) => { if (n.mesh) return; const put = () => { if (!n.mesh && this.nodes.get(n.key) === n) this.g.terrain.show(n, d); }; now ? put() : this.steps.push(put); }, now); }
+  private lod(level: number, a: number, b: number, now: boolean, out: Node[]): boolean {
+    const n = this.node(level, a, b), s = NODE << level, p = this.g.player.pos, dx = Math.max(0, a * s - p.x, p.x - (a + 1) * s), dz = Math.max(0, b * s - p.z, p.z - (b + 1) * s), d = Math.hypot(dx, dz, Math.max(0, p.y - 60) * 0.7);
+    if (level && d < s * (this.g.perf.tier ? 0.8 : 0.5)) {
+      const mark = out.length; let all = true; for (let i = 0; i < 4; i++) if (!this.lod(level - 1, a * 2 + (i & 1), b * 2 + (i >> 1), now && d < 200, out)) all = false;
+      if (all) { n.seen = this.t; return true; } if (!n.mesh) { this.want(n, false); return false; } out.length = mark; n.seen = this.t; out.push(n); return true;
+    }
+    this.want(n, now); if (n.mesh) { out.push(n); return true; } return false;
+  }
+  private patches(now: boolean) {
+    const out: Node[] = [], top = LEVELS - 1, s = NODE << top, k = Math.ceil(LAND / s); for (let a = -k; a < k; a++) for (let b = -k; b < k; b++) this.lod(top, a, b, now, out);
+    const on = new Set(out); for (const n of this.nodes.values()) { if (n.mesh) n.mesh.visible = on.has(n); if (n.mesh && !on.has(n) && n.level < top && this.t - n.seen > 12) { this.g.terrain.drop(n); this.nodes.delete(n.key); } }
+  }
+
+  // ------------------------------------------------------------------ cities and sites
+  private skyline(key: string, on: boolean) {
+    for (const f of this.far) { const p = f.parts.get(key); if (!p) continue; f.q.toggle(p[0], p[1], on); const gone = this.fallen.get(key); if (on && gone) for (const i of gone) f.q.toggle(p[0] + 1 + SPAN * SPAN + i * 5, 5, false); return; }
+  }
+  private open(key: string, d: SectorData, now: boolean) {
+    const { g } = this; if (this.sectors.get(key) || !this.sectors.has(key)) return; const chunk = this.free.pop() ?? g.chunks.length, q = QuadMesh.from(d.mesh), mesh = new Mesh(q.geo, this.city); g.chunks[chunk] = q; mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; g.render.scene.add(mesh); this.skyline(key, false);
+    const list = d.structures.map((s) => Structure.revive(s, chunk)), gone = this.fallen.get(key); d.structures.forEach((s, i) => { if (s.above) { list[i].above = list[i + s.above]; list[i + s.above].below = list[i]; } });
+    const s: Sector = { key, chunk, mesh, structures: [], ground: d.ground, props: [], x: d.x, z: d.z, r: d.r }; this.sectors.set(key, s); list.forEach((st, i) => { (st as { home?: [string, number] }).home = [key, i]; if (gone?.has(i)) { q.toggle(st.quad0, st.quad1 - st.quad0, false); st.top = 0; } else s.structures.push(st); });
+    const alive = (f: () => void) => () => { if (this.sectors.get(key) === s) f(); }, jobs: (() => void)[] = [];
+    jobs.push(() => { for (const x of s.ground) x.chunk = chunk; g.ground.add(s.ground); }); for (let i = 0; i < s.structures.length; i += 8) { const part = s.structures.slice(i, i + 8); jobs.push(() => { for (const x of part) { g.city.structures.push(x); g.destruct.raise(x); } }); }
+    for (let i = 0; i < d.props.length; i += 90) { const part = d.props.slice(i, i + 90); jobs.push(() => this.plant(part, s.props)); }
+    for (const j of jobs) now ? j() : this.steps.push(alive(j));
+  }
+  private plant(list: PropSpawn[], into: Prop[]) { for (const p of list) into.push(this.g.props.spawn(p.type, p.x, p.y, p.z, p.ry, p.tint)); }
+  private close(s: Sector) {
+    const { g } = this; const down = s.structures.filter((x) => x.top <= 1 && x.top < x.spec.ny); if (down.length) { let f = this.fallen.get(s.key); if (!f) this.fallen.set(s.key, (f = new Set())); for (const x of down) f.add((x as unknown as { home: [string, number] }).home[1]); }
+    const mine = new Set(s.structures); for (const x of s.structures) g.destruct.release(x); g.city.structures = g.city.structures.filter((x) => !mine.has(x)); g.ground.take(s.ground); for (const p of s.props) if (!p.gone && !p.held) g.props.remove(p);
+    g.render.scene.remove(s.mesh); s.mesh.geometry.dispose(); this.free.push(s.chunk); this.sectors.delete(s.key); this.skyline(s.key, true);
+  }
+  private touched(s: Sector) { return s.structures.some((x) => x.active && !x.spec.skeleton); }
+  private blocks(now: boolean) {
+    const p = this.g.player.pos, R = now ? Math.min(170, this.reach) : this.reach, list: [number, string, () => void][] = [], away = (x: number, z: number, r: number) => Math.hypot(Math.max(0, Math.abs(p.x - x) - r), Math.max(0, Math.abs(p.z - z) - r));
+    for (const c of CITIES) {
+      if (!c.id) continue; const r = cityRect(c); if (p.x < r.x0 - R || p.x > r.x1 + R || p.z < r.z0 - R || p.z > r.z1 + R) continue;
+      const lo = (v: number, o: number) => Math.max(0, Math.floor((v - R - o) / S)), ai = Math.min((c.i1 - c.i0) / SPAN - 1, Math.floor((p.x + R - r.x0) / S)), bi = Math.min((c.j1 - c.j0) / SPAN - 1, Math.floor((p.z + R - r.z0) / S));
+      for (let a = lo(p.x, r.x0); a <= ai; a++) for (let b = lo(p.z, r.z0); b <= bi; b++) { const key = `c${c.id}:${a}:${b}`, d = away(roadAt(c.i0 + a * SPAN) + S / 2, roadAt(c.j0 + b * SPAN) + S / 2, S / 2); if (d > R || (this.sectors.has(key) && (!now || this.sectors.get(key)))) continue; list.push([d, key, () => this.ask<SectorData>('sector', [c.id, a, b], (x) => this.open(key, x, now), now)]); }
+    }
+    for (const s of SITES) { const key = `s${s.id}`, d = away(s.x, s.z, Math.max(s.hx, s.hz)); if (d > R + (now ? 0 : 150) || (this.sectors.has(key) && (!now || this.sectors.get(key)))) continue; list.push([d, key, () => this.ask<SectorData>('site', [s.id], (x) => this.open(key, x, now), now)]); }
+    list.sort((a, b) => a[0] - b[0]); for (const [, key, go] of list) { if (!now && this.waiting.size > 10) break; this.sectors.set(key, null); go(); }
+    // What you have damaged is kept for longer, but not for ever
+    const old: [number, Sector][] = []; for (const s of this.sectors.values()) if (s) { const d = away(s.x, s.z, s.r); if (d > this.reach * 1.25 + (s.key[0] === 's' ? 160 : 0)) old.push([this.touched(s) ? d : d + 1e6, s]); }
+    old.sort((a, b) => b[0] - a[0]); const plain = old.filter((o) => o[0] >= 1e6).length, keep = this.keep; old.slice(0, Math.max(plain, old.length - keep)).slice(0, 2).forEach((o) => this.close(o[1]));
+  }
+  private country(now: boolean) {
+    const p = this.g.player.pos, R = this.wild, gap = (v: number, a: number, s: number) => Math.max(0, a * s - v, v - (a + 1) * s), list: [number, () => void][] = [];
+    for (let a = Math.floor((p.x - R) / TILE); a <= Math.floor((p.x + R) / TILE); a++) for (let b = Math.floor((p.z - R) / TILE); b <= Math.floor((p.z + R) / TILE); b++) { const key = `${a},${b}`; if (this.tiles.has(key) && (!now || this.tiles.get(key))) continue; list.push([Math.hypot(gap(p.x, a, TILE), gap(p.z, b, TILE)), () => { this.tiles.set(key, null); this.ask<PropSpawn[]>('tile', [a, b], (d) => { if (this.tiles.get(key) !== null) return; const out: Prop[] = []; const put = () => { if (this.tiles.get(key) !== null) return; this.plant(d, out); this.tiles.set(key, out); }; now ? put() : this.steps.push(put); }, now); }]); }
+    list.sort((a, b) => a[0] - b[0]); for (const [, f] of list) { if (!now && this.waiting.size > 12) break; f(); }
+    for (const [k, l] of this.tiles) if (l) { const [a, b] = k.split(',').map(Number); if (Math.hypot(gap(p.x, a, TILE), gap(p.z, b, TILE)) > R * 1.4) { this.tiles.delete(k); this.steps.push(() => { for (const q of l) if (!q.gone && !q.held) this.g.props.remove(q); }); } }
+    const F = this.g.perf.tier ? 1900 : 1150; let n = 1; // distant woods
+    for (let a = Math.floor((p.x - F) / WOOD); a <= Math.floor((p.x + F) / WOOD); a++) for (let b = Math.floor((p.z - F) / WOOD); b <= Math.floor((p.z + F) / WOOD); b++) { const key = `${a},${b}`; if (this.woods.has(key) || n <= 0 || this.waiting.size > 8 || Math.hypot(gap(p.x, a, WOOD), gap(p.z, b, WOOD)) > F) continue; n--; this.woods.set(key, null); this.ask<TreeData>('wood', [a, b], (d) => this.steps.push(() => this.grow(key, d))); }
+    for (const [k, l] of this.woods) if (l) { const [a, b] = k.split(',').map(Number), d = Math.hypot(gap(p.x, a, WOOD), gap(p.z, b, WOOD)); for (const m of l) m.visible = d < F; if (d > F * 1.5) { for (const m of l) { this.g.render.scene.remove(m); m.dispose(); } this.woods.delete(k); } }
+  }
+  private grow(key: string, d: TreeData) {
+    const out: InstancedMesh[] = [], m = new Matrix4(), q = new Quaternion(), s = V(), c = new Color(); for (const kind of [0, 1]) { const at: number[] = []; for (let i = 0; i < d.at.length; i += 4) if (d.at[i + 3] === kind) at.push(i); if (!at.length) continue; const im = new InstancedMesh(this.shapes[kind], this.leaves, at.length); at.forEach((i, k) => { const r = Math.abs(Math.sin(d.at[i] * 12.9 + d.at[i + 2] * 7.3)); q.setFromAxisAngle(UP, r * 6); im.setMatrixAt(k, m.compose(V(d.at[i], d.at[i + 1], d.at[i + 2]), q, s.setScalar(0.85 + r * 0.4))); im.setColorAt(k, kind ? c.setRGB(0.05 + r * 0.02, 0.1 + r * 0.05, 0.045) : c.setRGB(0.09 + r * 0.05, 0.16 + r * 0.06, 0.05)); }); im.computeBoundingSphere(); im.matrixAutoUpdate = false; this.g.render.scene.add(im); out.push(im); } this.woods.set(key, out);
+  }
+
+  /** A crater swallows the piece of road it opens under. */
+  dig(x: number, z: number, r: number) { for (const w of this.roads) for (let i = 0; i < w.at.length / 2; i++) if (Math.abs(w.at[i * 2] - x) < r + 7 && Math.abs(w.at[i * 2 + 1] - z) < r + 3 && Math.hypot(w.at[i * 2] - x, w.at[i * 2 + 1] - z) < r + 5) w.q.hide(i); }
+
+  /** Everything needed to stand at the player's position, at once. */
+  arrive() {
+    this.t += 0.01; this.eye.value.copy(this.g.player.pos); this.g.terrain.solid(this.g.player.pos, 170, 99); this.g.ground.solid(this.g.player.pos, 170, 999); this.patches(true); this.blocks(true); this.country(true); this.flush();
+  }
+  flush() { for (const f of this.steps.splice(0)) f(); }
+  update(raw: number) {
+    this.t += raw; this.tick -= raw; const { g } = this, p = g.player.pos, t0 = performance.now(), room = g.perf.tier ? 4 : 2.2; if (this.steps.length) do this.steps.shift()!(); while (this.steps.length && performance.now() - t0 < room);
+    const fast = Math.hypot(g.player.vel.x, g.player.vel.z); g.terrain.solid(p, 150 + clamp(fast, 0, 80), 1); g.ground.solid(p, 150 + clamp(fast, 0, 80), 12); this.eye.value.copy(g.props.center); this.near.value = 210 * (g.perf.tier ? 1 : 0.72);
+    if (this.tick > 0) return; this.tick = 0.2; this.patches(false); this.blocks(false); this.country(false);
+    if (this.bay) { const d = Math.hypot(Math.max(0, Math.abs(p.x) - 390), Math.max(0, Math.abs(p.z) - 390)), out = d > (g.perf.tier ? 900 : 520); this.bay.far.visible = out; for (const m of this.bay.full) { const b = m.geometry.boundingSphere!; m.visible = Math.abs(b.center.x) < PLATE && Math.abs(b.center.z) < PLATE ? !out : b.center.distanceTo(p) - b.radius < 1300; } }
+    const at = placeAt(p.x, p.z); if (at && at !== this.place) { const fresh = !this.found.has(at.name); this.found.add(at.name); if (this.t > 3) g.bus.emit('toast', { text: at.name.toUpperCase(), sub: fresh ? `${at.sub}  ·  ${this.found.size} of ${PLACES.length} places found` : at.sub }); } this.place = at;
+  }
+}

@@ -2,11 +2,16 @@ import { Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { UP, V, clamp, damp } from '../core/util';
 import type { Prop } from './PropSystem';
-import { HALF, LANE, N, PITCH, ROAD, roadAt } from './CityGenerator';
+import { HALF, LANE, PITCH, ROAD, roadAt } from './CityGenerator';
+import { CITIES, ROADS, cityRect, desertAt, nodeCity, plateAt, surface } from '../world/Atlas';
 
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const; // north, east, south, west
-export interface Car { prop: Prop; i: number; j: number; d: number; next: number; s: number; turn: boolean; v: number; max: number; panic: number; service: boolean; target: Vector3 | null; parked: number; highway: number; stuck: number; vel: Vector3 }
+export interface Car { prop: Prop; i: number; j: number; d: number; next: number; s: number; turn: boolean; v: number; max: number; panic: number; service: boolean; target: Vector3 | null; parked: number; highway: number; hz: number; /** A stretch of country road, and which way along it. */ way: Way | null; stuck: number; vel: Vector3 }
 
+interface Way { ax: number; az: number; bx: number; bz: number; len: number; dir: number }
+const WAYS = ROADS.flatMap((r) => r.slice(1).map(([bx, , bz_], k) => ({ ax: r[k][0], az: r[k][1], bx, bz: r[k + 1][1], len: Math.hypot(bx - r[k][0], r[k + 1][1] - r[k][1]), z: bz_ })));
+/** Two crossings are joined when both belong to the same city. */
+const joined = (i: number, j: number, a: number, b: number) => { const c = nodeCity(i, j); return !!c && nodeCity(a, b) === c; };
 /** Traffic keeps right, queues, obeys lights and panics. Hit a car and it becomes a loose physics object. */
 export class TrafficSystem {
   readonly cars: Car[] = []; private time = 0; private spawnT = 0; private calls: { p: Vector3; t: number }[] = [];
@@ -30,20 +35,32 @@ export class TrafficSystem {
     return new Quaternion().setFromAxisAngle(UP, Math.atan2(-tx, -tz));
   }
   private choose(c: Car) {
-    const [hx, hz] = DIRS[c.d], i = c.i + hx, j = c.j + hz, opts = [c.d, c.d, (c.d + 1) % 4, (c.d + 3) % 4].filter((d) => { const a = i + DIRS[d][0], b = j + DIRS[d][1]; return a >= 0 && b >= 0 && a <= N && b <= N; });
+    const [hx, hz] = DIRS[c.d], i = c.i + hx, j = c.j + hz, opts = [c.d, c.d, (c.d + 1) % 4, (c.d + 3) % 4].filter((d) => { const a = i + DIRS[d][0], b = j + DIRS[d][1]; return joined(i, j, a, b); });
     if (c.target) return opts.sort((a, b) => Math.hypot(roadAt(i + DIRS[a][0]) - c.target!.x, roadAt(j + DIRS[a][1]) - c.target!.z) - Math.hypot(roadAt(i + DIRS[b][0]) - c.target!.x, roadAt(j + DIRS[b][1]) - c.target!.z))[0] ?? (c.d + 1) % 4;
     return opts[Math.floor(Math.random() * opts.length)] ?? (c.d + 2) % 4;
   }
   spawn(name: string, i: number, j: number, d: number, s: number, service = false): Car | null {
-    const a = i + DIRS[d][0], b = j + DIRS[d][1]; if (a < 0 || b < 0 || a > N || b > N) return null;
-    const c: Car = { prop: null as any, i, j, d, next: d, s, turn: false, v: 8, max: service ? 19 : 9 + Math.random() * 4, panic: 0, service, target: null, parked: 0, highway: 0, stuck: 0, vel: V() };
+    const a = i + DIRS[d][0], b = j + DIRS[d][1]; if (!joined(i, j, a, b)) return null;
+    const c: Car = { prop: null as any, i, j, d, next: d, s, turn: false, v: 8, max: service ? 19 : 9 + Math.random() * 4, panic: 0, service, target: null, parked: 0, highway: 0, hz: 0, way: null, stuck: 0, vel: V() };
     const p = V(), q = this.point(c, p); if (this.cars.some((o) => o.prop.pos.distanceTo(p) < 11)) return null;
     c.prop = this.g.props.spawn(name, p.x, 0, p.z, 0, Math.floor(Math.random() * 12)); c.prop.driven = true; c.prop.quat.copy(q); this.cars.push(c); c.next = this.choose(c); return c;
   }
-  private spawnHighway(dir: number, x: number) {
-    if (this.cars.some((c) => c.highway === dir && Math.abs(c.prop.pos.x - x) < 14)) return;
-    const c: Car = { prop: null as any, i: 0, j: 0, d: 0, next: 0, s: 0, turn: false, v: 21, max: 20 + Math.random() * 6, panic: 0, service: false, target: null, parked: 0, highway: dir, stuck: 0, vel: V() };
-    c.prop = this.g.props.spawn(['sedan', 'suv', 'van', 'truck', 'sedan'][Math.floor(Math.random() * 5)], x, 8.62, this.g.city.highwayZ + dir * 3.2, dir > 0 ? -Math.PI / 2 : Math.PI / 2, Math.floor(Math.random() * 12)); c.prop.driven = true; this.cars.push(c);
+  private spawnHighway(dir: number, P: Vector3) {
+    const c0 = plateAt(P.x, P.z); if (!c0 || c0.hw === undefined) return; const e = cityRect(c0, -5), x = clamp(P.x + (Math.random() < 0.5 ? -1 : 1) * (90 + Math.random() * 90), e.x0, e.x1), z = roadAt(c0.hw); if (Math.abs(z - P.z) > 260 || !this.g.highwayAt(x, z)) return;
+    if (this.cars.some((c) => c.highway === dir && c.hz === z && Math.abs(c.prop.pos.x - x) < 14)) return;
+    const c = this.make(20 + Math.random() * 6, 21); c.highway = dir; c.hz = z;
+    c.prop = this.g.props.spawn(['sedan', 'suv', 'van', 'truck', 'sedan'][Math.floor(Math.random() * 5)], x, 8.62, z + dir * 3.2, dir > 0 ? -Math.PI / 2 : Math.PI / 2, Math.floor(Math.random() * 12)); c.prop.driven = true; this.cars.push(c);
+  }
+  private make(max: number, v: number): Car { return { prop: null as any, i: 0, j: 0, d: 0, next: 0, s: 0, turn: false, v, max, panic: 0, service: false, target: null, parked: 0, highway: 0, hz: 0, way: null, stuck: 0, vel: V() }; }
+  /** Somebody on a country road, just out of sight. */
+  private spawnCountry(P: Vector3) {
+    const w = WAYS[Math.floor(Math.random() * WAYS.length)], ux = (w.bx - w.ax) / w.len, uz = (w.bz - w.az) / w.len, t = (P.x - w.ax) * ux + (P.z - w.az) * uz, s = t + (Math.random() < 0.5 ? -1 : 1) * (120 + Math.random() * 160); if (s < 8 || s > w.len - 8 || Math.abs((P.x - w.ax) * uz - (P.z - w.az) * ux) > 200) return false;
+    const c = this.make(17 + Math.random() * 7, 16); c.way = { ...w, dir: Math.random() < 0.5 ? 1 : -1 }; c.s = s; const at = V(), q = this.along(c, at); if (this.cars.some((o) => o.prop.pos.distanceTo(at) < 16)) return true;
+    c.prop = this.g.props.spawn(desertAt(at.x, at.z) > 0.5 ? ['pickup', 'truck', 'suv', 'jeep'][Math.floor(Math.random() * 4)] : ['sedan', 'suv', 'pickup', 'van', 'truck', 'bus'][Math.floor(Math.random() * 6)], at.x, at.y, at.z, 0, Math.floor(Math.random() * 12)); c.prop.driven = true; c.prop.quat.copy(q); this.cars.push(c); return true;
+  }
+  private along(c: Car, out: Vector3): Quaternion {
+    const w = c.way!, ux = ((w.bx - w.ax) / w.len) * w.dir, uz = ((w.bz - w.az) / w.len) * w.dir, x = w.ax + ux * w.dir * c.s - uz * LANE, z = w.az + uz * w.dir * c.s + ux * LANE, y = surface(x, z), rise = (surface(x + ux * 4, z + uz * 4) - surface(x - ux * 4, z - uz * 4)) / 8;
+    out.set(x, y + 0.11, z); return new Quaternion().setFromAxisAngle(UP, Math.atan2(-ux, -uz)).multiply(new Quaternion().setFromAxisAngle(V(1, 0, 0), Math.atan(rise)));
   }
   /** Hands a car over to the physics engine; returns its current velocity. */
   release(p: Prop): Vector3 | null { const k = this.cars.findIndex((c) => c.prop === p); if (k < 0) return null; return this.cars.splice(k, 1)[0].vel.clone(); }
@@ -53,11 +70,12 @@ export class TrafficSystem {
     const P = this.g.player.pos;
     if (this.spawnT <= 0) {
       this.spawnT = 0.25; const max = this.g.perf.cars, hw = this.cars.filter((c) => c.highway).length;
-      if (hw < max * 0.24) this.spawnHighway(Math.random() < 0.5 ? 1 : -1, clamp(P.x + (Math.random() < 0.5 ? -1 : 1) * (90 + Math.random() * 90), -HALF + 5, HALF - 5));
-      if (this.cars.length - hw < max * 0.76) for (let k = 0; k < 4; k++) { const i = Math.round((P.x + HALF) / PITCH) + Math.floor(Math.random() * 7) - 3, j = Math.round((P.z + HALF) / PITCH) + Math.floor(Math.random() * 7) - 3; if (i < 0 || j < 0 || i > N || j > N) continue; const s = Math.random() * 30, at = V(roadAt(i), 0, roadAt(j)); if (at.distanceTo(P) < (this.time < 2 ? 25 : 70)) continue; this.spawn(['sedan', 'sedan', 'suv', 'van', 'pickup', 'sedan', 'truck', 'bus'][Math.floor(Math.random() * 8)], i, j, Math.floor(Math.random() * 4), s); }
-      for (let k = this.cars.length - 1; k >= 0; k--) { const c = this.cars[k]; if (c.prop.pos.distanceTo(P) > 230 || c.stuck > 25) { this.cars.splice(k, 1); this.g.props.remove(c.prop); } }
+      if (hw < max * 0.24) this.spawnHighway(Math.random() < 0.5 ? 1 : -1, P);
+      if (this.cars.filter((c) => c.way).length < max * (plateAt(P.x, P.z) ? 0.2 : 0.5)) for (let k = 0; k < 24; k++) if (this.spawnCountry(P)) break;
+      if (this.cars.length - hw < max * 0.76) for (let k = 0; k < 4; k++) { const i = Math.round((P.x + HALF) / PITCH) + Math.floor(Math.random() * 7) - 3, j = Math.round((P.z + HALF) / PITCH) + Math.floor(Math.random() * 7) - 3; if (!nodeCity(i, j)) continue; const s = Math.random() * 30, at = V(roadAt(i), 0, roadAt(j)); if (at.distanceTo(P) < (this.time < 2 ? 25 : 70)) continue; this.spawn(['sedan', 'sedan', 'suv', 'van', 'pickup', 'sedan', 'truck', 'bus'][Math.floor(Math.random() * 8)], i, j, Math.floor(Math.random() * 4), s); }
+      for (let k = this.cars.length - 1; k >= 0; k--) { const c = this.cars[k]; if (c.prop.pos.distanceTo(P) > (c.way ? 340 : 230) || c.stuck > 25) { this.cars.splice(k, 1); this.g.props.remove(c.prop); } }
     }
-    for (const c of [...this.calls]) { c.t -= dt; if (c.t > 0) continue; this.calls.splice(this.calls.indexOf(c), 1); const ti = Math.round((c.p.x + HALF) / PITCH), tj = Math.round((c.p.z + HALF) / PITCH); ['police', 'firetruck', 'ambulance'].forEach((n, k) => { const i = clamp(ti + (tj % 2 ? 3 : -3), 0, N), j = clamp(tj + k - 1, 0, N), car = this.spawn(n, i, j, i > ti ? 3 : 1, 10, true); if (car) car.target = c.p.clone(); }); }
+    for (const c of [...this.calls]) { c.t -= dt; if (c.t > 0) continue; this.calls.splice(this.calls.indexOf(c), 1); const ti = Math.round((c.p.x + HALF) / PITCH), tj = Math.round((c.p.z + HALF) / PITCH); ['police', 'firetruck', 'ambulance'].forEach((n, k) => { const e = plateAt(c.p.x, c.p.z); if (!e) return; const i = clamp(ti + (tj % 2 ? 3 : -3), e.i0, e.i1), j = clamp(tj + k - 1, e.j0, e.j1), car = this.spawn(n, i, j, i > ti ? 3 : 1, 10, true); if (car) car.target = c.p.clone(); }); }
     const at = V(), ps = this.g.scaling;
     for (const c of [...this.cars]) {
       const p = c.prop; if (p.gone || !p.driven) { const k = this.cars.indexOf(c); if (k >= 0) this.cars.splice(k, 1); continue; }
@@ -68,9 +86,12 @@ export class TrafficSystem {
       if (!c.panic) block(P, ps.radius, 1.7);
       for (const o of this.g.props.live) if (o.type.vehicle && !o.driven && o !== p && Math.abs(o.pos.x - p.pos.x) < 18 && Math.abs(o.pos.z - p.pos.z) < 18) block(o.pos, 1.5, 1.75);
       if (c.highway) {
-        const span = this.g.highwayAt(p.pos.x + f.x * (half + 0.5)); if (!span || span.top === 0) { this.g.props.loosen(p); continue; }
-        c.v += clamp(lim - c.v, -16 * dt, 5 * dt); at.copy(p.pos).addScaledVector(f, c.v * dt); if (Math.abs(at.x) > HALF - 3) at.x = -Math.sign(at.x) * (HALF - 4);
+        const span = this.g.highwayAt(p.pos.x + f.x * (half + 0.5), c.hz); if (!span || span.top === 0) { this.g.props.loosen(p); continue; }
+        c.v += clamp(lim - c.v, -16 * dt, 5 * dt); at.copy(p.pos).addScaledVector(f, c.v * dt); { const e = CITIES.find((q) => q.hw !== undefined && roadAt(q.hw) === c.hz)!, r = cityRect(e, -3); if (at.x < r.x0 || at.x > r.x1) { this.cars.splice(this.cars.indexOf(c), 1); this.g.props.remove(p); continue; } }
         c.vel.copy(f).multiplyScalar(c.v); p.pos.copy(at);
+      } else if (c.way) {
+        c.v += clamp(lim - c.v, -14 * dt, 4 * dt); c.stuck = c.v < 0.2 ? c.stuck + dt : 0; c.s += c.v * dt * c.way.dir; if (c.s < 6 || c.s > c.way.len - 6) { this.cars.splice(this.cars.indexOf(c), 1); this.g.props.remove(p); continue; }
+        const q = this.along(c, at); at.y += p.type.cy; p.quat.slerp(q, damp(10, dt)); c.vel.copy(f).multiplyScalar(c.v); p.pos.copy(at);
       } else {
         const L = PITCH - ROAD;
         if (!c.panic && !c.service && c.s < L - half - 2.5 && c.s > L - 22 && !this.green(c.d)) lim = Math.min(lim, Math.max(0, (L - half - 3.4 - c.s) * 1.2));

@@ -33,6 +33,9 @@ export class StructuralDamageSystem {
 
   private frames = new Map<Structure, Frame>(); private working = new Set<Structure>();
 
+  /** The structure has left the world. */
+  forget(s: Structure) { this.frames.delete(s); this.working.delete(s); this.failing = this.failing.filter((q) => q !== s); }
+
   /** Called after damage: the building's loads are worked out again until it stands still or comes down. */
   check(s: Structure) {
     if (!s.active || s.top <= 0) return;

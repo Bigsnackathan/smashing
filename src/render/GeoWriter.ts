@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Sphere, Vector3 } from 'three';
 
 export type RGB = [number, number, number];
+export interface QuadArrays { quads: number; pos: Float32Array; nor: Int8Array; uv: Float32Array; tint: Uint8Array; data: Uint8Array; ball: number[] }
 
 /** Growable quad soup in the city vertex format. Quads can later be hidden one by one when they are destroyed. */
 export class QuadMesh {
@@ -42,21 +43,27 @@ export class QuadMesh {
     for (let i = 0; i < 4; i++) { this.pos.push(P[i].x, P[i].y, P[i].z); this.nor.push(N[i].x, N[i].y, N[i].z); this.uv.push(uv[i * 2], uv[i * 2 + 1]); this.tint.push(c[0] * 127, c[1] * 127, c[2] * 127, 0); this.data.push(layer, rnd * 255, 0, 0); }
     return this.quads++;
   }
-  build(): BufferGeometry {
+  /** The finished vertex data, ready to be sent from a worker. */
+  arrays(): QuadArrays {
+    let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; const P = this.pos; for (let i = 0; i < P.length; i += 3) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]); }
+    const r = { quads: this.quads, pos: new Float32Array(P), nor: new Int8Array(this.quads * 16), uv: new Float32Array(this.uv), tint: Uint8Array.from(this.tint, (v) => Math.min(255, v)), data: Uint8Array.from(this.data), ball: P.length ? [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2] : [0, 0, 0, 0] };
+    for (let i = 0, k = 0; i < this.nor.length; i += 3, k += 4) { r.nor[k] = Math.round(this.nor[i] * 127); r.nor[k + 1] = Math.round(this.nor[i + 1] * 127); r.nor[k + 2] = Math.round(this.nor[i + 2] * 127); }
+    this.pos = this.nor = this.uv = this.tint = this.data = []; return r;
+  }
+  static from(a: QuadArrays) { const m = new QuadMesh(); m.quads = a.quads; m.fill(a); return m; }
+  build(): BufferGeometry { return this.fill(this.arrays()); }
+  private fill(a: QuadArrays) {
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(Int8Array.from(this.nor, (v) => Math.round(v * 127)), 3, true));
-    g.setAttribute('aUv', new BufferAttribute(new Float32Array(this.uv), 2));
-    g.setAttribute('aTint', new BufferAttribute(Uint8Array.from(this.tint, (v) => Math.min(255, v)), 4, true));
-    g.setAttribute('aData', new BufferAttribute(Uint8Array.from(this.data), 4));
-    this.index = new Uint32Array(this.quads * 6);
-    for (let q = 0; q < this.quads; q++) this.index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
-    const ia = new BufferAttribute(this.index, 1);
-    g.setIndex(ia);
-    g.computeBoundingSphere();
-    if (!g.boundingSphere) g.boundingSphere = new Sphere();
-    this.pos = this.nor = this.uv = this.tint = this.data = [];
+    g.setAttribute('position', new BufferAttribute(a.pos, 3)); g.setAttribute('normal', new BufferAttribute(a.nor, 4, true)); g.setAttribute('aUv', new BufferAttribute(a.uv, 2)); g.setAttribute('aTint', new BufferAttribute(a.tint, 4, true)); g.setAttribute('aData', new BufferAttribute(a.data, 4));
+    this.index = new Uint32Array(a.quads * 6); for (let q = 0; q < a.quads; q++) this.restore(q);
+    g.setIndex(new BufferAttribute(this.index, 1)); g.boundingSphere = new Sphere(new Vector3(a.ball[0], a.ball[1], a.ball[2]), a.ball[3]);
     return (this.geo = g);
+  }
+  private restore(q: number) { const i = q * 6, v = q * 4, x = this.index; x[i] = x[i + 3] = v; x[i + 1] = v + 1; x[i + 2] = x[i + 4] = v + 2; x[i + 5] = v + 3; }
+  /** Shows or hides a run of quads. */
+  toggle(q: number, n: number, on: boolean) {
+    if (on) for (let i = q; i < q + n; i++) this.restore(i); else this.index.fill(0, q * 6, (q + n) * 6);
+    const a = this.geo.index!; a.addUpdateRange(q * 6, n * 6); a.needsUpdate = true;
   }
 
   hide(q: number) {

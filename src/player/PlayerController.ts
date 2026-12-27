@@ -1,8 +1,8 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { RAPIER, GROUPS, G, query, type Body, type Collider } from '../physics/PhysicsSystem';
-import { UP, V, clamp, damp, wrapAngle } from '../core/util';
-import { BOUNDS, SEA } from '../world/Terrain';
+import { UP, V, damp, wrapAngle } from '../core/util';
+import { SEA, WRAP } from '../world/Atlas';
 
 export interface Hand {
   world: Vector3; prev: Vector3; quat: Quaternion; vel: Vector3; relVel: Vector3; radius: number; body: Body; tracked: boolean;
@@ -129,7 +129,8 @@ export class PlayerController {
       if (through) { this.vel.y = -through; this.grounded = false; } else this.vel.y = Math.max(this.vel.y, -2); this.airTime = 0;
     } else this.airTime += dt;
     // World limits, water you can wade and sprint across, and no way to fall out
-    this.pos.x = clamp(this.pos.x, BOUNDS.x0, BOUNDS.x1); this.pos.z = clamp(this.pos.z, BOUNDS.z0, BOUNDS.z1);
+    // No walls: far out over the open sea you come round to the other side
+    for (const k of ['x', 'z'] as const) if (Math.abs(this.pos[k]) > WRAP) { this.pos[k] -= Math.sign(this.pos[k]) * WRAP * 2; this.body.setTranslation({ x: this.pos.x, y: this.pos.y + this.capsH / 2, z: this.pos.z }, true); }
     const floor = this.g.terrain.base(this.pos.x, this.pos.z), fast = this.g.speed.on && Math.hypot(this.vel.x, this.vel.z) > 13, surf = SEA - (fast ? 0.1 : s.height * 0.55);
     if (floor < SEA - s.height * 0.55 && this.pos.y < surf) {
       if (this.vel.y < -6) { this.g.fx.splash(this.pos.clone().setY(SEA), 2 + s.power * 2); this.g.bus.emit('splash', { p: this.pos.clone(), size: 2 + s.power * 2 }); }

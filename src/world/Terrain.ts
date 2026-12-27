@@ -1,122 +1,73 @@
-import { BufferAttribute, BufferGeometry, Mesh, Vector3, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Mesh, Sphere, Vector3, type Material } from 'three';
 import type { Game } from '../core/Game';
-import { V, clamp, smooth } from '../core/util';
+import { V, clamp } from '../core/util';
 import { GROUPS, RAPIER, type Collider } from '../physics/PhysicsSystem';
 import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L } from '../render/TextureLab';
+import { CELL, CELLS, TILE, plateAt, putTile, slope, soil, surface, tileHeights } from './Atlas';
+import { NCELLS, type NodeData } from './Baker';
+export * from './Atlas';
 
-/** Half size of the flat city plate. Everything outside it is terrain or water. */
-export const PLATE = 390;
-export const SEA = -4.5;
-const T = 130, N = 20, CELL = T / N, W = N + 1;
-export const BOUNDS = { x0: -760, x1: 1142, z0: -1406, z1: 388 };
-/** Hill streets run west from these city roads. */
-export const HILL_STREETS = [-120, 0, 120];
-export const BASE = { x: 800, z: 60, hx: 135, hz: 130, y: 2 };
-export const HEAD_Y = 24;
-/** Islands in the bay, a leap apart: x, z, radius, height. */
-export const ISLES = [[-440, -650, 128, 15], [330, -640, 108, 20], [735, -720, 140, 12], [-650, -830, 74, 34], [1010, -930, 104, 26]] as const;
+const N = CELLS, W = N + 1;
+/** One drawn ground patch. Only the finest level can be dug open. */
+export interface Node { key: string; level: number; a: number; b: number; mesh: Mesh | null; seen: number; asked: boolean }
 
-const h2 = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
-const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b); return (h2(i, j) * (1 - u) + h2(i + 1, j) * u) * (1 - v) + (h2(i, j + 1) * (1 - u) + h2(i + 1, j + 1) * u) * v; };
-const fbm = (x: number, y: number) => noise(x, y) * 0.55 + noise(x * 2.1 + 9, y * 2.1) * 0.3 + noise(x * 4.3, y * 4.3 + 5) * 0.15;
-const MESAS = [[560, -300, 62, 46], [815, -325, 92, 72], [1030, -270, 74, 58], [1120, 70, 78, 84], [1040, 320, 88, 62], [770, 335, 76, 48], [545, 295, 48, 36], [648, -215, 17, 52], [935, -205, 15, 60], [668, 250, 14, 40]];
-
-/** Height of the untouched world. West: stepped hill streets. East: red rock desert. North: the wooded headland across the bay. */
-export function rawHeight(x: number, z: number): number {
-  if (Math.abs(x) <= PLATE && Math.abs(z) <= PLATE) return 0;
-  for (const [ix, iz, r, H] of ISLES) { const e = Math.hypot(x - ix, z - iz); if (e < r * 1.3) { const d = e + (fbm(x / 34 + ix, z / 34) - 0.5) * r * 0.5; return -9 + (H + 9 + (fbm(x / 30, z / 30) - 0.4) * 14 * smooth(26, 60, e)) * smooth(r, r * 0.66, d); } }
-  if (z < -930) {
-    const shore = smooth(-962, -996, z + (fbm(x / 40, 3) - 0.5) * 22 * smooth(12, 60, Math.abs(x))), side = smooth(470, 405, Math.abs(x));
-    const flat = Math.min(smooth(14, 60, Math.hypot(x, (z + 1010) * 0.55)), smooth(30, 62, Math.hypot(x - 70, z + 1200)), smooth(5, 18, Math.abs(x - trailX(z))));
-    let h = HEAD_Y + (fbm(x / 95, z / 95) * 44 - 12) * flat; h = Math.max(h, 78 * smooth(-1370, -1402, z));
-    return -9 + (h + 9) * shore * side * smooth(-1429, -1416, z);
-  }
-  if (x < -PLATE + 1 && Math.abs(z) < 380) {
-    const d = -PLATE - x, k = Math.floor(d / 78), f = d - k * 78; // flat crossing, then a steep block
-    const up = (Math.min(k, 3) + (k < 3 ? clamp((f - 19.5) / 58.5, 0, 1) : 0)) * 14;
-    const side = smooth(330, 225, Math.abs(z)), end = smooth(368, 338, d);
-    return -9 + (up + 9) * side * end;
-  }
-  if (x > PLATE - 1) {
-    const e = smooth(PLATE, 450, x), road = smooth(9, 26, Math.abs(z)) , bx = Math.max(0, Math.abs(x - BASE.x) - BASE.hx), bz = Math.max(0, Math.abs(z - BASE.z) - BASE.hz), base = smooth(0, 34, Math.hypot(bx, bz));
-    let h = 2 * smooth(400, 640, x) + e * road * base * (fbm(x / 58, z / 58) * 9 - 2.6);
-    for (const [mx, mz, r, H] of MESAS) { const d = Math.hypot(x - mx, z - mz) + (fbm(x / 21 + mx, z / 21) - 0.5) * r * 0.55; if (d < r * 1.5) h = Math.max(h, h + (H * smooth(r, r * 0.76, d) + H * 0.2 * smooth(r * 1.5, r * 0.9, d)) * (0.9 + 0.16 * fbm(x / 13, z / 13)) * base * Math.max(road, 0)); }
-    const wall = Math.max(smooth(1100, 1140, x), smooth(338, 364, z), smooth(-372, -400, z)); if (wall > 0) h = Math.max(h, 66 * wall * (0.7 + 0.5 * fbm(x / 40, z / 40)));
-    return -9 + (h * e + 9) * smooth(-429, -412, z) * smooth(PLATE, 376, z) * smooth(1169, 1154, x);
-  }
-  return -9;
-}
-/** Forest track from the bridge to the cabin. */
-export const trailX = (z: number) => 70 * smooth(-1030, -1185, z) + Math.sin((z + 1010) * 0.03) * 14 * smooth(-1010, -1060, z) * smooth(-1190, -1150, z);
-
-interface Tile { x: number; z: number; h: Float32Array; mesh: Mesh | null; col: Collider | null; /** Where this tile's triangles start in its block's index. */ at: number; cut: Map<number, Range | null> }
-
-/** Streams nothing, allocates little: 130 m tiles drawn in blocks of four, cut open cell by cell where you hit them. */
+/** The ground: heights for everyone, collision near the player, and craters cut into it cell by cell. */
 export class Terrain {
-  private tiles = new Map<string, Tile>();
-  private g: Game | null = null;
+  private cols = new Map<string, Collider>(); private cuts = new Map<string, Map<number, Range | null>>(); readonly fine = new Map<string, Mesh>();
+  private g: Game | null = null; private mat!: Material;
   attach(g: Game) { this.g = g; }
-  constructor() {
-    for (let a = -6; a < 9; a++) for (let b = -11; b < 4; b++) {
-      const x = a * T, z = b * T; if (Math.abs(x + T / 2) < PLATE && Math.abs(z + T / 2) < PLATE) continue;
-      const h = new Float32Array(W * W); let top = -9; for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) top = Math.max(top, (h[j * W + i] = rawHeight(x + i * CELL, z + j * CELL)));
-      if (top > -8.9) this.tiles.set(`${a},${b}`, { x, z, h, mesh: null, col: null, at: 0, cut: new Map() });
-    }
-  }
+  use(m: Material) { this.mat = m; }
   /** Height of the drawn surface before any damage. */
-  base(x: number, z: number): number {
-    if (Math.abs(x) <= PLATE && Math.abs(z) <= PLATE) return 0;
-    const t = this.tiles.get(`${Math.floor(x / T)},${Math.floor(z / T)}`); if (!t) return -9;
-    const fx = clamp((x - t.x) / CELL, 0, N - 1e-4), fz = clamp((z - t.z) / CELL, 0, N - 1e-4), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * W + i, H = t.h;
-    return u + v <= 1 ? H[k] + (H[k + 1] - H[k]) * u + (H[k + W] - H[k]) * v : H[k + W + 1] + (H[k + W] - H[k + W + 1]) * (1 - u) + (H[k + 1] - H[k + W + 1]) * (1 - v);
-  }
-  normal(x: number, z: number, out = V()) { const e = 3; return out.set(rawHeight(x - e, z) - rawHeight(x + e, z), e * 2, rawHeight(x, z - e) - rawHeight(x, z + e)).normalize(); }
-  layerAt(x: number, z: number) { const n = this.normal(x, z); return x > PLATE && z > -PLATE ? (n.y < 0.8 ? L.REDROCK : L.SAND) : z < -PLATE ? (n.y < 0.72 ? L.DIRT : L.LITTER) : n.y < 0.9 ? L.DIRT : L.GRASS; }
+  base(x: number, z: number): number { return surface(x, z); }
+  normal(x: number, z: number, out = V()) { const n = slope(x, z); return out.set(n[0], n[1], n[2]); }
+  layerAt(x: number, z: number) { const n = slope(x, z), s = soil(x, z, surface(x, z), n[1]); return s.rock > 0.5 ? L.REDROCK : s.sand > 0.5 ? L.SAND : s.litter > 0.5 ? L.LITTER : s.soil > 0.5 ? L.DIRT : L.GRASS; }
 
-  build(mat: Material) {
-    const n = V(), { scene } = this.g!.render, blocks = new Map<string, Tile[]>();
-    for (const t of this.tiles.values()) { const k = `${Math.floor(t.x / T / 2)},${Math.floor(t.z / T / 2)}`; if (!blocks.has(k)) blocks.set(k, []); blocks.get(k)!.push(t); }
-    for (const block of blocks.values()) {
-      const M = W * W * block.length, pos = new Float32Array(M * 3), nor = new Float32Array(M * 3), tint = new Float32Array(M * 3), sp = new Float32Array(M * 4), idx = new Uint32Array(N * N * 6 * block.length); let q = 0;
-      block.forEach((t, b) => { t.at = q; const o = b * W * W;
-      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-        const k = o + j * W + i, x = t.x + i * CELL, z = t.z + j * CELL; this.normal(x, z, n); pos.set([x, t.h[k - o], z], k * 3); nor.set([n.x, n.y, n.z], k * 3);
-        const c = this.tint(x, z); tint.set(c, k * 3);
-        const steep = smooth(0.9, 0.72, n.y), patch = smooth(0.52, 0.7, fbm(x / 26 + 40, z / 26)); // sand, rock, grass, dirt or litter
-        sp.set(z < -430 && Math.abs(x) > 180 && (z > -930 || x > 480) ? [0, 0, 1 - steep, steep] : x > PLATE - 1 ? [1 - steep, steep, 0, 0] : z < -PLATE ? [0, 0, (1 - steep) * patch, 1 - (1 - steep) * patch] : [0, 0, 1 - steep, steep], k * 4);
-      }
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = o + j * W + i; idx.set([a, a + W, a + 1, a + 1, a + W, a + W + 1], q); q += 6; }
-      });
-      const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(nor, 3)); g.setAttribute('aTint', new BufferAttribute(tint, 3)); g.setAttribute('aSplat', new BufferAttribute(sp, 4)); g.setIndex(new BufferAttribute(idx, 1)); g.computeBoundingSphere();
-      const mesh = new Mesh(g, mat); mesh.receiveShadow = mesh.castShadow = true; mesh.matrixAutoUpdate = false; scene.add(mesh); for (const t of block) { t.mesh = mesh; this.collide(t); }
-    }
+  show(node: Node, d: NodeData) {
+    if (d.tiles) d.tiles.forEach((h, i) => putTile(node.a * 2 + (i & 1), node.b * 2 + (i >> 1), h));
+    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(d.pos, 3)); g.setAttribute('normal', new BufferAttribute(d.nor, 4, true)); g.setAttribute('aTint', new BufferAttribute(d.tint, 4, true)); g.setAttribute('aSplat', new BufferAttribute(d.splat, 4, true)); g.setAttribute('aMix', new BufferAttribute(d.mix, 4, true)); g.setIndex(new BufferAttribute(d.index, 1));
+    const s = 240 << node.level; g.boundingSphere = new Sphere(new Vector3((node.a + 0.5) * s, (d.lo + d.hi) / 2, (node.b + 0.5) * s), Math.hypot(s * 0.708, (d.hi - d.lo) / 2 + 6));
+    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.castShadow = node.level === 0; m.matrixAutoUpdate = false; m.visible = false; this.g!.render.scene.add(m);
+    if (!node.level) { this.fine.set(`${node.a},${node.b}`, m); for (let i = 0; i < 4; i++) { const a = node.a * 2 + (i & 1), b = node.b * 2 + (i >> 1), c = this.cuts.get(`${a},${b}`); if (c) for (const k of c.keys()) this.hide(a, b, k); } }
   }
-  private tint(x: number, z: number): RGB { const v = 0.8 + 0.4 * fbm(x / 33, z / 33); return x > PLATE && z > -430 ? [1.02 * v, 0.96 * v, 0.9 * v] : z < -PLATE ? [0.82 * v, 0.9 * v, 0.74 * v] : [v, v, v * 0.95]; }
-  private collide(t: Tile) {
-    const g = this.g!, P: number[] = [], I: number[] = []; if (t.col) g.phys.removeCollider(t.col);
-    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) P.push(t.x + i * CELL, t.h[j * W + i], t.z + j * CELL);
+  drop(node: Node) { if (!node.mesh) return; this.g!.render.scene.remove(node.mesh); node.mesh.geometry.dispose(); node.mesh = null; if (!node.level) this.fine.delete(`${node.a},${node.b}`); }
+  private hide(a: number, b: number, cell: number) {
+    const m = this.fine.get(`${a >> 1},${b >> 1}`); if (!m) return; const i = (cell % N) + (a & 1) * N, j = Math.floor(cell / N) + (b & 1) * N, k = (j * NCELLS + i) * 6, x = m.geometry.index!; (x.array as Uint32Array).fill(0, k, k + 6); x.addUpdateRange(k, 6); x.needsUpdate = true;
+  }
+
+  /** Collision for the tiles within r of the player; at most n new ones per call. Returns true when nothing is missing. */
+  solid(p: Vector3, r: number, n: number): boolean {
+    for (const [k, c] of this.cols) { const [a, b] = k.split(',').map(Number); if (gap(p.x, a) > r * 1.6 || gap(p.z, b) > r * 1.6) { this.g!.phys.removeCollider(c); this.cols.delete(k); } }
+    const list: [number, number, number][] = []; for (let a = Math.floor((p.x - r) / TILE); a <= Math.floor((p.x + r) / TILE); a++) for (let b = Math.floor((p.z - r) / TILE); b <= Math.floor((p.z + r) / TILE); b++) if (!this.cols.has(`${a},${b}`) && !this.empty(a, b)) list.push([Math.hypot(gap(p.x, a), gap(p.z, b)), a, b]);
+    list.sort((x, y) => x[0] - y[0]); for (const [, a, b] of list.slice(0, n)) this.collide(a, b); return list.length <= n;
+  }
+  private none = new Map<string, boolean>();
+  /** Tiles of open sea or wholly under a city need no ground of their own. */
+  private empty(a: number, b: number) {
+    const k = `${a},${b}`; let e = this.none.get(k); if (e === undefined) { const x = a * TILE, z = b * TILE, c = plateAt(x + 0.1, z + 0.1); e = (!!c && plateAt(x + TILE - 0.1, z + TILE - 0.1) === c && plateAt(x + TILE - 0.1, z + 0.1) === c && plateAt(x + 0.1, z + TILE - 0.1) === c) || !tileHeights(a, b).some((h) => h > -8.9); this.none.set(k, e); } return e;
+  }
+  private collide(a: number, b: number) {
+    const g = this.g!, key = `${a},${b}`, H = tileHeights(a, b), cut = this.cuts.get(key), x0 = a * TILE, z0 = b * TILE, P: number[] = [], I: number[] = [], old = this.cols.get(key); if (old) g.phys.removeCollider(old);
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) P.push(x0 + i * CELL, H[j * W + i], z0 + j * CELL);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const a = j * W + i; if (!t.cut.has(j * N + i)) { I.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); continue; }
-      const o = P.length / 3, m = 8; for (let y = 0; y <= m; y++) for (let x = 0; x <= m; x++) { const px = t.x + (i + x / m) * CELL, pz = t.z + (j + y / m) * CELL; P.push(px, g.ground.heightAt(px, pz), pz); }
+      const v = j * W + i; if (H[v] === 0 && H[v + W + 1] === 0 && plateAt(x0 + (i + 0.5) * CELL, z0 + (j + 0.5) * CELL)) continue; if (!cut?.has(j * N + i)) { I.push(v, v + W, v + 1, v + 1, v + W, v + W + 1); continue; }
+      const o = P.length / 3, m = 8; for (let y = 0; y <= m; y++) for (let x = 0; x <= m; x++) { const px = x0 + (i + x / m) * CELL, pz = z0 + (j + y / m) * CELL; P.push(px, g.ground.heightAt(px, pz), pz); }
       for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { const k = o + y * (m + 1) + x; I.push(k, k + m + 1, k + 1, k + 1, k + m + 1, k + m + 2); }
     }
-    t.col = g.phys.own(g.phys.world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(P), new Uint32Array(I)).setCollisionGroups(GROUPS.static).setFriction(0.95)), { type: 'ground', ref: null });
+    if (I.length) this.cols.set(key, g.phys.own(g.phys.world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(P), new Uint32Array(I)).setCollisionGroups(GROUPS.static).setFriction(0.95)), { type: 'ground', ref: null }));
   }
   /** Opens every cell a crater touches and redraws it finely. */
   crater(p: Vector3, R: number) {
-    const g = this.g!;
-    for (const t of this.tiles.values()) {
-      if (p.x + R < t.x || p.x - R > t.x + T || p.z + R < t.z || p.z - R > t.z + T) continue;
-      const i0 = clamp(Math.floor((p.x - R - t.x) / CELL), 0, N - 1), i1 = clamp(Math.floor((p.x + R - t.x) / CELL), 0, N - 1), j0 = clamp(Math.floor((p.z - R - t.z) / CELL), 0, N - 1), j1 = clamp(Math.floor((p.z + R - t.z) / CELL), 0, N - 1);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const key = j * N + i, old = t.cut.get(key); if (old) g.shards.free(old); else { const a = t.mesh!.geometry.index!, k = t.at + key * 6; (a.array as Uint32Array).fill(0, k, k + 6); a.addUpdateRange(k, 6); a.needsUpdate = true; }
-        t.cut.set(key, this.patch(t.x + i * CELL, t.z + j * CELL));
-      }
-      this.collide(t);
+    const g = this.g!; g.world.dig(p.x, p.z, R);
+    for (let a = Math.floor((p.x - R) / TILE); a <= Math.floor((p.x + R) / TILE); a++) for (let b = Math.floor((p.z - R) / TILE); b <= Math.floor((p.z + R) / TILE); b++) {
+      const key = `${a},${b}`, x0 = a * TILE, z0 = b * TILE; let cut = this.cuts.get(key); if (!cut) this.cuts.set(key, (cut = new Map()));
+      const f = (v: number) => clamp(Math.floor(v / CELL), 0, N - 1), i0 = f(p.x - R - x0), i1 = f(p.x + R - x0), j0 = f(p.z - R - z0), j1 = f(p.z + R - z0);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { if (plateAt(x0 + (i + 0.5) * CELL, z0 + (j + 0.5) * CELL)) continue; const k = j * N + i, old = cut.get(k); if (old) g.shards.free(old); else this.hide(a, b, k); cut.set(k, this.patch(x0 + i * CELL, z0 + j * CELL)); }
+      if (this.cols.has(key)) this.collide(a, b);
     }
   }
+  private tint(x: number, z: number): RGB { return soil(x, z, surface(x, z), 1).tint; }
   private patch(x0: number, z0: number): Range | null {
     const g = this.g!, m = g.perf.tier ? 9 : 6, d = CELL / m, n = V(); g.destruct.makeRoom(m * m * 6);
     const r = g.shards.begin(m * m * 6); if (!r) return null; const lay = this.layerAt(x0 + CELL / 2, z0 + CELL / 2), H = (i: number, j: number) => g.ground.heightAt(x0 + i * d, z0 + j * d);
@@ -125,3 +76,4 @@ export class Terrain {
     return r;
   }
 }
+const gap = (v: number, a: number) => Math.max(0, a * TILE - v, v - (a + 1) * TILE);

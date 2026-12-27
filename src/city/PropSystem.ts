@@ -20,7 +20,7 @@ const CELL = 40, WHITE = new Color(1, 1, 1);
 /** Every movable object in the city. Only the ones near the player own a physics body. */
 export class PropSystem {
   readonly types: Record<string, PropType>;
-  readonly all: Prop[] = [];
+  private count = 0;
   private cells = new Map<string, Set<Prop>>();
   private meshes: Record<string, { mesh: InstancedMesh; list: Prop[] }> = {};
   readonly live = new Set<Prop>();
@@ -35,11 +35,13 @@ export class PropSystem {
     for (const s of this.g.city.props) this.spawn(s.type, s.x, s.y, s.z, s.ry, s.tint);
     this.refresh();
   }
+  /** Where the drawn set was last worked out from; the distant woods begin where it ends. */
+  get center() { return this.lastRefresh; }
   spawn(name: string, x: number, y: number, z: number, ry = 0, tint?: number): Prop {
     const type = this.types[name];
     const color = name === 'barrel' ? new Color(tint === 1 ? 0xb8241a : 0x3a6ea5) : name === 'police' || name === 'ambulance' ? new Color(0xeceef0) : name === 'firetruck' ? new Color(0xb51d16) : name === 'boulder' ? new Color(tint === 1 ? 0x77756c : 0xb0683f) : name === 'jeep' ? new Color(0x8c7a55) : tint === undefined ? WHITE.clone() : PAINTS[tint % PAINTS.length].clone();
-    const p: Prop = { id: this.all.length, name, type, pos: V(x, y + type.cy, z), quat: new Quaternion().setFromAxisAngle(UP, ry), color, body: null, anchored: type.anchor > 0, hp: type.vehicle ? 1 : type.hp, slot: -1, lod: name, cell: '', unique: null, gone: false, held: false, burning: 0, thrownAt: null, thrownByPlayer: false, explosive: (name === 'barrel' && tint === 1) || name === 'tank', driven: false, lastHit: -9, armor: 0 };
-    this.all.push(p); this.place(p); this.timer = 0;
+    const p: Prop = { id: this.count++, name, type, pos: V(x, y + type.cy, z), quat: new Quaternion().setFromAxisAngle(UP, ry), color, body: null, anchored: type.anchor > 0, hp: type.vehicle ? 1 : type.hp, slot: -1, lod: name, cell: '', unique: null, gone: false, held: false, burning: 0, thrownAt: null, thrownByPlayer: false, explosive: (name === 'barrel' && tint === 1) || name === 'tank', driven: false, lastHit: -9, armor: 0 };
+    this.place(p); this.timer = 0;
     return p;
   }
   private place(p: Prop) {
@@ -242,6 +244,7 @@ export class PropSystem {
       if (p.anchored || p.driven || (b.isSleeping() && !p.held)) continue;
       const t = b.translation(), r = b.rotation();
       if (t.y < -8) { this.remove(p); continue; }
+      { const y = this.g.terrain.base(t.x, t.z); if (y > -4 && t.y < y - 3) { b.setTranslation({ x: t.x, y: y + p.type.cy, z: t.z }, false); b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } } // it flew past the ground that is loaded
       p.pos.set(t.x, t.y, t.z); p.quat.set(r.x, r.y, r.z, r.w); this.place(p); this.sync(p);
     }
   }

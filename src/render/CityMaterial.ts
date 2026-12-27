@@ -47,16 +47,17 @@ export function terrainMaterial(tex: Texture): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ roughness: 0.96 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uCity = { value: tex };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTint; attribute vec4 aSplat; varying vec3 vT; varying vec4 vS; varying vec3 vWP; varying vec3 vWN;')
-      .replace('#include <begin_vertex>', 'vec3 transformed = position; vT = aTint; vS = aSplat; vWP = position; vWN = normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray uCity; varying vec3 vT; varying vec4 vS; varying vec3 vWP; varying vec3 vWN;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aTint; attribute vec4 aSplat; attribute vec4 aMix; varying vec3 vT; varying vec4 vS; varying vec3 vM; varying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = position; vT = aTint.rgb * 2.0078; vS = aSplat; vM = aMix.xyz; vWP = position; vWN = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray uCity; varying vec3 vT; varying vec4 vS; varying vec3 vM; varying vec3 vWP; varying vec3 vWN;')
       .replace('#include <map_fragment>', `
-        vec2 gu = vec2(vWP.x, -vWP.z) / 6.0; vec3 gc = vec3(0.0); float ry = vWP.y / 9.0;
-        if (vS.x > 0.01) gc += vS.x * texture(uCity, vec3(gu, ${L.SAND}.0)).rgb;
-        if (vS.y > 0.01) { vec3 an = abs(vWN); gc += vS.y * mix(texture(uCity, vec3(vWP.z/12.0, ry, ${L.REDROCK}.0)).rgb, texture(uCity, vec3(vWP.x/12.0, ry, ${L.REDROCK}.0)).rgb, smoothstep(-0.15, 0.15, an.z - an.x)); }
-        if (vS.z > 0.01) gc += vS.z * texture(uCity, vec3(gu, ${L.GRASS}.0)).rgb;
-        if (vS.w > 0.01) gc += vS.w * texture(uCity, vec3(gu, vWP.x < -380.0 ? ${L.DIRT}.0 : ${L.LITTER}.0)).rgb;
-        diffuseColor.rgb = gc * vT;`);
+        vec2 gu = vec2(vWP.x, -vWP.z) / 6.0; vec2 g2 = vec2(gu.x * 0.83 - gu.y * 0.56, gu.x * 0.56 + gu.y * 0.83) * 0.21; vec3 gc = vec3(0.0); float ry = vWP.y / 9.0;
+        if (vS.x > 0.01) gc += vS.x * mix(texture(uCity, vec3(gu, ${L.SAND}.0)).rgb, texture(uCity, vec3(g2, ${L.SAND}.0)).rgb, 0.55);
+        if (vS.y > 0.01) { vec3 an = abs(vWN); vec3 rk = mix(texture(uCity, vec3(vWP.z/12.0, ry, ${L.REDROCK}.0)).rgb, texture(uCity, vec3(vWP.x/12.0, ry, ${L.REDROCK}.0)).rgb, smoothstep(-0.15, 0.15, an.z - an.x)); if (vM.z > 0.01) { vec3 st = texture(uCity, vec3(an.x > an.z ? vWP.z/14.0 : vWP.x/14.0, vWP.y/14.0 + (vWP.x + vWP.z)*0.03, ${L.CONCRETE}.0)).rgb; float cr = 0.72 + 0.5 * fract(sin(dot(floor(vWP.xz * 0.4 + vWP.y * 0.3), vec2(12.9, 78.2))) * 43758.5) * 0.12; rk = mix(rk, st * vec3(0.50, 0.50, 0.52) * cr, vM.z); } gc += vS.y * rk; }
+        if (vS.z > 0.01) gc += vS.z * mix(texture(uCity, vec3(gu, ${L.GRASS}.0)).rgb, texture(uCity, vec3(g2, ${L.GRASS}.0)).rgb, 0.55);
+        if (vS.w > 0.01) gc += vS.w * texture(uCity, vec3(gu, ${L.DIRT}.0)).rgb;
+        if (vM.x > 0.01) gc += vM.x * texture(uCity, vec3(gu, ${L.LITTER}.0)).rgb;
+        gc *= vT; diffuseColor.rgb = mix(gc, vec3(0.86, 0.9, 0.96) * (0.86 + 0.5 * gc.g), vM.y);`);
   };
   m.customProgramCacheKey = () => 'terrain';
   return m;

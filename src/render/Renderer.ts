@@ -13,7 +13,7 @@ const HORIZON = new Color(0xd9b794);
 export class RenderSystem {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
-  readonly camera = new PerspectiveCamera(75, 1, 0.05, 2200);
+  readonly camera = new PerspectiveCamera(75, 1, 0.05, 7000);
   /** Everything attached to the player's tracking space. Its scale is the player's body scale. */
   readonly rig = new Group();
   readonly sun = new DirectionalLight(0xffe0b8, 3.6);
@@ -32,7 +32,7 @@ export class RenderSystem {
     this.sky = new Mesh(new SphereGeometry(1, 32, 20), skyMaterial());
     this.sky.scale.setScalar(1500); this.sky.frustumCulled = false; this.sky.renderOrder = -10;
     this.scene.add(this.sky);
-    this.scene.fog = new FogExp2(HORIZON.getHex(), 0.0009);
+    this.scene.fog = new FogExp2(HORIZON.getHex(), 0.00046);
     this.scene.add(new HemisphereLight(0xa9c4e6, 0x6b5a48, 1.05));
 
     const s = this.sun;

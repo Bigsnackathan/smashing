@@ -20,6 +20,9 @@ export interface StructureSpec {
   skeleton?: number;
 }
 
+/** A structure as sent from the worker; its geometry is already in the sector's mesh. */
+export interface StructureData { id: number; spec: StructureSpec; quad0: number; quad1: number; roofQuad0: number; extras: [number, number][]; pillars: [number, number][]; trims: [number, { q: number; n: number; kind: string }][]; above: number }
+
 export type PanelState = 'intact' | 'glassless' | 'fractured' | 'gone';
 
 /** A flat structural element (wall bay, floor plate, roof plate) that can be fractured. */
@@ -63,6 +66,10 @@ export class Structure {
     this.gx = Math.max(1, Math.round(this.w / 7)); this.gz = Math.max(1, Math.round(this.d / 7));
     this.gableH = spec.roof === 'gable' ? this.d * 0.32 : 0;
   }
+  /** One past the last quad this structure owns in its chunk. */
+  quad1 = 0;
+  data(): StructureData { return { id: this.id, spec: this.spec, quad0: this.quad0, quad1: this.quad1, roofQuad0: this.roofQuad0, extras: this.extras, pillars: this.pillars, trims: [...this.trims], above: this.above ? this.above.id - this.id : 0 }; }
+  static revive(d: StructureData, chunk: number) { const s = new Structure(d.id, d.spec, chunk); s.quad0 = d.quad0; s.quad1 = d.quad1; s.roofQuad0 = d.roofQuad0; s.extras = d.extras; s.pillars = d.pillars; s.trims = new Map(d.trims); return s; }
   bays(side: number) { return side % 2 ? this.spec.nz : this.spec.nx; }
   bayWidth(side: number) { return side % 2 ? this.spec.bd : this.spec.bw; }
   /** Outward distance from the centre to a side. */
@@ -157,7 +164,8 @@ export class Structure {
     }
   }
   /** Depth on the facades: bay windows, balconies, fire escapes, piers, awnings and air conditioners. */
-  buildTrims(m: QuadMesh, rng: Rng) {
+  buildTrims(m: QuadMesh, rng: Rng) { this.trim(m, rng); this.quad1 = m.quads; }
+  private trim(m: QuadMesh, rng: Rng) {
     const s = this.spec; if (s.roof === 'deck' || s.skeleton) return;
     const block = (p: Panel, x0: number, y0: number, x1: number, y1: number, d0: number, d: number, layer: number, c: RGB, front = layer) => { // box on the wall, in panel space
       const at = (x: number, y: number, z: number) => p.o.clone().addScaledVector(p.u, x).addScaledVector(p.v, y).addScaledVector(p.n, z), nu = p.u.clone().negate(), nn = p.n.clone().negate(), D = d - d0, k = 0.25;

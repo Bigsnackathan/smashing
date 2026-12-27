@@ -1,7 +1,6 @@
 import { Object3D, Vector3 } from 'three';
 import { Bus, V, clamp } from './util';
 import { RenderSystem } from '../render/Renderer';
-import { terrainMaterial } from '../render/CityMaterial';
 import { loadPhotos, makeCityTexture } from '../render/TextureLab';
 import { ShardMesh } from '../render/ShardMesh';
 import { Effects } from '../render/Effects';
@@ -27,9 +26,10 @@ import { PropSystem } from '../city/PropSystem';
 import { TrafficSystem } from '../city/TrafficSystem';
 import { PeopleSystem } from '../city/PeopleSystem';
 import { CitySystem } from '../city/CitySystem';
-import { HALF, MIRROR_Z, N, PITCH, ROAD, generateCity, roadAt, type CityLayout } from '../city/CityGenerator';
+import { HALF, MIRROR_Z, PITCH, ROAD, generateCity, roadAt, type CityLayout } from '../city/CityGenerator';
 import { LandmarkSystem } from '../world/Landmarks';
-import { PLATE } from '../world/Terrain';
+import { WorldStream } from '../world/WorldStream';
+import { SEA, cityAt, cityRect, plateAt, surface } from '../world/Atlas';
 import { CombatSystem } from '../combat/CombatSystem';
 import { Response } from '../combat/Response';
 import { Glow } from '../powers/Glow';
@@ -50,7 +50,7 @@ export class Game {
   readonly bus = new Bus();
   readonly input = new InputState();
   get terrain() { return this.city.terrain; }
-  landmarks!: LandmarkSystem;
+  landmarks!: LandmarkSystem; world!: WorldStream;
   render!: RenderSystem; phys = new PhysicsSystem(); perf!: PerformanceManager;
   desktop!: DesktopInput; vr!: VRController; haptics!: HapticsSystem;
   scaling = new CharacterScalingSystem(); player!: PlayerController; transform!: TransformationSystem; avatar!: Avatar;
@@ -81,7 +81,7 @@ export class Game {
     await progress('Meeting the locals', 0.5); await people.load(this.perf.tier ? 512 : 256);
     await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.people = new PeopleSystem(this);
     this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this); this.response = new Response(this);
-    this.ground.init(); this.terrain.build(terrainMaterial(tex)); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init();
+    this.ground.init(); this.world = new WorldStream(this, tex); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init(); await progress('Raising the mountains', 0.6); this.world.init(); this.world.arrive();
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.challenges = new Challenges(this);
@@ -103,19 +103,22 @@ export class Game {
   }
 
   blockCenter(i: number, j: number) { return V(roadAt(i) + PITCH / 2, 0, roadAt(j) + PITCH / 2); }
-  /** Closest point on a pavement, always clear of buildings. */
-  streetSpot(x: number, z: number) {
-    if (Math.abs(x) > PLATE || Math.abs(z) > PLATE) { const h = this.ground.heightAt(x, z); if (h > -2) return V(x, h, z); }
-    const i = clamp(Math.floor((x + HALF) / PITCH), 0, N - 1), j = clamp(Math.floor((z + HALF) / PITCH), 0, N - 1), a = roadAt(i), b = roadAt(j), m = ROAD / 2 + 2, lx = clamp(x - a, m, PITCH - m), lz = clamp(z - b, m, PITCH - m);
+  /** Closest point on a pavement in a city, the ground itself in the country, and the nearest land out at sea. */
+  streetSpot(x: number, z: number): Vector3 {
+    let c = plateAt(x, z); if (!c) { const h = this.ground.heightAt(x, z); if (h > -2) return V(x, h, z); const q = this.landNear(x, z); if (!q) return V(9, 0, 9); c = plateAt(q.x, q.z); if (!c) return q; x = q.x; z = q.z; }
+    const e = cityRect(c), i = Math.floor((clamp(x, e.x0, e.x1 - 1) + HALF) / PITCH), j = Math.floor((clamp(z, e.z0, e.z1 - 1) + HALF) / PITCH), a = roadAt(i), b = roadAt(j), m = ROAD / 2 + 2, lx = clamp(x - a, m, PITCH - m), lz = clamp(z - b, m, PITCH - m);
     const dx = Math.min(lx - m, PITCH - m - lx), dz = Math.min(lz - m, PITCH - m - lz);
     return dx < dz ? V(a + (lx < PITCH / 2 ? m : PITCH - m), 0, b + lz) : V(a + lx, 0, b + (lz < PITCH / 2 ? m : PITCH - m));
   }
+  private landNear(x: number, z: number) { for (let r = 20; r < 2600; r *= 1.25) for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, h = surface(X, Z); if (h > SEA + 3.4) return V(X, h, Z); } return null; }
+  inCity(p: Vector3) { return !!cityAt(Math.floor((p.x + HALF) / PITCH), Math.floor((p.z + HALF) / PITCH)); }
   /** Fast travel: arrive standing, with nothing chasing you. */
-  travel(p: Vector3) { const y = this.ground.heightAt(p.x, p.z); this.response.calm(); this.player.teleport(p.x, Math.max(y, -3) + 0.3, p.z); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
+  travel(p: Vector3) { const q = this.streetSpot(p.x, p.z); this.response.calm(); this.player.teleport(q.x, q.y + 0.3, q.z); this.world.arrive(); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
   safeSpot(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.1); }
-  /** Nearest place to climb out of the bay. */
-  shore(p: Vector3) { return p.z < -690 ? V(0, 24.3, -1012) : this.streetSpot(clamp(p.x, -PLATE, PLATE), clamp(p.z, -PLATE, PLATE)).setY(0.1); }
-  highwayAt(x: number) { return this.city.structures.find((s) => s.spec.kind === 'highway' && Math.abs(x - s.spec.x) <= s.w / 2 + 0.01) ?? null; }
+  /** Nearest place to climb out of the water. */
+  shore(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.2); }
+  /** The highway span over a point, whichever city it belongs to. */
+  highwayAt(x: number, z: number) { for (const s of this.destruct.near(V(x, 8, z), 0.1)) if (s.spec.kind === 'highway') return s; return null; }
 
   /** A pressure wave: moves loose things, knocks people down, rattles glass and alerts everyone who hears it. */
   shock(p: Vector3, r: number, power: number, kind: 'land' | 'clap' | 'transform' | 'slam', byPlayer: boolean) {
@@ -143,7 +146,7 @@ export class Game {
     this.hitStop = Math.max(0, this.hitStop - raw); const dt = raw * this.slowmo.world * (this.hitStop > 0 ? 0.12 : 1), pdt = raw * this.slowmo.player;
     this.transform.update(raw); this.jump.update(raw); this.speed.update(pdt);
     this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw); this.powers.update(dt, raw);
-    this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.response.update(dt); this.clap.update(dt);
+    this.world.update(raw); this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.response.update(dt); this.clap.update(dt);
     const n = dt > 1 / 45 ? 2 : 1;
     for (let i = 0; i < n; i++) { this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat]) if (this.phys.live(c)) s.contact(c); }
     this.props.update(dt, raw); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.cityView.update(dt);

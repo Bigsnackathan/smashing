@@ -53,6 +53,25 @@ const suites = {
     const r = await g.ev(() => ({ lying: game.destruct.rubble.length - R0, flying: game.destruct.loose.pieces.length, load: +game.shards.load.toFixed(2) })); check('the rubble stays', r.lying > 1500, r); check('nothing hangs in the air', r.flying < 20, r.flying);
     return g;
   },
+  /** The streamed world: every place can be reached and stood on, flying never outruns it, and what you break stays broken. */
+  async open() {
+    const g = await setup({ width: 640, height: 360 }), rest = () => new Promise((r) => setTimeout(r, 90)); await g.ev(() => { go(1); game.combat.maxEnemies = 0; });
+    const places = await g.ev(() => game.menu.places.map((p) => p.name)), slow = [];
+    for (let i = 0; i < places.length; i++) { const ms = await g.ev((i) => { const t = performance.now(); game.travel(game.menu.places[i].p); return Math.round(performance.now() - t); }, i); await g.run(40); slow.push(ms); const s = await g.ev(() => ({ on: game.player.grounded, dy: +(game.player.pos.y - game.ground.heightAt(game.player.pos.x, game.player.pos.z)).toFixed(2), in: game.world.place?.name })); if (!s.on || Math.abs(s.dy) > 0.6) check(`${places[i]} can be stood on`, false, s); }
+    check('every place can be reached and stood on', places.length > 15, { places: places.length, slowest: Math.max(...slow) });
+    // Fly from the first city over the strait and across Port Meridian at 110 m/s
+    await g.ev(() => { game.travel(game.player.pos.clone().set(9, 0, 200)); window.F = { max: 0, gap: 0, n: 0, low: 0 }; }); await rest();
+    for (let k = 0; k < 24; k++) { await g.ev(() => { for (let i = 0; i < 48; i++) { const p = game.player; p.pos.set(-300 * Math.min(1, (p.pos.z - 200) / 900), 70, p.pos.z + 110 / 72); p.vel.set(0, 0, 110); const t = performance.now(); game.update(1 / 72); F.max = Math.max(F.max, performance.now() - t); } const p = game.player.pos, c = p.z > 1100 && p.z < 2200; if (c) { F.n++; if (!game.city.structures.some((s) => Math.hypot(s.spec.x - p.x, s.spec.z - p.z) < 100)) { F.gap++; F.at = [Math.round(p.x), Math.round(p.z), game.world.busy]; } } }); await rest(); if (k === 14) await g.shot('open_fly'); }
+    const F = await g.ev(() => F); check('the city is there before you are', F.n > 4 && F.gap === 0, F); check('no frame stalls while it loads', F.max < 60, +F.max.toFixed(1));
+    const n1 = await g.ev(() => ({ s: game.city.structures.length, c: game.phys.world.colliders.len() })); check('what you leave behind is put away', n1.s < 2600, n1);
+    // Bring one house down, go to the other end of the map and come back
+    const H = await g.ev(() => { game.travel(game.player.pos.clone().set(-2100, 0, 130)); game.perf.cars = 0; const s = game.city.structures.filter((s) => s.spec.name === 'house').sort((a, b) => Math.hypot(a.spec.x - game.player.pos.x, a.spec.z - game.player.pos.z) - Math.hypot(b.spec.x - game.player.pos.x, b.spec.z - game.player.pos.z))[0]; game.destruct.activate(s); game.structural.collapse(s, 0); return [s.spec.x, s.spec.z]; }); await g.run(200);
+    const near = () => g.ev(([x, z]) => game.city.structures.filter((s) => s.top > 0 && Math.hypot(s.spec.x - x, s.spec.z - z) < 2).length, H); check('a house in Westfield falls', (await near()) === 0); await g.ev(() => { game.world.keep = 0; });
+    for (const x of [2700, 1500, 300, -900]) { await g.ev((x) => { for (let i = 0; i < 26; i++) { game.player.teleport(x, 60, -900 + i); run(15); } }, x); await rest(); } const gone = await g.ev(([x, z]) => game.city.structures.filter((s) => Math.hypot(s.spec.x - x, s.spec.z - z) < 60).length, H);
+    await g.ev(([x, z]) => game.travel(game.player.pos.clone().set(x, 0, z + 14)), H); await g.run(30); check('and is still down when you come back', gone === 0 && (await near()) === 0 && (await g.ev(([x, z]) => game.city.structures.filter((s) => Math.hypot(s.spec.x - x, s.spec.z - z) < 60).length, H)) > 3, { gone });
+    // Out over the open sea there is no wall
+    const w = await g.ev(() => { game.player.teleport(5195, 40, 300); game.player.vel.set(60, 0, 0); for (let i = 0; i < 40; i++) { game.player.pos.y = 40; game.player.vel.x = 60; run(1); } return game.player.pos.x; }); check('the sea brings you round to the other side', w < -5100, w); return g;
+  },
   async world() {
     const g = await setup({ width: 900, height: 506 });
     const spots = { hill: [-500, 14], base: [745, 40], forest: [40, -1150], bridge: [2, -640] };

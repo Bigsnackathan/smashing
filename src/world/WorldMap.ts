@@ -4,7 +4,9 @@ import type { CityLayout } from '../city/CityGenerator';
 import type { StructureSpec, Structure } from '../destruction/Structure';
 import { QuadMesh, type RGB } from '../render/GeoWriter';
 import { L } from '../render/TextureLab';
-import { BASE, HEAD_Y, HILL_STREETS, ISLES, PLATE, trailX } from './Terrain';
+import { BASE, CELL, HEAD_Y, HILL_STREETS, ISLES, PLATE, roadNear, trailX } from './Atlas';
+/** Nothing wild grows on a country road. */
+const onRoad = (x: number, z: number, m = 11) => (roadNear(x, z)?.d ?? 99) < m;
 import { LandmarkSystem, type Part, type Piece } from './Landmarks';
 
 export interface Pad { x: number; y0: number; y1: number; z: number; hx: number; hz: number }
@@ -21,7 +23,7 @@ export function extendWorld({ out, add, prop, chunkAt }: Ctx) {
   const put = (type: string, x: number, z: number, ry = 0, tint?: number, dy = 0) => prop(type, x, z, ry, tint, H(x, z) + dy);
   /** Surface strip that follows the ground, cut at terrain cells so it never sinks in. */
   const ribbon = (x0: number, z0: number, x1: number, z1: number, w: number, layer: number, lift = 0.07, len = 8) => {
-    const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0), a = alongX ? x0 : z0, b = alongX ? x1 : z1, s = Math.sign(b - a), cuts = [a]; let c = s > 0 ? Math.floor(a / 6.5 + 1) * 6.5 : Math.ceil(a / 6.5 - 1) * 6.5; for (; (b - c) * s > 0.01; c += 6.5 * s) cuts.push(c); cuts.push(b);
+    const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0), a = alongX ? x0 : z0, b = alongX ? x1 : z1, s = Math.sign(b - a), cuts = [a]; let c = s > 0 ? Math.floor(a / CELL + 1) * CELL : Math.ceil(a / CELL - 1) * CELL; for (; (b - c) * s > 0.01; c += CELL * s) cuts.push(c); cuts.push(b);
     for (let i = 0; i < cuts.length - 1; i++) {
       const p = cuts[i], q = cuts[i + 1], C = (u: number, k: number) => { const x = alongX ? u : x0 + k * w / 2, z = alongX ? z0 + k * w / 2 : u; return V(x, H(alongX ? u : x0, alongX ? z0 : u) + lift, z); }, v0 = Math.abs(p - a) / len, v1 = Math.abs(q - a) / len;
       const P = [C(p, 1), C(q, 1), C(q, -1), C(p, -1)]; let uv = [0, v0, 0, v1, 1, v1, 1, v0]; if ((alongX ? s : -s) < 0) { P.reverse(); uv = [1, v0, 1, v1, 0, v1, 0, v0]; } if (!alongX) { /* winding depends on the axis */ }
@@ -98,7 +100,7 @@ export function extendWorld({ out, add, prop, chunkAt }: Ctx) {
 
   // ---- The headland: redwoods and a cabin ----------------------------------------------------
   for (let i = 0, k = 0; k < 250 && i < 2400; i++) {
-    const x = r.range(-385, 385), z = r.range(-1378, -1000); if (Math.hypot(x, z + 1010) < 36 || Math.hypot(x - 70, z + 1200) < 28 || Math.abs(x - trailX(z)) < 7 || H(x, z) < 12 || t.normal(x, z).y < 0.74) continue;
+    const x = r.range(-385, 385), z = r.range(-1378, -1000); if (Math.hypot(x, z + 1010) < 36 || Math.hypot(x - 70, z + 1200) < 28 || Math.abs(x - trailX(z)) < 7 || onRoad(x, z) || H(x, z) < 12 || t.normal(x, z).y < 0.74) continue;
     k++; put('redwood', x, z, r.range(0, 6), undefined, -0.4); if (r.chance(0.5)) put('fern', x + r.range(-4, 4), z + r.range(-4, 4), r.range(0, 6)); if (r.chance(0.12)) put('boulder', x + 4, z + 3, r.range(0, 6), 1); if (r.chance(0.07)) put('log', x + 5, z, r.range(0, 6));
   }
   build({ kind: 'building', x: 70, z: -1208, nx: 3, nz: 2, ny: 1, bw: 4, bd: 4.4, fh: 3.1, ground: L.SIDING_WIN, body: L.SIDING_WIN, side: L.SIDING_WIN, door: { side: 0, layer: L.SIDING_DOOR }, tint: [0.62, 0.44, 0.3], material: 'wood', roof: 'gable', core: false, name: 'house' });
@@ -115,8 +117,8 @@ export function extendWorld({ out, add, prop, chunkAt }: Ctx) {
     ids.forEach((id, k) => { if (k > 0 && k < m - 1) pieces[id].needs = k === (m - 1) / 2 ? [ids[k - 1], ids[k + 1]] : k < m / 2 ? [ids[k - 1], ids[k + 1]] : [ids[k + 1], ids[k - 1]]; });
   };
   arch(600, -66, 0.35, 27, 34, 4.6); arch(604, -84, -0.55, 22, 25, 4); arch(738, -168, 0.1, 15, 22, 3); arch(560, 120, 1.1, 20, 26, 3.8);
-  for (let i = 0; i < 16; i++) { const x = r.range(440, 1080), z = r.range(-330, 330); if (Math.abs(z) < 26 || (Math.abs(x - BASE.x) < 165 && Math.abs(z - BASE.z) < 160) || H(x, z) > 14 || [[600, -72], [738, -168], [560, 120]].some(([a, b]) => Math.hypot(x - a, z - b) < 48)) continue; let y = H(x, z) - 1, w = r.range(3, 5.4), last: number[] = []; const lv = r.int(3, 5); for (let k = 0; k < lv; k++) { const hh = r.range(2.6, 4.4), cap = k === lv - 1; last = [rock(x + r.range(-0.6, 0.6), y + hh, z + r.range(-0.6, 0.6), cap ? w * 1.7 : w, cap ? hh * 0.7 : hh, cap ? w * 1.6 : w, new Quaternion().setFromAxisAngle(UP, r.range(0, 3)), last, 7e5)]; y += hh * 1.75; w *= 0.84; } }
-  for (let i = 0; i < 70; i++) { const x = r.range(405, 1090), z = r.range(-330, 330); if (Math.abs(z) < 12 || (Math.abs(x - BASE.x) < 140 && Math.abs(z - BASE.z) < 135) || t.normal(x, z).y < 0.86) continue; put(r.pick(['cactus', 'cactus', 'shrub', 'shrub', 'shrub', 'boulder']), x, z, r.range(0, 6), 0); }
+  for (let i = 0; i < 16; i++) { const x = r.range(440, 1080), z = r.range(-330, 330); if (Math.abs(z) < 26 || onRoad(x, z, 26) || (Math.abs(x - BASE.x) < 165 && Math.abs(z - BASE.z) < 160) || H(x, z) > 14 || [[600, -72], [738, -168], [560, 120]].some(([a, b]) => Math.hypot(x - a, z - b) < 48)) continue; let y = H(x, z) - 1, w = r.range(3, 5.4), last: number[] = []; const lv = r.int(3, 5); for (let k = 0; k < lv; k++) { const hh = r.range(2.6, 4.4), cap = k === lv - 1; last = [rock(x + r.range(-0.6, 0.6), y + hh, z + r.range(-0.6, 0.6), cap ? w * 1.7 : w, cap ? hh * 0.7 : hh, cap ? w * 1.6 : w, new Quaternion().setFromAxisAngle(UP, r.range(0, 3)), last, 7e5)]; y += hh * 1.75; w *= 0.84; } }
+  for (let i = 0; i < 70; i++) { const x = r.range(405, 1090), z = r.range(-330, 330); if (Math.abs(z) < 12 || onRoad(x, z) || (Math.abs(x - BASE.x) < 140 && Math.abs(z - BASE.z) < 135) || t.normal(x, z).y < 0.86) continue; put(r.pick(['cactus', 'cactus', 'shrub', 'shrub', 'shrub', 'boulder']), x, z, r.range(0, 6), 0); }
   // Base apron
   const b0 = BASE.x - BASE.hx, b1 = BASE.x + BASE.hx, c0 = BASE.z - BASE.hz, c1 = BASE.z + BASE.hz;
   for (let x = b0; x < b1 - 1; x += 13.5) for (let z = c0 + 6; z < c1 - 6; z += 13.25) if (x < b0 + 210 ) out.chunks[chunkAt(x, z)].quad(V(x, BASE.y + 0.07, z + 13.25), X, nZ, UP, 13.5, 13.25, [0, 0, 2.2, 2.2], L.BUNKER, [0.95, 0.93, 0.9]);

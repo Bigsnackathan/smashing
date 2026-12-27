@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { Rng, V, clamp, type Mat } from '../core/util';
-import { GROUPS, RAPIER, type Body } from '../physics/PhysicsSystem';
+import { GROUPS, RAPIER, type Body, type Collider } from '../physics/PhysicsSystem';
 import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L, WINDOWS } from '../render/TextureLab';
@@ -10,7 +10,7 @@ import { SIDES, Structure, Y, type Panel, type Slab } from './Structure';
 
 export interface Debris { body: Body; slot: number; range: Range; age: number; area: number; mass: number; mat: Mat; size: number; held: boolean; p: Panel; s: Shard; gen: number }
 
-const ID = new Quaternion(), UP = V(0, 1, 0);
+const GRID = 40, ID = new Quaternion(), UP = V(0, 1, 0);
 
 /**
  * Turns impacts into persistent, material-aware damage. Structures are cheap textured shells until touched,
@@ -31,7 +31,13 @@ export class DestructionSystem {
 
   init() {
     const L = (this.loose = new LooseField<LooseRef>(this.g.phys, 1)); L.look = this.g.perf.tier ? 5 : 8; L.onRest = (o) => this.rest(o); L.onLost = (o) => { this.g.shards.free(o.ref.range); this.g.shards.freeSlot(o.ref.slot); };
-    for (const s of this.g.city.structures) {
+    for (const s of this.g.city.structures) this.raise(s);
+  }
+  private cells = new Map<string, Structure[]>();
+  private over(s: Structure, f: (k: string) => void) { const { x, z } = s.spec; for (let a = Math.floor((x - s.w / 2) / GRID); a <= Math.floor((x + s.w / 2) / GRID); a++) for (let b = Math.floor((z - s.d / 2) / GRID); b <= Math.floor((z + s.d / 2) / GRID); b++) f(`${a},${b}`); }
+  /** Puts an untouched structure into the physics world. */
+  raise(s: Structure) {
+      this.over(s, (k) => { const l = this.cells.get(k); if (l) l.push(s); else this.cells.set(k, [s]); });
       s.solid = this.g.phys.staticBox(s.spec.x, s.spec.y + s.height / 2, s.spec.z, s.w / 2, s.height / 2, s.d / 2, { type: 'structure', ref: s });
       if (s.spec.kind === 'highway') { // open underneath: deck and pillars only
         this.g.phys.removeCollider(s.solid);
@@ -43,7 +49,14 @@ export class DestructionSystem {
         const c = this.g.phys.staticBox(s.spec.x, s.spec.y + s.height + s.gableH / 2 - 0.1, s.spec.z + (k * s.d) / 4, s.w / 2, 0.1, len / 2, { type: 'structure', ref: s }, new Quaternion().setFromAxisAngle(V(1, 0, 0), k * a));
         (s as any).gables = [...((s as any).gables ?? []), c];
       }
-    }
+  }
+  /** Takes a structure out of the world with everything it owns, broken or not. */
+  release(s: Structure) {
+    const { phys, shards } = this.g; this.over(s, (k) => { const l = this.cells.get(k), i = l?.indexOf(s) ?? -1; if (l && i >= 0) { l.splice(i, 1); if (!l.length) this.cells.delete(k); } });
+    const col = (c: Collider | null | undefined) => { if (c) phys.removeCollider(c); }, panel = (p: Panel) => { p.cols.forEach(col); p.cols.length = 0; shards.free(p.range); shards.free(p.rebar); p.range = p.rebar = null; p.shards = null; p.state = 'gone'; p.quad = -1; this.dirtyCols.delete(p); };
+    col(s.solid); s.solid = null; col(s.coreCol); s.coreCol = null; for (const c of (s as any).gables ?? []) col(c); (s as any).gables = []; s.strips.flat().forEach(col); s.strips = [];
+    for (const f of s.walls) for (const w of f) w?.forEach(panel); for (const l of s.slabs) { col(l.col); shards.free(l.whole); l.panels.forEach(panel); } shards.free(s.coreRange); s.innerRanges.forEach((r) => shards.free(r)); s.walls = []; s.slabs = []; s.top = 0;
+    const i = this.active.indexOf(s); if (i >= 0) this.active.splice(i, 1); for (const u of this.rubble) if (u.on === s) u.on = null; this.g.structural.forget(s);
   }
   private addPillars(s: Structure) {
     s.walls = [[]];
@@ -391,7 +404,7 @@ export class DestructionSystem {
     return loose;
   }
   *near(p: Vector3, r: number): Generator<Structure> {
-    for (const s of this.g.city.structures) if (s.top > 0 && Math.abs(p.x - s.spec.x) < s.w / 2 + r && Math.abs(p.z - s.spec.z) < s.d / 2 + r && p.y > s.spec.y - r && p.y < s.spec.y + s.top * s.spec.fh + s.gableH + r) yield s;
+    const seen = new Set<Structure>(), at = (v: number) => Math.floor(v / GRID); for (let a = at(p.x - r); a <= at(p.x + r); a++) for (let b = at(p.z - r); b <= at(p.z + r); b++) for (const s of this.cells.get(`${a},${b}`) ?? []) if (!seen.has(s) && seen.add(s) && s.top > 0 && Math.abs(p.x - s.spec.x) < s.w / 2 + r && Math.abs(p.z - s.spec.z) < s.d / 2 + r && p.y > s.spec.y - r && p.y < s.spec.y + s.top * s.spec.fh + s.gableH + r) yield s;
   }
 
   damage(s: Structure, p: Vector3, dir: Vector3, R: number, byPlayer: boolean): number {

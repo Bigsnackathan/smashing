@@ -5,8 +5,8 @@ import { GROUPS, RAPIER, type Collider } from '../physics/PhysicsSystem';
 import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L } from '../render/TextureLab';
-import { HALF, type GroundQuad } from '../city/CityGenerator';
-import { PLATE, SEA } from '../world/Terrain';
+import type { GroundQuad } from '../city/CityGenerator';
+import { SEA, plateAt } from '../world/Atlas';
 
 interface Crater { x: number; z: number; r: number; d: number }
 const TILE = 30;
@@ -22,12 +22,27 @@ export class GroundSystem {
   constructor(private g: Game) {}
 
   init() {
-    const m = HALF + 30;
-    for (let x = -m; x < m; x += TILE) for (let z = -m; z < m; z += TILE) this.tiles.set(`${x},${z}`, this.g.phys.staticBox(x + TILE / 2, -2, z + TILE / 2, TILE / 2, 2, TILE / 2, { type: 'ground', ref: null }));
-    for (const q of this.g.city.ground) {
+    this.add(this.g.city.ground);
+  }
+  /** Flat street collision within r of the player, n tiles at a time. */
+  solid(p: { x: number; z: number }, r: number, n: number) {
+    for (const [k, c] of this.tiles) { const i = k.indexOf(','), x = +k.slice(0, i) + 15, z = +k.slice(i + 1) + 15; if (Math.abs(x - p.x) > r * 1.6 || Math.abs(z - p.z) > r * 1.6) { this.g.phys.removeCollider(c); this.tiles.delete(k); } }
+    const X = Math.floor(p.x / TILE), Z = Math.floor(p.z / TILE), m = Math.ceil(r / TILE);
+    for (let d = 0; d <= m; d++) for (let a = -d; a <= d; a++) for (let b = -d; b <= d; b++) {
+      if (Math.max(Math.abs(a), Math.abs(b)) !== d) continue; const x = (X + a) * TILE, z = (Z + b) * TILE, k = `${x},${z}`; if (this.tiles.has(k) || !plateAt(x + 15, z + 15)) continue;
+      this.tiles.set(k, this.craters.some((c) => c.x > x - 11 && c.x < x + TILE + 11 && c.z > z - 11 && c.z < z + TILE + 11) ? this.tileMesh(x, z) : this.g.phys.staticBox(x + TILE / 2, -2, z + TILE / 2, TILE / 2, 2, TILE / 2, { type: 'ground', ref: null })); if (--n <= 0) return;
+    }
+  }
+  /** Forgets the streets of a sector that has been put away. */
+  take(list: GroundQuad[]) { const s = new Set(list); for (const q of list) { const r = this.ranges.get(q); if (r) { this.g.shards.free(r); this.ranges.delete(q); } this.cellsOf(q, (k) => { const l = this.grid.get(k)?.filter((x) => !s.has(x)); if (l?.length) this.grid.set(k, l); else this.grid.delete(k); }); } }
+  private cellsOf(q: GroundQuad, f: (k: string) => void) { for (let a = Math.floor(q.x0 / 20); a <= Math.floor((q.x1 - 1e-3) / 20); a++) for (let b = Math.floor(q.z0 / 20); b <= Math.floor((q.z1 - 1e-3) / 20); b++) f(`${a},${b}`); }
+  /** Streets that can be dug up. Old craters are cut into them again. */
+  add(list: GroundQuad[]) {
+    for (const q of list) {
       for (let a = Math.floor(q.x0 / 20); a <= Math.floor((q.x1 - 1e-3) / 20); a++) for (let b = Math.floor(q.z0 / 20); b <= Math.floor((q.z1 - 1e-3) / 20); b++) {
         const k = `${a},${b}`, l = this.grid.get(k); if (l) l.push(q); else this.grid.set(k, [q]);
       }
+      if (this.craters.some((c) => c.x + c.r * 1.35 > q.x0 && c.x - c.r * 1.35 < q.x1 && c.z + c.r * 1.35 > q.z0 && c.z - c.r * 1.35 < q.z1)) this.remesh(q);
     }
   }
   /** Height of the walkable ground, damage included. */
@@ -46,12 +61,12 @@ export class GroundSystem {
   layerAt(x: number, z: number) {
     const l = this.grid.get(`${Math.floor(x / 20)},${Math.floor(z / 20)}`);
     const q = l?.find((g) => x >= g.x0 && x < g.x1 && z >= g.z0 && z < g.z1);
-    return q?.layer ?? (Math.abs(x) > PLATE || Math.abs(z) > PLATE ? this.g.terrain.layerAt(x, z) : L.ASPHALT);
+    return q?.layer ?? (plateAt(x, z) ? L.ASPHALT : this.g.terrain.layerAt(x, z));
   }
 
   crater(p: Vector3, r: number, depth: number) {
     r = clamp(r, 0.8, 7); depth = clamp(depth, 0.1, 1.3);
-    const wild = Math.abs(p.x) > PLATE || Math.abs(p.z) > PLATE; if (wild ? this.g.terrain.base(p.x, p.z) < SEA : Math.abs(p.x) > HALF + 5 || Math.abs(p.z) > HALF + 5) return;
+    const wild = !plateAt(p.x, p.z) || !plateAt(p.x + r * 1.4, p.z + r * 1.4) || !plateAt(p.x - r * 1.4, p.z - r * 1.4); if (this.g.terrain.base(p.x, p.z) < SEA) return;
     const near = this.craters.find((c) => Math.hypot(c.x - p.x, c.z - p.z) < Math.max(c.r, r) * 0.55);
     if (near) { near.d = Math.min(1.5, near.d + depth * 0.35); near.r = Math.min(8, Math.max(near.r, r) * 1.06); } else this.craters.push({ x: p.x, z: p.z, r, d: depth });
     { const c = near ?? this.craters[this.craters.length - 1], m = c.r * 1.4; for (let a = Math.floor((c.x - m) / 16); a <= Math.floor((c.x + m) / 16); a++) for (let b = Math.floor((c.z - m) / 16); b <= Math.floor((c.z + m) / 16); b++) { const k = `${a},${b}`, l = this.near.get(k); if (!l) this.near.set(k, [c]); else if (!l.includes(c)) l.push(c); } }

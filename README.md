@@ -45,7 +45,11 @@ Damage adds up, quiet wears it off. The first answer is always two local officer
 
 ## The map
 
-Downtown sits on a flat plate in the middle. A suspension bridge crosses the water to a redwood headland with a cabin in the north, steep streets of Victorian houses and cable cars climb the west side, and a desert town, rock arches and an army base lie to the east. Five islands lie in the bay, each a leap from the last. The layout is inspired by the kinds of places [the 2003 film was shot in](https://movie-locations.com/movies/h/Hulk.php). It is not a copy, and the character is original. Bridge sections and rock arches break and fall. Walk into the base, or cause enough trouble in town, and tanks and helicopters come for you; a clap can turn their shells around.
+About 44 km² of land, thirteen times the first version, with no walls and no loading screens. Ten cities and towns: Bay City (where you start), the big Port Meridian across the strait, the suburb of Westfield, the desert town of Red Mesa with its raised highway, the industrial Ironworks, Pinecrest in the mountains, and four villages. Country roads and causeways with traffic join them. In between are farms, woods, snowy peaks, red canyons, a refinery, an airbase, a radar station, an observatory, lighthouses and a castle ruin. Bay City keeps its suspension bridge, redwoods, hill streets, army base and five islands. Past the last coast is open sea, and flying on brings you round to the other side.
+
+The World page of the menu lists every place and takes you there. What you wreck in one neighbourhood stays wrecked when you come back: fallen buildings always, smaller damage for the last ten neighbourhoods on a Quest and 24 on a desktop.
+
+The first city is inspired by the kinds of places [the 2003 film was shot in](https://movie-locations.com/movies/h/Hulk.php). It is not a copy, and the character is original.
 
 ## Run it
 
@@ -97,12 +101,16 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | SuperJump, SuperSpeed, SlowMotion | `abilities/` | One file each |
 | CombatSystem, EnemyAI, RagdollSystem | `combat/` | Fists, reactions, behaviour, physical bodies |
 | Military | `combat/Military.ts` | Tanks, helicopters, shells, rockets, when they turn up |
-| Terrain, WorldMap, Landmarks | `world/` | Hills, sea and desert; what stands on them; breakable bridge and arches |
+| Atlas | `world/Atlas.ts` | The map itself: cities, roads, places and ground height as pure functions |
+| WorldStream, Baker, Sites | `world/` | Builds what is near you in a background worker, puts away what is far, remembers damage |
+| Terrain, WorldMap, Landmarks | `world/` | Ground in rings of falling detail; the first map's scenery; breakable bridge and arches |
 | CitySystem and friends | `city/` | Layout, props, traffic, pedestrians, birds, street events |
 | AudioSystem, Recordings, HapticsSystem | `audio/`, `haptics/` | Recorded sounds with a synthesised fallback, propagation, rumble |
 | PerformanceManager | `perf/` | Device budgets and adaptive quality |
 
 **How destruction works.** An intact building is a few quads per floor. The first strong hit activates it: walls and slabs become panels with their own colliders. A broken panel is cut into Voronoi pieces crowded around the impact, window openings are left out, and long fracture lines are kinked. Pieces with no path to the frame fall as convex rigid bodies, up to the limit the device can solve. All the others still fly, land on their flat side and heap up (`LooseField` in Physx-1), so nothing that breaks off disappears. When memory runs out, the rubble furthest from you goes first. Weight flows to the ground through whatever is still connected. Neighbours of a missing wall carry more, a storey that lost one side bends toward it, and joints past their limit break and pass their load on. The building groans, then the parts with no path to the ground fall as rigid sections that crush floors below, hit neighbours, and break into plates and a mound. Damage stays for the whole session.
+
+**How the world streams.** Every city shares one 60 m street lattice, so any block can be planned from its coordinates alone. A web worker bakes ground tiles, 2 by 2 block sectors, woods and skylines into plain arrays; the game only uploads them, a little each frame. Far cities are one mesh of boxes, far woods are simple trees, and far ground uses larger squares.
 
 **How it stays fast.** All debris, rubble and falling sections share one draw call, with body transforms read from a texture. City blocks are merged meshes using one texture array. People are drawn once per outfit, with light versions at distance. Cars and trees swap to simple shapes at distance, only nearby objects have physics bodies, debris has a hard limit, and quality adapts to frame time.
 
@@ -110,12 +118,12 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 
 | | Status |
 | --- | --- |
-| Unit tests (Physx-1 ragdolls, stress, impacts and fracture; memory allocator, sequences, scaling, clap force) | Automated |
-| Desktop play: every ability, collapse, combat, army, map, challenges | Automated in headless Chrome with software rendering |
+| Unit tests (Physx-1 ragdolls, stress, impacts and fracture; memory allocator, sequences, scaling, clap force, the world map) | Automated |
+| Desktop play: every ability, collapse, combat, army, travel to every place, a flight between cities, challenges | Automated in headless Chrome with software rendering |
 | VR session: stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
 | Frame rate, comfort, rumble feel and sound mix on a real Quest 3S | **Not tested yet, needs the headset** |
 
-Measured with Quest settings in the emulator: about 115 draw calls and 240,000 triangles per eye. Frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.
+Measured with Quest settings in the emulator: about 115 draw calls and 280,000 triangles per eye in Bay City. Frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.
 
 Approximations made for the Quest: distant pedestrians and cars are not simulated beyond a few blocks, buildings carry load per wall, slab and storey rather than per beam, and rubble older than the debris limit stops moving.
 
