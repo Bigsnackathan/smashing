@@ -106,7 +106,7 @@ export function poseNpc(n: Npc, dt: number) {
     const sg = i ? 1 : -1, leg = i ? PART.legR : PART.legL, H = v3(sg * HX, PIVOT[9][1] - STAND, 0).multiplyScalar(s).applyQuaternion(P.q[0]).add(P.p[0]), f = g.foot[i], yaw = g.yaw[i] - sg * (0.12 + heavy * 0.12), k = g.step[i]; let tip = 0;
     const F = v3(0, 0, -1).applyQuaternion(Ry(yaw)), A = v3(f.x, n.pos.y + FOOT * s + g.up[i], f.z);
     if (k < 0) tip = -clamp((-(A.x - H.x) * F.x - (A.z - H.z) * F.z) / s * 1.9 - 0.12, 0, 1) * clamp(g.pace, 0, 1); else tip = (lerp(-0.85, 0.3, smooth(0, 0.75, k)) * clamp(g.pace, 0, 1) * (k > 0.9 ? (1 - k) * 10 : 1));
-    if (tip < 0 && !flying) { const r = 0.13 * s * (k < 0 ? 1 : 0.4); A.y += Math.sin(-tip) * r; A.addScaledVector(F, (1 - Math.cos(tip)) * r); }
+    if (tip < 0 && !flying) { const r = 0.13 * s * (k < 0 ? 1 : 0.4); const h = FOOT * s; A.y += Math.sin(-tip) * r - (1 - Math.cos(tip)) * h; A.addScaledVector(F, (1 - Math.cos(tip)) * r + Math.sin(-tip) * h * (k < 0 ? 1 : 0)); } // the heel rolls up over the ball, which stays put
     if (flying) { A.copy(H).addScaledVector(F, (i ? 0.24 : -0.16) * s); A.y -= (L1 + L2) * (i ? 0.68 : 0.88) * s; tip = -0.5; }
     const hinge = v3(), pole = vc(F).applyQuaternion(Ry(-sg * (0.12 + crouch * 0.9))), K = reach(H, A, L1 * s, L2 * s, pole, hinge), d1 = vc(K).sub(H).normalize(), d2 = vc(A).sub(K).normalize();
     const side = (b: Vector3) => vc(AHEAD).cross(b), q1 = frame(d1, hinge).multiply(frame(THIGH, side(THIGH)).invert()), q2 = frame(d2, hinge).multiply(frame(CALF, side(CALF)).invert());

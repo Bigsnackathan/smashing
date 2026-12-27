@@ -1,6 +1,7 @@
 // Bakes the hero, the crowd and the enemies: node tools/bake-people.mjs <folder with the CC0 MakeHuman packs> <work folder> [skin size]
 // Writes public/people/people.bin, and the hero's baked skin relief into the work folder for tools/bake-textures.py.
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { MeshoptSimplifier as MS } from 'meshoptimizer/simplifier';
 import { hero, islands } from './hero.mjs';
 import { ambient, vertexNormals } from './surface.mjs';
@@ -83,4 +84,4 @@ for (const [name, t] of Object.entries(TYPES)) {
     const open = ambient(Float32Array.from(pos), vertexNormals(Float32Array.from(pos), Uint32Array.from(idx)), Uint32Array.from(idx), 90, 360); head.meshes[`${name}.${far ? 'far' : 'near'}`] = { ao: put(Uint8Array.from(open, (v) => Math.round(255 * Math.max(0, Math.min(1, v * 1.12))))), pos: put(q16(pos, 16000)), nor: put(q8(nor)), uv: put(Uint16Array.from(uv, (v) => Math.max(0, Math.min(65535, Math.round(v * 65535))))), idx: put(Uint16Array.from(idx)), skin: put(Uint8Array.from(skin)) }; console.log(name, far ? 'far' : 'near', tris, 'tris', pos.length / 3, 'verts');
   }
 }
-const h = Buffer.from(JSON.stringify(head)), pad = Buffer.alloc((4 - ((h.length + 4) % 4)) % 4, 32), len = Buffer.alloc(4); len.writeUInt32LE(h.length + pad.length); writeFileSync(out + 'people.bin', Buffer.concat([len, h, pad, ...chunks])); console.log('people.bin', ((size + h.length) / 1024) | 0, 'KB');
+const h = Buffer.from(JSON.stringify(head)), pad = Buffer.alloc((4 - ((h.length + 4) % 4)) % 4, 32), len = Buffer.alloc(4); len.writeUInt32LE(h.length + pad.length); const zip = gzipSync(Buffer.concat([len, h, pad, ...chunks]), { level: 9 }); writeFileSync(out + 'people.bin', zip); console.log('people.bin', (zip.length / 1024) | 0, 'KB zipped,', ((size + h.length) / 1024) | 0, 'KB');
