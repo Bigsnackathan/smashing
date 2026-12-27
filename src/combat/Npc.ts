@@ -5,6 +5,7 @@ import { Rx, Ry, Rz, frame, q4, qc, reach, v3, vc } from '../player/Limb';
 import type { Body } from '../physics/PhysicsSystem';
 import { OUTFITS, PART, PIVOT, newPose, type Look, type Outfit, type Pose } from './HumanoidRenderer';
 import type { Ragdoll } from './RagdollSystem';
+import { Reaction } from './Reactions';
 
 export type NpcKind = 'civilian' | 'thug' | 'runner' | 'brute' | 'gunner' | 'officer' | 'swat' | 'shield' | 'trooper' | 'leaper';
 export type NpcState = 'idle' | 'walk' | 'alert' | 'chase' | 'attack' | 'throw' | 'aim' | 'charge' | 'retreat' | 'flee' | 'stagger' | 'ragdoll' | 'getup' | 'ko' | 'leap' | 'dodge';
@@ -31,7 +32,11 @@ export class Npc {
   pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; readonly scale: number; look: Look; pose: Pose = newPose();
   phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
   target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
-  leaving = false; /** The push of recent blows, still working its way through the body. */ readonly flinch = V(); /** Where to hide while the gun cools down. */ cover: Vector3 | null = null; vy = 0; /** Standing on something above the street. */ high = false; jink = 0; burst = 0; burn = 0; shocked = 0; thrown = false; byPlayer = false; squad = -1; fear = 0; /** Pose numbers on springs, and how fast they move. */ readonly sm = new Float32Array(18); readonly smv = new Float32Array(18); fresh = true; readonly gait = new Gait(); path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
+  /** How fast its body was flying a moment ago. */ readonly rush = V(); /** The last thing it flew into. */ met: unknown = null; leaving = false; /** The push of recent blows, still working its way through the body. */ readonly flinch = V(); /** Where to hide while the gun cools down. */ cover: Vector3 | null = null; vy = 0; /** Standing on something above the street. */ high = false; jink = 0; burst = 0; burn = 0; shocked = 0; thrown = false; byPlayer = false; squad = -1; fear = 0; /** Pose numbers on springs, and how fast they move. */ readonly sm = new Float32Array(18); readonly smv = new Float32Array(18); fresh = true; readonly gait = new Gait(); path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
+  /** What the last blows are still doing to this body. */
+  readonly r = new Reaction(); fist = [-9, -9];
+  /** Which way the blow being thrown is committed, how long someone has been getting nowhere, and how long they have been on their way out. */
+  readonly aim = V(); readonly mark = V(); markT = 0; stuck = 0; routeT = 0; leaveT = 0; awed = 0; dazed = 0;
   constructor(readonly kind: NpcKind) {
     const k = KINDS[kind]; this.hp = k.hp; this.scale = k.scale * (kind === 'civilian' ? rng.range(0.93, 1.07) : 1);
     const o: Outfit = kind === 'civilian' ? rng.pick(['shirt', 'tee', 'tee', 'suit', 'casual', 'casual', 'office'] as Outfit[]) : kind === 'brute' ? 'brute' : kind === 'thug' || kind === 'runner' ? 'thug' : 'soldier', f = OUTFITS[o], one = () => new Color(1, 1, 1).multiplyScalar(rng.range(0.8, 1.05));
@@ -65,10 +70,14 @@ export function poseNpc(n: Npc, dt: number) {
   const guard = () => { both(0.34, -0.8, -0.42 - br * 0.02, -0.3, 0.72, -0.62); w[14] = 0.07 + br * 0.008; w[13] = 0.35 * (id % 2 ? 1 : -1); w[12] -= 0.1; };
   const gun = n.kind === 'gunner' || n.kind === 'officer' || n.kind === 'swat' || n.kind === 'trooper';
   if (n.hostile && sp < 3 && (st === 'chase' || st === 'alert' || st === 'retreat' || st === 'attack')) { if (gun) { arm(1, 0.25, -0.85, -0.3, -0.35, -0.45, -0.85); arm(0, 0.3, -0.75, -0.5, -0.75, -0.3, -0.7); w[14] = 0.05; } else guard(); }
-  if (st === 'attack') { // wind up from the hips, drive through, recover
-    const i = n.side > 0 ? 1 : 0, wind = smooth(0, 0.14, t) * (1 - smooth(0.17, 0.26, t)), hit = smooth(0.17, 0.26, t) * (1 - smooth(0.46, 0.62, t)); w[13] = n.side * (wind * 0.75 - hit * 0.85); w[12] -= hit * 0.24 - wind * 0.1; w[14] = 0.07 + wind * 0.07 + hit * 0.05; w[15] = -n.side * wind * 0.12;
-    if (heavy) arm(i, lerp(0.7, 0.12, hit), lerp(0.55 * wind - 0.3, -0.12, hit), lerp(0.5 * wind - 0.2, -1, hit), lerp(0.1, -0.08, hit), lerp(0.9, -0.15, hit), lerp(-0.2, -1, hit)); else arm(i, lerp(0.55, 0.06, hit), lerp(-0.45, 0.04, hit), lerp(0.6 * wind - 0.2, -1, hit), lerp(-0.1, -0.05, hit), lerp(0.45, 0.04, hit), -1);
-  } else if (st === 'throw') { const k = smooth(0.3, 0.42, t), d = smooth(0.55, 0.75, t); arm(1, lerp(0.75, 0.1, k), lerp(0.5, -0.05 - d * 0.6, k), lerp(0.45, -1, k), lerp(0.05, -0.2, k), lerp(0.95, -0.3 - d * 0.4, k), lerp(0.3, -0.9, k)); arm(0, 0.5, lerp(0.1, -0.7, k), lerp(-0.85, 0.3, k), 0.2, lerp(0.2, -0.3, k), -0.9); w[13] = lerp(0.75, -0.6, k); w[12] = lerp(0.16, -0.32, k); w[14] = 0.08; }
+  
+if (st === 'attack') { // wind up from the hips, drive through, recover
+    const i = n.side > 0 ? 1 : 0, wind = smooth(0, 0.14, t) * (1 - smooth(0.17, 0.26, t)), hit = smooth(0.17, 0.26, t) * (1 - smooth(0.46, 0.62, t)); w[13] = n.side * (hit * 0.75 - wind * 0.85); w[12] -= hit * 0.24 - wind * 0.1; w[14] = 0.07 + wind * 0.07 + hit * 0.05; w[15] = -n.side * wind * 0.12;
+
+    
+if (heavy) arm(i, lerp(0.7, 0.12, hit), lerp(0.55 * wind - 0.3, -0.12, hit), lerp(0.5 * wind - 0.2, -1, hit), lerp(0.1, -0.08, hit), lerp(0.9, -0.15, hit), lerp(-0.2, -1, hit)); else arm(i, lerp(0.55, 0.06, hit), lerp(-0.45, 0.04, hit), lerp(0.6 * wind - 0.2, -1, hit), lerp(-0.1, -0.05, hit), lerp(0.45, 0.04, hit), -1);
+
+  } else if (st === 'throw') { const k = smooth(0.3, 0.42, t), d = smooth(0.55, 0.75, t); arm(1, lerp(0.75, 0.1, k), lerp(0.5, -0.05 - d * 0.6, k), lerp(0.45, -1, k), lerp(0.05, -0.2, k), lerp(0.95, -0.3 - d * 0.4, k), lerp(0.3, -0.9, k)); arm(0, 0.5, lerp(0.1, -0.7, k), lerp(-0.85, 0.3, k), 0.2, lerp(0.2, -0.3, k), -0.9); w[13] = lerp(-0.75, 0.6, k); w[12] = lerp(0.16, -0.32, k); w[14] = 0.08; }
   else if (st === 'aim') { const kick = n.burst ? Math.exp(-(t % 0.12) * 20) * 0.05 : 0; arm(1, 0.1, -0.08 + kick, -1, -0.06, 0.03 + kick * 2, -1); arm(0, 0.05, -0.3, -1, -0.5, 0.18, -0.9); w[12] = -0.1 + kick; w[13] = 0.2; w[14] = 0.08; w[16] = -0.06; }
   else if (st === 'charge') { w[12] = -0.62; w[14] = 0.1; w[13] = sw * 0.2; both(0.7, -0.55, -0.35, -0.25, 0.2, -1); w[16] = 0.35; }
   else if (st === 'stagger') { const k = Math.sin(clamp(t / 0.5, 0, 1) * Math.PI); w[12] = 0.42 * k; w[13] = n.side * 0.7 * k; w[14] = 0.13 * k; w[15] = n.side * 0.16 * k; w[16] = 0.35 * k; arm(0, 0.9, -0.45 + k * 0.6, 0.05, 0.4, 0.35, -0.6); arm(1, 0.85, -0.55 + k * 0.4, 0.25, 0.3, 0.2, -0.7); }

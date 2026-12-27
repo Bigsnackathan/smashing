@@ -7,7 +7,9 @@ import { BASE } from '../world/Terrain';
 import { SITES } from '../world/Atlas';
 import { Walker, flyDrone } from './Machines';
 
-export interface Unit { kind: 'tank' | 'heli' | 'drone' | 'walker'; body: Prop; top: Prop | null; walker?: Walker; seed: number; dodge: number; yaw: number; aim: number; v: number; cool: number; burst: number; t: number; side: number; home: boolean; alt: number; vel: Vector3; dead: boolean; gun: number; leaving?: boolean }
+export interface Unit { kind: 'tank' | 'heli' | 'drone' | 'walker'; body: Prop; top: Prop | null; walker?: Walker; seed: number; dodge: number; yaw: number; aim: number; v: number; cool: number; burst: number; t: number; side: number; home: boolean; alt: number; vel: Vector3; dead: boolean; gun: number; leaving?: boolean;
+  /** Line of sight: seconds without it, the last answer, and when to ask again. */
+  blind: number; open?: boolean; look?: number }
 interface Shell { p: Vector3; v: Vector3; r: number; dmg: number; age: number; mine: boolean; rocket: boolean }
 
 /** Tanks and helicopters: they guard the desert base, and the response system calls them in at its highest levels. */
@@ -21,12 +23,17 @@ export class Military {
   spawn(kind: Unit['kind'], x: number, z: number, home = false): Unit {
     if (kind === 'drone' || kind === 'walker') {
       const y = this.g.ground.heightAt(x, z), drone = kind === 'drone', body = this.g.props.spawn(drone ? 'drone' : 'mechhull', x, drone ? y + 14 : y + 4, z); body.driven = true; body.armor = drone ? 900 : 1300000; if (drone) body.explosive = true;
-      const u: Unit = { kind, body, top: null, seed: Unique++, dodge: 0, yaw: 0, aim: 0, v: 0, cool: 2 + Math.random() * 2, burst: 0, t: Math.random() * 9, side: Math.random() < 0.5 ? 1 : -1, home, alt: 0, vel: V(), dead: false, gun: 0 }; if (!drone) u.walker = new Walker(this.g, u); this.units.push(u); return u;
+      const u: Unit = { kind, body, top: null, seed: Unique++, dodge: 0, yaw: 0, aim: 0, v: 0, cool: 2 + Math.random() * 2, burst: 0, t: Math.random() * 9, side: Math.random() < 0.5 ? 1 : -1, home, alt: 0, vel: V(), dead: false, gun: 0, blind: 0 }; if (!drone) u.walker = new Walker(this.g, u); this.units.push(u); return u;
     }
     const { props, ground } = this.g, y = ground.heightAt(x, z), heli = kind === 'heli', alt = heli ? y + 26 : y;
     const body = props.spawn(heli ? 'helicopter' : 'battletank', x, alt, z), top = props.spawn(heli ? 'rotor' : 'turret', x, alt + 1.6, z); body.driven = top.driven = true; body.armor = heli ? 60000 : 420000;
-    const u: Unit = { kind, body, top, seed: Unique++, dodge: 0, yaw: 0, aim: 0, v: 0, cool: 2.5 + Math.random() * 2, burst: 0, t: Math.random() * 9, side: Math.random() < 0.5 ? 1 : -1, home, alt, vel: V(), dead: false, gun: 0 };
+    const u: Unit = { kind, body, top, seed: Unique++, dodge: 0, yaw: 0, aim: 0, v: 0, cool: 2.5 + Math.random() * 2, burst: 0, t: Math.random() * 9, side: Math.random() < 0.5 ? 1 : -1, home, alt, vel: V(), dead: false, gun: 0, blind: 0 };
     this.units.push(u); return u;
+  }
+  /** Whether the gunner can see the hero. Without that he holds his fire and looks for a better place. */
+  private clear(u: Unit, mid: Vector3, dt: number) {
+    u.look = (u.look ?? 0) - dt; if (u.look <= 0) { u.look = 0.25 + Math.random() * 0.1; const m = this.muzzle(u), v = mid.clone().sub(m), l = v.length(), h = this.g.phys.ray(m, v.divideScalar(l), Math.max(0.1, l - this.g.scaling.radius - 0.5), G.STATIC); u.open = !h; }
+    u.blind = u.open ? 0 : u.blind + dt; return !!u.open;
   }
   get alive() { return this.units.filter((u) => !u.dead).length; }
 
@@ -38,7 +45,7 @@ export class Military {
     if (u.walker) {
       for (const q of u.walker.parts) if (q.driven && !q.gone) { const k = props.loosen(q), d = q.pos.clone().sub(b.pos).normalize(); k.setLinvel({ x: u.vel.x + d.x * 2, y: 1, z: u.vel.z + d.z * 2 }, true); }
       if (!b.gone) { const f = V(-Math.sin(u.yaw), 0, -Math.cos(u.yaw)), k = props.loosen(b); k.setLinvel({ x: f.x * 2, y: 0, z: f.z * 2 }, true); k.setAngvel({ x: -f.z * 0.9, y: 0.2, z: f.x * 0.9 }, true); this.g.fx.explosion(b.pos.clone(), 6); this.g.bus.emit('explosion', { p: b.pos.clone(), r: 6 }); this.g.powers.fire.light(b.pos, UP, 2, null, b); }
-      this.g.hitStop = 0.12; this.g.combat.kos++; this.g.bus.emit('ko', { kind: 'walker' }); this.g.transform.addRage(0.4); this.g.bus.emit('toast', { text: 'WALKER DESTROYED', sub: 'It took everything they had' }); for (const n of this.g.combat.npcs) if (n.hostile && !n.down && n.pos.distanceTo(b.pos) < 60) n.go('flee'); return;
+      this.g.combat.awe(b.pos, 60, 0.9); this.g.combat.kos++; this.g.bus.emit('ko', { kind: 'walker' }); this.g.transform.addRage(0.4); this.g.bus.emit('toast', { text: 'WALKER DESTROYED', sub: 'It took everything they had' }); for (const n of this.g.combat.npcs) if (n.hostile && !n.down && n.pos.distanceTo(b.pos) < 60) n.go('flee'); return;
     }
     if (u.top && !u.top.gone) { const t = props.loosen(u.top); if (u.kind === 'tank') t.setLinvel({ x: u.vel.x + (Math.random() - 0.5) * 5, y: 8, z: u.vel.z + (Math.random() - 0.5) * 5 }, true); else { t.setLinvel({ x: u.vel.x, y: 5, z: u.vel.z }, true); t.setAngvel({ x: 1, y: 24, z: 2 }, true); } }
     if (u.kind === 'heli' && !b.gone) { b.explosive = true; if (!b.held) { const k = props.loosen(b); k.setLinvel({ x: u.vel.x, y: Math.min(u.vel.y, 0), z: u.vel.z }, true); k.setAngvel({ x: 0.6, y: 5 * u.side, z: 0.8 }, true); if (!b.burning) b.burning = 3.4; } }
@@ -50,7 +57,9 @@ export class Military {
     const { g } = this, p = s.p, d = g.player.pos.clone().setY(g.player.pos.y + g.scaling.height * 0.5).distanceTo(p);
     g.fx.explosion(p, s.r); g.bus.emit('explosion', { p: p.clone(), r: s.r }); g.destruct.strike(p, dir, s.r * 40000, s.mine, s.r * 0.4); if (p.y - g.ground.heightAt(p.x, p.z) < 2) g.ground.crater(p, s.r * 0.45, 0.35);
     g.props.blast(p, s.r * 1.3, s.r * 1.6, true); g.combat.blast(p, s.r * 1.2, s.r * 1.7);
-    if (d < s.r + g.scaling.height * 0.4 && !s.mine) { const k = g.player.pos.clone().sub(p).setY(0).normalize(); g.player.hurt(s.dmg, k); g.player.knock(k.clone().multiplyScalar(7 / (1 + g.scaling.power))); }
+    if (d < s.r + g.scaling.height * 0.4 && !s.mine) { const k = g.player.pos.clone().sub(p).setY(0).normalize(); g.player.hurt(s.dmg, k); 
+g.combat.shove(k.multiplyScalar(7 / (1 + g.scaling.power))); 
+}
   }
   /** A shock front turns shells around and shakes anything that flies. */
   clap(inside: (p: Vector3) => number, d: Vector3, push: number, seen: Set<unknown>) { for (const s of this.shells) if (!seen.has(s) && inside(s.p) >= 0) { seen.add(s); s.mine = true; s.age = 0; s.v.reflect(d).lerp(d.clone().multiplyScalar(s.v.length()), 0.8).setLength(60 + push * 2); } }
@@ -62,12 +71,12 @@ export class Military {
       const u = this.units[i], b = u.body; if (u.dead) { if (b.gone || b.pos.distanceTo(p.pos) > 260) { this.units.splice(i, 1); } continue; }
       if (b.gone || !b.driven || (u.walker && !u.walker.whole)) { this.lose(u); continue; }
       u.t += dt; u.cool -= dt; const to = mid.clone().sub(b.pos), flat = Math.hypot(to.x, to.z), bear = Math.atan2(-to.x, -to.z);
-      if (u.leaving) u.gun = 0, u.burst += dt; if (flat > (u.home ? 420 : u.leaving ? 170 : 300) || (u.leaving && u.burst > 14 && flat > 45 && to.dot(p.gaze) > 0)) { this.remove(u); this.units.splice(i, 1); continue; }
+      if (u.leaving) u.gun = 0, u.burst += dt; if (flat > (u.home ? 420 : u.leaving ? 170 : 300) || (u.leaving && u.burst > 14 && flat > 40 && (to.dot(p.gaze) > 0 || !g.combat.sees(b.pos)))) { this.remove(u); this.units.splice(i, 1); continue; }
       if (u.kind === 'drone' || u.walker) { if (u.walker) u.walker.update(dt, mid); else flyDrone(u, dt, g, mid); for (const q of [b, ...(u.walker?.parts ?? [])]) if (q.driven) { if (q.body) { q.body.setNextKinematicTranslation(q.pos); q.body.setNextKinematicRotation(q.quat); } g.props.relocate(q); } continue; }
       const top = u.top!;
-      const seen = flat < 130 && p.downed <= 0 && !u.leaving;
+      const seen = flat < 130 && p.downed <= 0 && !u.leaving && this.clear(u, mid, dt);
       if (u.kind === 'tank') {
-        const want = u.leaving ? -1 : flat > 46 ? 1 : flat < 20 ? -0.8 : 0; let turn = wrapAngle(bear + (want === 0 ? u.side * 1.2 : 0) - u.yaw), f = V(-Math.sin(u.yaw), 0, -Math.cos(u.yaw));
+        const want = u.leaving ? -1 : flat > 46 || (u.blind > 2.5 && flat > 14) ? 1 : flat < 20 ? -0.8 : 0; let turn = wrapAngle(bear + (want === 0 ? u.side * 1.2 : 0) - u.yaw), f = V(-Math.sin(u.yaw), 0, -Math.cos(u.yaw));
         const o = b.pos.clone().setY(b.pos.y + 0.7), fw = f.clone().multiplyScalar(want < 0 ? -1 : 1), wall = g.phys.ray(o, fw, 7.5, G.STATIC); if (wall && wall.owner?.type !== 'ground') { turn = u.side * 1.4; }
         u.yaw += clamp(turn, -1, 1) * dt * 0.75; const go = wall && wall.owner?.type !== 'ground' && wall.t < 4.6 ? -1.5 * Math.sign(want || 1) : (want || 0.25) * 8.5 * Math.max(0.15, Math.cos(want ? turn : 0)); u.v += (go - u.v) * damp(1.6, dt);
         f = V(-Math.sin(u.yaw), 0, -Math.cos(u.yaw)); const x = b.pos.x + f.x * u.v * dt, z = b.pos.z + f.z * u.v * dt, gy = g.ground.heightAt(x, z); u.vel.copy(f).multiplyScalar(u.v);
