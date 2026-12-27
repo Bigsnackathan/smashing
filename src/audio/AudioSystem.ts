@@ -9,6 +9,7 @@ import { RECORDINGS, STAND_IN, loadRecordings } from './Recordings';
 import { Score } from './Score';
 import { makeSounds } from './Synth';
 
+const TREES = /tree|pine|redwood|oak|palm/i;
 /** Single sounds for things the powers do: which, how loud, how fast, how heavy, and from how near it still sounds close. */
 const POWER: Record<string, [string, number, number, number, number]> = {
   fireball: ['fireball', 0.8, 1, 0.5, 4], fwoosh: ['fwoosh', 0.9, 1, 0.6, 6], bolt: ['bolt', 0.7, 1, 0.5, 6], float: ['field', 0.4, 1.3, 0.3, 4], arcane: ['arcane', 0.4, 1, 0.4, 3], arcaneHit: ['arcaneHit', 0.5, 1, 0.5, 5],
@@ -77,6 +78,16 @@ export class AudioSystem {
     bus.on('crack', (e) => S('crack', [{ n: 'crack', v: 0.5, r: 0.9 }], { p: e.p, near: 5, weight: 0.3 }, 0.1));
     // A building says so before it goes: creaking steel, then cracks that run
     bus.on('failing', (e) => { const k = clamp(e.size / 40, 0.15, 1); S('groan', [{ n: 'groan', v: 0.75, r: lerp(1.3, 0.62, k) }, { n: 'stress', v: 0.7, r: lerp(1.15, 0.75, k), at: 0.15 }], { p: e.p, near: 6 + e.size * 0.5, weight: 0.65, wet: 0.35 }, 0.6); hap.pulse('both', 0.3, 200); });
+    bus.on('strain', (e) => { const k = clamp((e.k - 0.4) / 0.6, 0, 1), big = clamp(e.size / 40, 0, 1); S('strain', [{ n: 'stress', v: 0.25 + k * 0.45, r: lerp(1.25, 0.8, big) }, { n: 'crack', v: 0.15 + k * 0.45, r: lerp(1.25, 0.85, big), at: 0.12 }], { p: e.p, near: 4 + e.size * 0.35, weight: 0.3 + k * 0.25, wet: 0.3 }, 0.5); });
+    // Storey after storey on the way down: each lower and closer to the ground than the last, the final one with all the weight above it
+    bus.on('floorCrush', (e) => {
+      const k = clamp(e.speed / 18, 0.1, 1), end = clamp(1 - e.left / 6, 0, 1), big = clamp(e.size / 40, 0.15, 1), near = 7 + e.size * 0.6, l: Layer[] = [{ n: 'concrete', v: 0.5 + k * 0.4, r: lerp(0.9, 0.62, big) }, { n: 'slug', v: 0.3 + k * 0.5, r: lerp(1.05, 0.75, end) }, { n: 'glass', v: 0.25, r: 0.9, at: 0.08 }]; if (end > 0.6) l.push({ n: 'boom', v: 0.5 + big * 0.5, r: 0.8 }, { n: 'sub', v: 0.6 * big }, { n: 'rubble', v: 0.6, r: 0.85, at: 0.2 });
+      S('storey', l, { p: e.p, near, weight: 0.55 + end * 0.3, wet: 0.3 }, 0.09); const d = e.p.distanceTo(this.g.player.pos); if (d < 60) hap.pulse('both', clamp((1 - d / 60) * (0.25 + end * 0.5), 0, 0.8), 90);
+    });
+    bus.on('chipped', (e) => { const k = force(e.energy) * 0.7; S('chip', blow(k, e.material), { p: e.p, near: 2.5 + k * 5, weight: 0.2 + k * 0.3 }, 0.1); });
+    bus.on('glassLand', (e) => S('tinkle', [{ n: 'glass', v: clamp(0.18 + e.size * 0.07, 0, 0.45), r: 1.45 - Math.min(0.4, e.size * 0.08) }], { p: e.p, near: 2.5, weight: 0.12, wet: 0.15 }, 0.12));
+    bus.on('pave', (e) => { const k = force(e.energy); S('pave', [{ n: 'crack', v: 0.25 + k * 0.45, r: 1.05 - k * 0.3 }, { n: 'thud', v: 0.3 + k * 0.4, r: 0.8 }], { p: e.p, near: 3 + e.r, weight: 0.25 + k * 0.3 }, 0.1); });
+    bus.on('snap', (e) => { const tree = TREES.test(e.name), k = force(e.energy); S('snap', tree ? [{ n: 'crack', v: 0.6 + k * 0.3, r: 0.85 }, { n: 'splinter', v: 0.7, r: 0.8, at: 0.05 }, { n: 'stress', v: 0.35, r: 0.8, at: 0.25 }] : [{ n: 'metal', v: 0.3 + k * 0.4, r: 1.15 }, { n: 'stress', v: 0.3, r: 1.5, at: 0.04 }], { p: e.p, near: tree ? 6 : 3, weight: tree ? 0.4 : 0.25, wet: 0.2 }, 0.08); });
     bus.on('collapse', (e) => {
       const near = 9 + e.size * 0.75, w = clamp(0.45 + e.size / 60, 0, 1), lag = S('collapse', collapse(e.size), { p: e.p, near, weight: 0.7 + w * 0.3, wet: 0.35 }, 0.3); this.clear(w * this.close(e.p, near), lag);
       const d = e.p.distanceTo(this.g.player.pos); if (d < 90) hap.pulse('both', clamp(1 - d / 90, 0.1, 0.9), 700); if (e.size > 30 && d < 130 && e.byPlayer) this.g.slowmo.moment(0.3, 0.6);
