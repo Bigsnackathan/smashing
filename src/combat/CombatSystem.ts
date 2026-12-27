@@ -11,6 +11,8 @@ import { LOW, Swing, meet, type Zone } from './Strike';
 
 /** How a fist landed: where, how hard (1 is a good punch), which way it turns the body, and how long the hit holds. */
 export interface Blow { zone: Zone; k: number; side: number; hold: number; /** Speed added for the harm it does, not for the flight. */ extra?: number }
+/** A brick or a bottle is held inside a fist and hits with it. Anything heavier is a club, and strikes as the body it is. */
+export const fistful = (h: { kind: string; mass: number }) => h.kind !== 'npc' && h.mass < 25;
 const X = V(1, 0, 0), ZERO = { x: 0, y: 0, z: 0 };
 interface Camp { p: Vector3; kinds: NpcKind[]; active: boolean; cool: number }
 
@@ -87,15 +89,15 @@ export class CombatSystem {
     }
     for (let i = 0; i < 2; i++) {
       this.cool[i] -= raw; this.slamCool[i] -= raw; this.gust[i] -= raw;
-      const h = p.hands[i], w = this.swings[i]; if (!h.tracked || p.downed > 0 || interact.held(i)) continue;
+      const h = p.hands[i], w = this.swings[i], load = interact.held(i); if (!h.tracked || p.downed > 0 || (load && !fistful(load))) continue;
       const hay = powers.haymaker[i];
-      if (w.ended && !w.solid && s.power > 0.5 && w.peak > 1.9 && this.gust[i] <= 0 && this.cool[i] <= 0 && w.heading.dot(p.gaze) > 0.3) {
+      if (w.ended && !w.solid && !load && s.power > 0.5 && w.peak > 1.9 && this.gust[i] <= 0 && this.cool[i] <= 0 && w.heading.dot(p.gaze) > 0.3) {
         // The fist met nothing: at the end of the arm the air it pushed goes on alone
         this.gust[i] = 0.3; this.airPunch(i, h.world, w.heading, clamp(w.force, 0.45, 1.5) * (1 + hay * 0.8), w.hit); if (hay > 0.5) { powers.haymaker[i] = 0; this.g.clap.gust(h.world.clone(), w.heading.clone(), 0.25 + hay * 0.4); }
       }
       if (!w.live) { this.nudge(i, raw); continue; }
       if (w.hit.has('all')) continue;
-      const r = h.radius * 1.12 + 0.035 * S, path = w.to.clone().sub(w.from), len = path.length(), dir = w.v.clone().normalize(); let wall = 1.01;
+      const r = h.radius * 1.12 + (load ? 0.09 : 0.035) * S, path = w.to.clone().sub(w.from), len = path.length(), dir = w.v.clone().normalize(); let wall = 1.01;
       // Walls, cars, rubble and the road
       const hit = len > 1e-4 && this.cool[i] <= 0 ? phys.sweep(w.from, path.clone().divideScalar(len), h.radius * 1.15, len + 0.03 * s.scale, G.STATIC | G.PROP | G.DEBRIS) : null;
       if (hit?.owner && hit.owner.type !== 'player' && !w.hit.has(hit.owner.ref)) { const at = w.from.clone().addScaledVector(path, Math.min(1, hit.t / len)).addScaledVector(dir, h.radius * 1.15); wall = this.smash(i, w, hit.owner, at, dir, hit.t / len); }
@@ -113,7 +115,7 @@ export class CombatSystem {
   }
   /** A fist meets a person. */
   private punch(i: number, w: Swing, n: Npc, zone: Zone, at: Vector3, dir: Vector3, hay: number) {
-    const { player: p, scaling: s, bus, haptics, transform, powers, fx } = this.g, tired = w.landed ? 0.72 : 1, k = w.force * (1 + hay * 0.9) * tired, run = Math.max(0, p.vel.dot(dir)) / 30;
+    const { player: p, scaling: s, bus, haptics, transform, powers, fx } = this.g, tired = w.landed ? 0.72 : 1, k = w.force * (1 + hay * 0.9) * tired * (this.g.interact.held(i) ? 1.25 : 1), run = Math.max(0, p.vel.dot(dir)) / 30;
     const first = !w.landed; w.landed = true; const big = s.power > 0.5;
     // The arc of the swing matters: uppercuts launch, overhands drive them into the road, hooks spin them
     const up = dir.y > 0.55, down = dir.y < -0.6 && big, v = dir.clone(), dv = this.punchSpeed(k, hay) * (up ? 1.2 : 1) * (1 + Math.min(0.5, run)); if (up) v.y += 0.9; if (down) { this.g.ground.crater(V(n.pos.x, n.pos.y, n.pos.z), 0.9 + s.power * 0.6, 0.15 + s.power * 0.12); v.y = -0.2; } v.normalize();
@@ -260,7 +262,7 @@ export class CombatSystem {
         const n = a.ref as Npc, r = n.ragdoll, bd = r?.bodies[a.part]; if (!r || !bd || r.numb > 0 || c.speed < 3.5 || b.ref === n) continue; // its own arms do not count
         if (a.part === 2) r.stun = Math.max(r.stun, Math.min(1.2, c.speed * 0.09)); const v = this.g.phys.preVel.get(bd.handle); if (c.speed >= 6 && v) this.crash(n, b, v, c.speed);
       }
-      if (a.type === 'shard' && (b.type === 'npc' || (b.type === 'ragdoll' && b.ref.ragdoll?.numb <= 0))) { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle); if (v && c.speed > 4) { if (b.type === 'ragdoll') b.ref.ragdoll.numb = 0.15; this.struck(b.ref, v.clone().normalize(), clamp((c.speed * 2 * d.mass) / (d.mass + 80), 0, 22), V().copy(d.body.translation()), true); } }
+      if (a.type === 'shard' && (b.type === 'npc' || (b.type === 'ragdoll' && b.ref.ragdoll?.numb <= 0))) { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle); if (v && c.speed > 4 && !(d.held && d.mass < 25)) { if (b.type === 'ragdoll') b.ref.ragdoll.numb = 0.15; this.struck(b.ref, v.clone().normalize(), clamp((c.speed * 2 * d.mass) / (d.mass + 80), 0, 22), V().copy(d.body.translation()), true); } }
       if (a.type === 'shard' && (b.type === 'ground' || b.type === 'structure')) { const d = a.ref, sp = c.speed; if (sp > 3) { const p = V().copy(d.body.translation()); this.g.bus.emit('debrisHit', { p, energy: c.energy, material: d.mat }); if (sp > 7 && d.area > 0.8) this.g.fx.dust(p, 1, 0.9, V(0, 0.3, 0), d.mat); this.g.destruct.landed(d, c.energy); } }
       if (a.type === 'block' && b.type === 'npc') this.struck(b.ref, V(0, -0.2, 1), 12, (b.ref as Npc).pos, false);
     }

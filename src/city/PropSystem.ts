@@ -227,7 +227,7 @@ export class PropSystem {
       } else if (b.type === 'prop') {
         const o = b.ref as Prop;
         if (e > 1500 && this.time - o.lastHit > 0.15) { o.lastHit = this.time; this.hit(o, at, dir, e * 0.5, p.thrownByPlayer, o.anchored || o.driven); this.hit(p, at, dir.clone().negate(), e * 0.25, p.thrownByPlayer, false); }
-      } else if (b.type === 'npc') this.g.combat.struck(b.ref, dir, clamp(sp * Math.min(1.6, p.type.mass / 60), 0, 30), at, p.thrownByPlayer);
+      } else if (b.type === 'npc' && !(p.held && p.type.mass < 25)) this.g.combat.struck(b.ref, dir, clamp(sp * Math.min(1.6, p.type.mass / 60), 0, 30), at, p.thrownByPlayer);
     }
   }
 
