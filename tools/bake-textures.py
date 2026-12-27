@@ -1,5 +1,6 @@
-"""Shrinks and packs the CC0 MakeHuman textures: python3 -I tools/bake-textures.py <textures folder> <output folder>"""
+"""Shrinks and packs the CC0 MakeHuman textures: python3 -I tools/bake-textures.py <textures folder> <output folder> <work folder of bake-people.mjs>"""
 import sys
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
 D, O = sys.argv[1].rstrip('/') + '/', sys.argv[2].rstrip('/') + '/'
 
@@ -43,10 +44,13 @@ for i, n in enumerate(pages):
 for i, q in ((20, ['eyes_brown.png', 'eyebrows_eyebrow001.png', None, None]), (21, ['outfit_shoes02.jpg', 'outfit_shoes05.jpg', 'outfit_shoes04.jpg', 'outfit_shoes06.jpg'])): W.paste(quarters(q, P), (i % 4 * P, i // 4 * P))
 W.save(O + 'crowd.webp', quality=80, method=6)
 
-s = skin('skin_young_caucasian_male.jpg', 1024); s.save(O + 'hero-skin.webp', quality=86, method=6)
+# The hero's own drawing sheet: relief as four grey pictures on one page (WebP would smear them as colours), and the skin photo laid out to match
+M = sys.argv[3].rstrip('/') + '/'; r = np.fromfile(M + 'relief.raw', np.uint8); n = int((r.size // 4) ** 0.5); r = r.reshape(n, n, 4)
+Image.fromarray(np.vstack([np.hstack([r[..., 0], r[..., 1]]), np.hstack([r[..., 2], r[..., 3]])])).save(O + 'hero-relief.webp', quality=80, method=6)
+uv = np.fromfile(M + 'photo.raw', np.float32).reshape(n, n, 2); s = np.asarray(Image.open(D + 'skin_young_caucasian_male.jpg').convert('RGB').filter(ImageFilter.GaussianBlur(0.8))); k = s.shape[0]
+x, y = np.clip((uv[..., 0] * k).astype(int), 0, k - 1), np.clip(((1 - uv[..., 1]) * k).astype(int), 0, k - 1); c = s[y, x]; c[uv[..., 0] < 0] = s.reshape(-1, 3).mean(0); Image.fromarray(c).resize((1024, 1024), Image.LANCZOS).save(O + 'hero-skin.webp', quality=84, method=6)
 # Shirt is dyed in the game, jeans keep their own colour
 a, c = cloth('outfit_male_casualsuit04_dye.jpg', 1024), cloth('outfit_male_casualsuit04.jpg', 1024); m = Image.new('L', a.size, 0); ImageDraw.Draw(m).rectangle((0, 415, 815, 1024), fill=255); a.paste(c, (0, 0), m); a.save(O + 'hero-cloth.webp', quality=84, method=6)
 load('outfit_male_casualsuit04_normal.jpg', 1024).save(O + 'hero-cloth-n.webp', quality=82, method=6)
 load('outfit_shoes05.jpg', 512).save(O + 'hero-shoes.webp', quality=84, method=6)
-edge(load('hair_short02.png', 1024)).save(O + 'hero-hair.webp', quality=84, method=6)
-quarters(['eyes_green.png', 'eyebrows_eyebrow003.png', 'eyelashes_eyelashes01.png', None], 1024).save(O + 'hero-face.webp', quality=88, method=6)
+quarters(['eyes_green.png', 'eyebrows_eyebrow009.png', 'eyelashes_eyelashes01.png', 'teeth_teeth_base.png'], 1024).save(O + 'hero-face.webp', quality=88, method=6)

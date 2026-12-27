@@ -155,7 +155,7 @@ Approximations made for the Quest: distant pedestrians and cars are not simulate
 
 ## Credits
 
-People: [MakeHuman](http://www.makehumancommunity.org) body, clothing and skin data, CC0, listed in [CREDITS.md](public/people/CREDITS.md). Baked with `node tools/bake-people.mjs <assets>` and `python3 tools/bake-textures.py <textures> public/people`, where `<assets>` is the `assets` folder of the npm package `ara3d-data`. The baked files are in the repository, so this is only needed to change them.
+People: [MakeHuman](http://www.makehumancommunity.org) body, clothing and skin data, CC0, listed in [CREDITS.md](public/people/CREDITS.md). Baked with `node tools/bake-people.mjs <assets> <work> 1536` and `python3 tools/bake-textures.py <assets>/textures public/people <work>`, where `<assets>` is the `assets` folder of the npm package `ara3d-data` and `<work>` is any scratch folder. The baked files are in the repository, so this is only needed to change them.
 
 Walls: [Poly Haven](https://polyhaven.com) photos, CC0, listed in [CREDITS.md](public/tex/CREDITS.md). Rigid body solver: [Rapier](https://rapier.rs).
 

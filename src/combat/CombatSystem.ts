@@ -1,6 +1,6 @@
 import { AdditiveBlending, BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
-import { V, clamp, lerp, smooth, type Mat } from '../core/util';
+import { V, clamp, lerp, type Mat } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
 import type { Prop } from '../city/PropSystem';
 import { HumanoidRenderer, PART, newPose } from './HumanoidRenderer';
@@ -206,8 +206,7 @@ export class CombatSystem {
         if (!n.ragdoll && !(n.state as string === 'getup')) this.beginGetup(n);
       } else if (n.state === 'ko') { n.t += dt; if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
       else if (n.state === 'getup') {
-        n.t += dt; const k = smooth(0, 1, n.t / n.blend), f = n.from!; poseNpc(n, dt);
-        n.pose.p.forEach((q, i) => { q.lerpVectors(f.p[i], q.clone(), k); n.pose.q[i].slerpQuaternions(f.q[i], n.pose.q[i].clone(), k); });
+        n.t += dt; poseNpc(n, dt); // rises from where he lay
         if (n.t > n.blend) { n.from = null; if (n.hostile) { n.go('chase'); n.cool = 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
       } else { if (n.hostile) this.g.ai.update(n, dt); else this.g.people.think(n, dt, d); poseNpc(n, dt); }
       this.bodyOf(n, d);
