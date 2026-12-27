@@ -7,7 +7,11 @@ export const SUN = new Vector3(-0.62, 0.40, 0.42).normalize();
 /** The hour, shared by every material: sun direction and night, haze colour and wetness, glow around the sun and its strength.
  *  Plain float arrays, because three copies vectors but passes these on by reference. */
 export const uSky = new Float32Array([-0.7, 0.45, 0.5, 0]), uHaze = new Float32Array(4), uGlow = new Float32Array(4);
-for (const l of Object.values(ShaderLib) as { uniforms: Record<string, unknown> }[]) if (l.uniforms.fogColor) Object.assign(l.uniforms, { uSky: { value: uSky }, uHaze: { value: uHaze }, uSunGlow: { value: uGlow } });
+/** While playing: how far the cinema grade is on (0 on the printed start page), then how much dust hangs in the air, then the glow of a lit city at night. */
+export const uFilm = new Float32Array(4);
+/** Light thrown by street lamps, blasts and powers: four of [x, y, z, reach] and [r, g, b, 0]. Reach 0 is off and costs one comparison. */
+export const FLASHES = 4, uFlash = new Float32Array(FLASHES * 8);
+for (const l of Object.values(ShaderLib) as { uniforms: Record<string, unknown> }[]) if (l.uniforms.fogColor) Object.assign(l.uniforms, { uSky: { value: uSky }, uHaze: { value: uHaze }, uSunGlow: { value: uGlow }, uFilm: { value: uFilm }, uFlash: { value: uFlash } });
 // Filmic curve that keeps colours alive in bright light, where the usual one washes them out
 ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
   color *= toneMappingExposure; float l = dot(color, vec3(0.2126, 0.7152, 0.0722)); color = max(mix(vec3(l), color, 1.16), 0.0); color = mix(color, vec3(l), smoothstep(1.2, 9.0, l) * 0.45);
@@ -17,7 +21,7 @@ ShaderChunk.fog_vertex = `#ifdef USE_FOG
   vFogRay = (transpose(mat3(viewMatrix)) * mvPosition.xyz) / dot(viewMatrix[0].xyz, viewMatrix[0].xyz);
 #endif`;
 ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
-  uniform vec3 fogColor; varying vec3 vFogRay; uniform float fogDensity; uniform vec4 uSky, uHaze, uSunGlow;
+  uniform vec3 fogColor; varying vec3 vFogRay; uniform float fogDensity; uniform vec4 uSky, uHaze, uSunGlow, uFilm, uFlash[8];
 #endif`;
 ShaderChunk.fog_fragment = `#ifdef USE_FOG
   float fogD = length(vFogRay); vec3 fogR = vFogRay / max(fogD, 1e-4);
@@ -25,7 +29,21 @@ ShaderChunk.fog_fragment = `#ifdef USE_FOG
   float fogK = 1.0 - exp(-fogD * fogDensity * (0.35 + 0.65 * exp(-fogY * 0.012)) - pow(fogD * fogDensity * 0.55, 2.0));
   float fogS = pow(max(dot(fogR, uSky.xyz), 0.0), 5.0);
   vec3 fogC = mix(uHaze.rgb, uSunGlow.rgb, fogS * uSunGlow.a);
+  // A second, low layer: streets fill with haze while the towers stand clear of it, so far reads as far and tall as tall
+  float fogH = exp(-max(cameraPosition.y + vFogRay.y, 0.0) * 0.024);
+  fogK = 1.0 - (1.0 - fogK) * (1.0 - 0.8 * uFilm.x * fogH * (1.0 - exp(-max(fogD - 25.0, 0.0) * fogDensity * 4.0))); fogC += vec3(0.30, 0.165, 0.07) * uFilm.z * fogH; // a city at night glows from below
+  float fogW = uFilm.x * uFilm.y * fogH * (1.0 - exp(-fogD * 0.022)); fogK = 1.0 - (1.0 - fogK) * (1.0 - fogW); fogC = mix(fogC, fogC * vec3(1.04, 0.95, 0.84), clamp(fogW * 2.0, 0.0, 1.0));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, clamp(fogK, 0.0, 0.96));
+#endif`;
+
+// Lamps, blasts and powers light every lit surface: walls, road, cars, people and the hero's own hands. No shadows, no extra draw calls.
+ShaderChunk.lights_fragment_end += `
+#if defined( USE_FOG ) && defined( STANDARD )
+  if (uFilm.x > 0.0) for (int i = 0; i < ${FLASHES}; i++) {
+    vec4 fl = uFlash[i * 2]; if (fl.w <= 0.0) continue; vec3 fd = fl.xyz - cameraPosition - vFogRay; float fq = dot(fd, fd) / (fl.w * fl.w); if (fq >= 1.0) continue;
+    float fn = dot(normalize(mat3(viewMatrix) * fd), normal); fq = (1.0 - fq) * (1.0 - fq) / (1.0 + fq * 9.0);
+    reflectedLight.directDiffuse += uFlash[i * 2 + 1].rgb * fq * clamp(fn * 0.85 + 0.15, 0.0, 1.0) * diffuseColor.rgb;
+  }
 #endif`;
 
 const BODY_GLSL = `
@@ -120,6 +138,7 @@ export function cityMaterial(tex: Texture, bodies: DataTexture | null, detail = 
         diffuseColor.rgb = cityTexel.rgb * mix(vTint.rgb * 2.0, vec3(1.0), glassMask);
         float up = smoothstep(0.7, 0.95, abs(vWN.y)); vec2 mq = mix(vec2(vWP.x + vWP.z, vWP.y * 0.35), vWP.xz, up);
         diffuseColor.rgb *= mix(1.0, 0.76 + 0.44 * vn(mq * 0.11) * (0.6 + 0.8 * vn(mq * 0.63 + 9.0)), 1.0 - glassMask); // weathering, so no two stretches look the same
+        diffuseColor.rgb *= 1.0 - 0.34 * uFilm.x * (1.0 - up) * exp(-max(vWP.y, 0.0) * 0.42); // less sky reaches the foot of a wall
         pud = uHaze.w * step(0.5, vWN.y) * step(1.6, abs(vLR.x - 27.5)); // carpets, plaster and floorboards stay dry
          if (pud > 0.01) { float pn = vn(vWP.xz * 0.22) * 0.65 + vn(vWP.xz * 0.9) * 0.35; pud = mix(pud * 0.45, 1.0, smoothstep(0.72 - 0.25 * uHaze.w, 0.8 - 0.25 * uHaze.w, pn)) * min(1.0, uHaze.w * 1.6); diffuseColor.rgb *= 1.0 - 0.5 * pud; }
         if (glassMask > 0.01) {

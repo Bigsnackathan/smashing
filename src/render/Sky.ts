@@ -1,5 +1,5 @@
 import { AdditiveBlending, BackSide, Color, type DirectionalLight, DoubleSide, type FogExp2, type HemisphereLight, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PMREMGenerator, PlaneGeometry, Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer, type WebGLRenderTarget } from 'three';
-import { SUN, uGlow, uHaze, uSky } from './CityMaterial';
+import { SUN, uFilm, uGlow, uHaze, uSky } from './CityMaterial';
 
 export type SkyName = 'day' | 'golden' | 'sunset' | 'night' | 'storm';
 interface Look { sun: number[]; light: number; power: number; above: number; below: number; fill: number; horizon: number; zenith: number; glow: number; glowK: number; haze: number; fog: number; exposure: number; night: number; wet: number; cloud: number; lit: number; shade: number }
@@ -11,9 +11,19 @@ const LOOKS: Record<SkyName, Look> = {
   night: { sun: [0.5, 0.6, 0.55], light: 0xa4bcff, power: 1.35, above: 0x4c64a4, below: 0x2a2a38, fill: 0.95, horizon: 0x2c4070, zenith: 0x050a1e, glow: 0x7a98e0, glowK: 0.2, haze: 0x1c2a4c, fog: 0.0006, exposure: 1.15, night: 1, wet: 0.45, cloud: 0.35, lit: 0x3e5080, shade: 0x0e1830 },
   storm: { sun: [-0.35, 0.7, 0.5], light: 0xc4d2e2, power: 1.1, above: 0x93a5b8, below: 0x4c4c50, fill: 1.0, horizon: 0x7f8c97, zenith: 0x3d4853, glow: 0xa8b4be, glowK: 0.2, haze: 0x6d7a85, fog: 0.0013, exposure: 0.86, night: 0.6, wet: 1, cloud: 1, lit: 0x8a969f, shade: 0x343d47 },
 };
+/** The same hours as seen while playing: harder sun, darker shade, more air. The start page is printed from the ones above and keeps its look. */
+const FILM: Record<SkyName, Partial<Look>> = {
+  day: { power: 5.8, fill: 0.62, fog: 0.00055, exposure: 0.76 },
+  golden: { power: 6.6, light: 0xffcf94, fill: 0.56, above: 0x9ab8ea, fog: 0.00075, haze: 0xccb8a8, glowK: 0.95, exposure: 0.78 },
+  sunset: { power: 4.9, fill: 0.66, fog: 0.00075, haze: 0xa88ea4, glowK: 1.0, exposure: 0.86 },
+  night: { light: 0xc2d0f0, power: 2.1, above: 0x566080, below: 0x3a3028, fill: 0.62, haze: 0x222c40, fog: 0.0009, exposure: 1.22 },
+  storm: { power: 2.4, light: 0xd2dcea, above: 0x8a9cb0, fill: 0.66, haze: 0x66747f, fog: 0.0016, exposure: 0.9 },
+};
 const ORDER: SkyName[] = ['golden', 'day', 'golden', 'sunset', 'night', 'storm'], SPELL = 200, BLEND = 34;
 const rgb = (h: number) => { const c = new Color(h); return [c.r, c.g, c.b]; };
 const pack = (l: Look) => { const s = new Vector3(...l.sun).normalize(); return [s.x, s.y, s.z, l.power, l.fill, l.glowK, l.fog, l.exposure, l.night, l.wet, l.cloud, ...rgb(l.light), ...rgb(l.above), ...rgb(l.below), ...rgb(l.horizon), ...rgb(l.zenith), ...rgb(l.glow), ...rgb(l.haze), ...rgb(l.lit), ...rgb(l.shade)]; };
+
+const look = (n: SkyName, film: boolean) => pack(film ? { ...LOOKS[n], ...FILM[n] } : LOOKS[n]);
 
 /** The hour and the weather. Changes blend over half a minute when time is left to run. */
 export class Sky {
@@ -28,26 +38,32 @@ export class Sky {
       fragmentShader: 'varying float k; uniform float a; void main(){ gl_FragColor = vec4(vec3(0.62,0.7,0.8)*k*a, 1.0); }' })); this.rain.frustumCulled = false; this.rain.visible = false; scene.add(this.rain);
     this.show(this.to); this.bake();
   }
+  private film = false; private fill = 1;
+  /** Switches between the printed cover and the film. Called before every frame, does nothing unless it changes. */
+  shoot(on: boolean) {
+    if (on === this.film) return; this.film = on; uFilm[0] = on ? 1 : 0; const same = this.from === this.to, was = ORDER[(this.step + ORDER.length - 1) % ORDER.length]; this.to = look(this.name, on); this.from = same ? this.to : look(was, on);
+    const k = same ? 1 : Math.min(1, this.t / BLEND), e = k * k * (3 - 2 * k); this.show(this.from.map((x, i) => x + (this.to[i] - x) * e));
+  }
   /** 'auto' lets the hours pass by themselves. */
   /** How wet the streets are and how deep the night is, 0 to 1. */
   get wet() { return uHaze[3]; }
   get night() { return uSky[3]; }
-  set(w: SkyName | 'auto') { this.moving = w === 'auto'; this.t = 0; if (this.moving) { this.step = 0; w = ORDER[0]; } this.name = w as SkyName; this.from = this.to = pack(LOOKS[this.name]); this.show(this.to); this.bake(); }
+  set(w: SkyName | 'auto') { this.moving = w === 'auto'; this.t = 0; if (this.moving) { this.step = 0; w = ORDER[0]; } this.name = w as SkyName; this.from = this.to = look(this.name, this.film); this.show(this.to); this.bake(); }
   private bake() { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01); this.scene.environment = this.env.texture; old?.dispose(); }
   private show(v: number[]) {
     const c = (i: number, o: Color) => o.setRGB(v[i], v[i + 1], v[i + 2]), u = this.mat.uniforms; SUN.set(v[0], v[1], v[2]).normalize(); uSky.set([SUN.x, SUN.y, SUN.z, v[8]]); uHaze.set([v[29], v[30], v[31], v[9]]); uGlow.set([v[26], v[27], v[28], v[5]]);
-    c(11, this.sun.color); this.sun.intensity = v[3]; c(14, this.hemi.color); c(17, this.hemi.groundColor); this.hemi.intensity = v[4]; (this.scene.fog as FogExp2).density = v[6]; this.r.toneMappingExposure = v[7]; this.scene.environmentIntensity = 0.55 + v[8] * 0.35;
+    c(11, this.sun.color); this.sun.intensity = v[3]; c(14, this.hemi.color); c(17, this.hemi.groundColor); this.hemi.intensity = this.fill = v[4]; (this.scene.fog as FogExp2).density = v[6]; this.r.toneMappingExposure = v[7]; this.scene.environmentIntensity = this.film ? 0.44 + v[8] * 0.12 : 0.55 + v[8] * 0.35;
     c(20, u.hor.value); c(23, u.zen.value); c(26, u.glow.value); c(32, u.lit.value); c(35, u.shade.value); u.night.value = Math.max(0, v[8] - v[9] * v[10] * 0.4); u.cloud.value = v[10];
   }
   update(raw: number, eye: Vector3) {
     this.dome.position.copy(eye); this.t += raw; this.mat.uniforms.t.value += raw;
     if (this.moving) {
-      if (this.t > SPELL) { this.t = 0; this.envT = 0; this.from = this.to; this.step = (this.step + 1) % ORDER.length; this.name = ORDER[this.step]; this.to = pack(LOOKS[this.name]); }
+      if (this.t > SPELL) { this.t = 0; this.envT = 0; this.from = this.to; this.step = (this.step + 1) % ORDER.length; this.name = ORDER[this.step]; this.to = look(this.name, this.film); }
       if (this.from !== this.to) { const k = Math.min(1, this.t / BLEND), e = k * k * (3 - 2 * k); this.show(this.from.map((x, i) => x + (this.to[i] - x) * e)); if (this.t > this.envT || k === 1) { this.envT = this.t + BLEND / 3; this.bake(); } if (k === 1) this.from = this.to; }
     }
     const wet = uHaze[3], u = (this.rain.material as ShaderMaterial).uniforms; this.rain.visible = wet > 0.6; if (this.rain.visible) { u.t.value = (u.t.value + raw) % 600; u.eye.value.copy(eye); u.a.value = (wet - 0.6) * 1.1; }
     if (wet > 0.8) { this.bolt -= raw; if (this.bolt < 0) { this.bolt = 7 + Math.random() * 14; this.flash = 1; setTimeout(() => this.onThunder?.(), 500 + Math.random() * 1800); } }
-    if (this.flash > 0) { this.flash = Math.max(0, this.flash - raw * 2.6); const f = this.flash * (0.6 + 0.4 * Math.sin(this.flash * 40)); this.hemi.intensity = LOOKS.storm.fill + f * 3; this.mat.uniforms.flash.value = f; }
+    if (this.flash > 0) { this.flash = Math.max(0, this.flash - raw * 2.6); const f = this.flash * (0.6 + 0.4 * Math.sin(this.flash * 40)); this.hemi.intensity = this.fill + f * 3; this.mat.uniforms.flash.value = f; }
   }
 }
 

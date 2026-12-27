@@ -60,6 +60,9 @@ export class Avatar {
   fistsAt() { return ['handL', 'handR'].map((n) => new Vector3().setFromMatrixPosition(this.b[n].matrixWorld)); }
 
   /** A point of the head, in the world. x to his right, y up from the jaw joint, -z ahead. */
+  private soles = [V(), V()];
+  /** Where the soles touch down, for the dark patch under each. */
+  solesAt() { this.soles[0].setFromMatrixPosition(this.b.footL.matrixWorld); this.soles[1].setFromMatrixPosition(this.b.footR.matrixWorld); return this.soles; }
   headAt(x: number, y: number, z: number) { return V(x, y, z).applyMatrix4(this.b.head.matrixWorld); }
 
   update(dt: number) {

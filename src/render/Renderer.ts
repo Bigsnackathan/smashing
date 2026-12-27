@@ -19,6 +19,8 @@ export class RenderSystem {
   readonly rig = new Group();
   readonly sun = new DirectionalLight(0xffe0b8, 3.6);
   readonly sky: Sky;
+  /** Contact shadows and airborne dust: part of the film, never of the printed start page. */
+  readonly extras = new Group();
   /** Set while something other than the player's eyes shows the scene, such as the start page. */
   view: PerspectiveCamera | null = null;
   /** Set while the start page is up: prints the view as a comic cover. */
@@ -31,7 +33,7 @@ export class RenderSystem {
     r.shadowMap.enabled = true; r.shadowMap.type = PCFShadowMap; r.shadowMap.autoUpdate = false;
     r.xr.enabled = true; r.xr.setReferenceSpaceType('local-floor');
     r.info.autoReset = false;
-    this.rig.add(this.camera); this.scene.add(this.rig);
+    this.rig.add(this.camera); this.scene.add(this.rig, this.extras);
     this.camera.rotation.order = 'YXZ';
 
     this.scene.fog = new FogExp2(0xb4b4c0, 0.00046); const hemi = new HemisphereLight(0xa9c4e6, 0x6b5a48, 1); this.scene.add(hemi);
@@ -69,6 +71,7 @@ export class RenderSystem {
   }
   draw(rich: boolean) {
     this.rest(); const cam = this.view ?? this.camera; if (this.pass) this.pass.camera = cam;
+    const printed = !!(this.view && this.comic); this.sky.shoot(!printed); this.extras.visible = !printed;
     if (this.view && this.comic) { this.comic.draw(this.renderer, this.scene, this.view); return; }
     if (!rich || !this.composer || this.renderer.xr.isPresenting) { this.renderer.render(this.scene, cam); return; }
     this.composer.render();
