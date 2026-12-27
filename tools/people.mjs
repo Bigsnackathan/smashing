@@ -42,7 +42,7 @@ export function library(dir) {
   function joint(p, name, end = 'head') { const b = bones[bi.get(name)], c = V(), l = base.meta.joints[b[end]]; for (const i of l) c.add(at(p, i)); return c.divideScalar(l.length); }
 
   /** Returns a function moving a point, given its MakeHuman bone weights, from the relaxed pose to the game's T-pose skeleton. */
-  function reposer(p, scale) {
+  function reposer(p, scale, curl = [0, 0.1, 0.2, 0.28], thumb = null) {
     const flip = (v) => V(-v.x * 0.1, v.y * 0.1, -v.z * 0.1), jt = (n, e) => flip(joint(p, n, e));
     let lo = 1e9, hi = -1e9; for (let i = 0; i < 13380; i++) { const y = p[i * 3 + 1] * 0.1; lo = Math.min(lo, y); hi = Math.max(hi, y); } const s = scale ?? 1.75 / (hi - lo);
     const hipL = jt('upperleg01.L'), hipR = jt('upperleg01.R'), nk = jt('neck01'), hd = jt('head'), hy = (hipL.y + hipR.y) / 2, hz = (hipL.z + hipR.z) / 2;
@@ -57,7 +57,7 @@ export function library(dir) {
       // the twisted half still has to end at the wrist
       { const f2 = T[FORE2], e = w(J.hand).sub(f2(wr)); T[FORE2] = (v) => f2(v).addScaledVector(e, Math.min(1, Math.max(0, v.clone().sub(el).dot(df) / df.lengthSq()))); }
       T[HAND] = seg(wr, w(J.hand), Rh, dh, (0.778 - 0.69) / dh.length());
-      T.fin = {}; for (let f = 1; f <= 5; f++) { let prev = T[HAND]; for (let j = 1; j <= 3; j++) { const n = `finger${f}-${j}.${S}`, O = jt(n), d = jt(n, 'tail').sub(O); let R = Rh; if (f > 1) { const c = [0, 0.1, 0.2, 0.28][j]; R = minrot(d.clone().applyQuaternion(Rh), V(g * Math.cos(c), -Math.sin(c), (3.4 - f) * -0.03)).multiply(Rh); } prev = T.fin[f + '-' + j] = seg(O, prev(O), R, d, s); } }
+      T.fin = {}; for (let f = 1; f <= 5; f++) { let prev = T[HAND]; for (let j = 1; j <= 3; j++) { const n = `finger${f}-${j}.${S}`, O = jt(n), d = jt(n, 'tail').sub(O); let R = Rh; if (f > 1) { const c = curl[j]; R = minrot(d.clone().applyQuaternion(Rh), V(g * Math.cos(c), -Math.sin(c), (3.4 - f) * -0.03)).multiply(Rh); } else if (thumb) R = minrot(d.clone().applyQuaternion(Rh), V(g * thumb[j - 1][0], thumb[j - 1][1], thumb[j - 1][2])).multiply(Rh); prev = T.fin[f + '-' + j] = seg(O, prev(O), R, d, s); } }
       const hp = jt('upperleg01.' + S), kn = jt('lowerleg01.' + S), an = jt('foot.' + S), dl = kn.clone().sub(hp), ds = an.clone().sub(kn), tl = w(J.shin).sub(w(J.leg)), ts = w(J.foot).sub(w(J.shin)), Rl = minrot(dl, tl), Rs = minrot(ds.clone().applyQuaternion(Rl), ts).multiply(Rl);
       T[LEG] = seg(hp, w(J.leg), Rl, dl, tl.length() / dl.length()); T[SHIN] = seg(kn, w(J.shin), Rs, ds, ts.length() / ds.length());
       const toe = jt('toe3-1.' + S).sub(an).setY(0), Ry = minrot(toe, V(g * 0.06, 0, -1)), ky = J.foot[1] / (an.y - lo); T[FOOT] = (v) => { const q = v.clone().sub(an).applyQuaternion(Ry); return V(q.x * s, q.y * ky, q.z * s).add(w(J.foot)); };

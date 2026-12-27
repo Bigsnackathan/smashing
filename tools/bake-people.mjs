@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { MeshoptSimplifier as MS } from 'meshoptimizer/simplifier';
 import { hero, islands } from './hero.mjs';
+import { ambient, vertexNormals } from './surface.mjs';
 import { BONES, library, mesh } from './people.mjs';
 await MS.ready;
 const dir = (process.argv[2] ?? '').replace(/\/?$/, '/'), L = library(dir), out = new URL('../public/people/', import.meta.url).pathname; mkdirSync(out, { recursive: true }); const work = (process.argv[3] ?? '/tmp/people-bake').replace(/\/?$/, '/'); mkdirSync(work, { recursive: true });
@@ -40,6 +41,8 @@ const quarter = (m, k) => { m.uv = m.uv.map((v, i) => Math.min(0.998, Math.max(0
 // ------------------------------------------------------------------ crowd and enemies
 const young = { young: 1 }, PART = { hips: 0, spine: 0, chest: 1, neck: 2, head: 2, armL: 3, foreL: 4, armR: 5, foreR: 6, legL: 7, shinL: 8, legR: 9, shinR: 10, handL: 4, fingL: 4, tipL: 4, thumbL: 4, handR: 6, fingR: 6, tipR: 6, thumbR: 6, footL: 8, footR: 10 };
 const Z = { skin: 0, shirt: 1, pants: 2, hair: 3, shoes: 4, gear: 5, glow: 6, face: 7 };
+// Hands hang half open; people who fight carry them closed, thumb over the fingers
+const EASY = [[0, 0.32, 0.8, 1.15], [[0.8, -0.35, -0.5], [0.92, -0.3, -0.24], [0.97, -0.24, 0]]], FIST = [[0, 1.35, 2.75, 3.7], [[0.78, -0.5, -0.38], [0.66, -0.68, 0.3], [0.1, -0.14, 1]]];
 // Shoes and faces share pages: quarter 0..3 of the texture named by the page
 export const TYPES = {
   shirt: { b: { sex: 'male', race: { caucasian: 1 }, age: young, muscle: 0, weight: 0 }, fit: 'outfit_male_casualsuit03', shoe: ['shoes_shoes02', 0], hair: 'hair_short02' },
@@ -52,13 +55,13 @@ export const TYPES = {
   soldier: { b: { sex: 'male', race: { caucasian: 0.5, african: 0.3, asian: 0.2 }, age: young, muscle: 0.6, weight: 0 }, fit: 'outfit_male_casualsuit05', shoe: ['shoes_shoes04', 2], hair: null, gear: 'helmet' },
 };
 for (const [name, t] of Object.entries(TYPES)) {
-  const p = L.shape({ ideal: 0.5, ...t.b }), S = [{ p, move: L.reposer(p) }], body = L.piece(t.b.sex === 'male' ? 'body_male1591' : 'body_female1605', S), fit = L.piece(t.fit, S), shoe = L.piece(t.shoe[0], S), hid = new Set([...fit.hides, ...shoe.hides]), isl = islands(fit), long = t.fit.includes('worksuit') || t.fit.includes('female_elegant');
+  const p = L.shape({ ideal: 0.5, ...t.b }), S = [{ p, move: L.reposer(p, undefined, ...(['thug', 'brute', 'soldier'].includes(name) ? FIST : EASY)) }], body = L.piece(t.b.sex === 'male' ? 'body_male1591' : 'body_female1605', S), fit = L.piece(t.fit, S), shoe = L.piece(t.shoe[0], S), hid = new Set([...fit.hides, ...shoe.hides]), isl = islands(fit), long = t.fit.includes('worksuit') || t.fit.includes('female_elegant');
   const parts = (far) => {
     const low = L.piece('body_proxy741', S), bd = far ? low : body, r = [];
     r.push([Z.skin, mesh(bd, (v) => !hid.has(bd.main[v])), far ? 190 : 1500]);
-    const shirt = (v) => { const [a, b] = isl(v); return b > 1.2 && a > 0.55 && !(long && name === 'brute' && b < 1.3); }; r.push([Z.shirt, mesh(fit, shirt), far ? 190 : 1300]); r.push([Z.pants, mesh(fit, (v) => !shirt(v)), far ? 170 : 900]); r.push([Z.shoes, quarter(mesh(shoe), t.shoe[1]), far ? 40 : 330]);
+    const shirt = (v) => { const [a, b] = isl(v); return b > 1.2 && a > 0.55 && !(long && name === 'brute' && b < 1.3); }; r.push([Z.shirt, mesh(fit, shirt, () => 0.0035), far ? 190 : 1300]); r.push([Z.pants, mesh(fit, (v) => !shirt(v), () => 0.002), far ? 170 : 900]); r.push([Z.shoes, quarter(mesh(shoe), t.shoe[1]), far ? 40 : 330]);
     if (t.hair) r.push([Z.hair, mesh(L.piece(t.hair, S)), far ? 130 : 1100]);
-    if (!far) { r.push([Z.face, quarter(mesh(L.piece('eyes_low-poly', S)), 0), 120]); r.push([Z.face, quarter(mesh(L.piece('eyebrows_eyebrow001', S)), 1), 60]); }
+    r.push([Z.face, quarter(mesh(L.piece('eyes_low-poly', S)), 0), far ? 32 : 120]); if (!far) { r.push([Z.face, quarter(mesh(L.piece('eyebrows_eyebrow001', S)), 1), 60]); }
     const hd = (y0, y1, d, z, k = () => true, n = 200) => { const P = bd.pos[0], m = mesh(bd, (v) => { const x = P[v * 3], y = P[v * 3 + 1], q = P[v * 3 + 2]; return y > y0 && y < y1 && Math.abs(x) < 0.16 && k(x, y, q); }, () => d); r.push([z, m, far ? n / 4 : n]); };
     const E = L.piece('eyes_low-poly', S).pos[0]; let ey = 0; for (let i = 1; i < E.length; i += 3) ey += E[i] / (E.length / 3); // everything on the head sits relative to the eyes
     // Goggles: a smooth strip wrapped around the face
@@ -72,9 +75,12 @@ for (const [name, t] of Object.entries(TYPES)) {
     const pos = [], nor = [], uv = [], skin = [], idx = []; let tris = 0;
     for (const [z, m0, n] of parts(far)) {
       if (!m0.idx.length) continue; const m = simplify(m0, n, far ? 0.15 : 0.5), o = pos.length / 3; tris += m.idx.length / 3; pos.push(...m.pos[0]); nor.push(...m.nor[0]); uv.push(...m.uv); for (const i of m.idx) idx.push(i + o);
-      m.weights.forEach((w) => { const a = new Map(); for (const [b, x] of w) { const n = BONES[b]; if (n === 'spine') { a.set(0, (a.get(0) ?? 0) + x * 0.6); a.set(1, (a.get(1) ?? 0) + x * 0.4); } else a.set(PART[n], (a.get(PART[n]) ?? 0) + x); } const s = [...a].sort((p, q) => q[1] - p[1]), k = s[1] ? s[0][1] / (s[0][1] + s[1][1]) : 1; skin.push(s[0][0], s[1]?.[0] ?? s[0][0], Math.round(k * 255), z); });
+      m.weights.forEach((w, i) => { const a = new Map(); for (const [b, x] of w) { const n = BONES[b]; if (n === 'spine') { a.set(0, (a.get(0) ?? 0) + x * 0.6); a.set(1, (a.get(1) ?? 0) + x * 0.4); } else a.set(PART[n], (a.get(PART[n]) ?? 0) + x); } const s = [...a].sort((p, q) => q[1] - p[1]), k = s[1] ? s[0][1] / (s[0][1] + s[1][1]) : 1; 
+        // A skirt is one piece of cloth: it hangs between the legs instead of splitting along the middle
+        const x = m.pos[0][i * 3], y = m.pos[0][i * 3 + 1]; if (name === 'office' && z === Z.pants && y < 0.84) { const t = Math.max(0, Math.min(1, 0.5 + x / 0.24)); skin.push(9, 7, Math.round(t * t * (3 - 2 * t) * 255), z); return; }
+        skin.push(s[0][0], s[1]?.[0] ?? s[0][0], Math.round(k * 255), z); });
     }
-    head.meshes[`${name}.${far ? 'far' : 'near'}`] = { pos: put(q16(pos, 16000)), nor: put(q8(nor)), uv: put(Uint16Array.from(uv, (v) => Math.max(0, Math.min(65535, Math.round(v * 65535))))), idx: put(Uint16Array.from(idx)), skin: put(Uint8Array.from(skin)) }; console.log(name, far ? 'far' : 'near', tris, 'tris', pos.length / 3, 'verts');
+    const open = ambient(Float32Array.from(pos), vertexNormals(Float32Array.from(pos), Uint32Array.from(idx)), Uint32Array.from(idx), 90, 360); head.meshes[`${name}.${far ? 'far' : 'near'}`] = { ao: put(Uint8Array.from(open, (v) => Math.round(255 * Math.max(0, Math.min(1, v * 1.12))))), pos: put(q16(pos, 16000)), nor: put(q8(nor)), uv: put(Uint16Array.from(uv, (v) => Math.max(0, Math.min(65535, Math.round(v * 65535))))), idx: put(Uint16Array.from(idx)), skin: put(Uint8Array.from(skin)) }; console.log(name, far ? 'far' : 'near', tris, 'tris', pos.length / 3, 'verts');
   }
 }
 const h = Buffer.from(JSON.stringify(head)), pad = Buffer.alloc((4 - ((h.length + 4) % 4)) % 4, 32), len = Buffer.alloc(4); len.writeUInt32LE(h.length + pad.length); writeFileSync(out + 'people.bin', Buffer.concat([len, h, pad, ...chunks])); console.log('people.bin', ((size + h.length) / 1024) | 0, 'KB');
