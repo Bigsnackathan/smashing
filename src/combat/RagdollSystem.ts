@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
-import { V } from '../core/util';
+import { V, clamp } from '../core/util';
 import { GROUPS, RAPIER, type Body } from '../physics/PhysicsSystem';
 import { PART, PIVOT } from './HumanoidRenderer';
 import type { Npc } from './Npc';
@@ -12,6 +12,14 @@ const SEG: [Vector3, number, number][] = [
   [V(0, -0.38, 0), 0.075, 9], [V(0, -0.42, 0), 0.055, 5], [V(0, -0.38, 0), 0.075, 9], [V(0, -0.42, 0), 0.055, 5],
 ];
 const JOINTS: [number, number][] = [[1, 0], [2, 1], [PART.armL, 1], [PART.foreL, PART.armL], [PART.armR, 1], [PART.foreR, PART.armR], [PART.legL, 0], [PART.shinL, PART.legL], [PART.legR, 0], [PART.shinR, PART.legR]];
+
+/** Middle of each joint's range, in the parent's space. */
+const LIMIT: Record<number, [number, number, number]> = { 1: [0, 1, 0], 2: [0, 1, -0.15], [PART.armL]: [-0.6, -0.5, -0.6], [PART.armR]: [0.6, -0.5, -0.6], [PART.foreL]: [-0.75, 0.1, -0.65], [PART.foreR]: [0.75, 0.1, -0.65], [PART.legL]: [-0.12, -0.9, -0.45], [PART.legR]: [0.12, -0.9, -0.45] };
+/** Part, widest angle from the middle, its own axis, the braced direction in the parent's space, strength. */
+const TONE: [number, number, number, number, number, number, number, number, number][] = [
+  [1, 0.55, 0, 1, 0, 0, 0.95, -0.3, 0.7], [2, 0.6, 0, 1, 0, 0, 0.8, -0.6, 0.8], [PART.armL, 1.5, -1, 0, 0, -0.35, -0.2, -0.9, 0.9], [PART.armR, 1.5, 1, 0, 0, 0.35, -0.2, -0.9, 0.9],
+  [PART.foreL, 1.25, -1, 0, 0, 0.1, 0.75, -0.6, 0.7], [PART.foreR, 1.25, 1, 0, 0, -0.1, 0.75, -0.6, 0.7], [PART.legL, 1.05, 0, -1, 0, -0.1, -0.35, -0.9, 0.55], [PART.legR, 1.05, 0, -1, 0, 0.1, -0.6, -0.75, 0.55],
+];
 
 /** Eleven jointed bodies take over from animation at the exact pose and speed the person had. */
 export class RagdollSystem {
@@ -53,6 +61,24 @@ export class RagdollSystem {
       b.applyImpulse({ x: vel.x * m * k, y: vel.y * m * k, z: vel.z * m * k }, true);
     });
   }
+  spin(r: Ragdoll, w: number) { for (const i of [0, 1]) { const b = r.bodies[i], a = b.angvel(); b.setAngvel({ x: a.x, y: a.y + clamp(w, -14, 14), z: a.z }, true); } }
+  private q = new Quaternion(); private a = V(); private b = V(); private c = V();
+  /**
+   * Bodies that behave like bodies: every joint has an end stop that pushes back, and a conscious person tenses up,
+   * covers the head and tucks the knees while flying. The tension fades, so they go limp after a real beating.
+   */
+  private muscles(r: Ragdoll, dt: number) {
+    const n = r.npc, air = r.rest === 0 && r.age < 2.2, will = n.state === 'ko' || (n.hostile && n.hp <= 0) ? 0 : air ? Math.max(0.12, 1 - r.age * 0.55) : 0.1;
+    for (const [c, max, rx, ry, rz, tx, ty, tz, k] of TONE) {
+      const parent = JOINTS.find((j) => j[0] === c)![1], pb = r.bodies[parent], cb = r.bodies[c], pr = pb.rotation(), cr = cb.rotation();
+      const cur = this.a.set(rx, ry, rz).applyQuaternion(this.q.set(cr.x, cr.y, cr.z, cr.w)), rest = this.b, goal = this.c; this.q.set(pr.x, pr.y, pr.z, pr.w); rest.set(LIMIT[c][0], LIMIT[c][1], LIMIT[c][2]).applyQuaternion(this.q); goal.set(tx, ty, tz).applyQuaternion(this.q);
+      const w = cb.angvel(), over = cur.angleTo(rest) - max; let x = 0, y = 0, z = 0;
+      const pull = (to: Vector3, g: number) => { const ax = cur.clone().cross(to), l = ax.length(); if (l > 1e-4) { ax.multiplyScalar((g * cur.angleTo(to)) / l); x += ax.x; y += ax.y; z += ax.z; } };
+      if (over > 0) { pull(rest, 90 * Math.min(1, over)); const pw = pb.angvel(), f = Math.min(1, 9 * dt); x += (pw.x - w.x) * f / dt; y += (pw.y - w.y) * f / dt; z += (pw.z - w.z) * f / dt; }
+      if (will > 0.05) pull(goal, 46 * k * will);
+      if (x || y || z) { const lim = 40 / Math.max(1, Math.hypot(x, y, z) * dt); const m = dt * Math.min(1, lim); cb.setAngvel({ x: w.x + x * m, y: w.y + y * m, z: w.z + z * m }, false); }
+    }
+  }
   stop(n: Npc) {
     const r = n.ragdoll; if (!r) return;
     for (const b of r.bodies) this.g.phys.removeBody(b);
@@ -60,7 +86,7 @@ export class RagdollSystem {
   }
   update(dt: number) {
     for (const r of [...this.list]) {
-      r.age += dt; const P = r.npc.pose;
+      r.age += dt; const P = r.npc.pose; if (dt > 0) this.muscles(r, dt);
       r.bodies.forEach((b, i) => { const t = b.translation(), q = b.rotation(); P.p[i].set(t.x, t.y, t.z); P.q[i].set(q.x, q.y, q.z, q.w); });
       const v = r.bodies[0].linvel(); r.rest = Math.hypot(v.x, v.y, v.z) < 0.7 ? r.rest + dt : 0;
       if (P.p[0].y < -6 || !Number.isFinite(P.p[0].x)) { r.npc.gone = true; this.stop(r.npc); }

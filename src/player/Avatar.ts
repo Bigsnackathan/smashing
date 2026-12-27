@@ -16,7 +16,7 @@ export class Avatar {
   readonly group = new Group();
   private c: ReturnType<typeof buildCharacter>;
   private b: Record<string, Bone>;
-  private bodyYaw = 0; private phase = 0; private crouch = 1; private lean = 0; private tuck = 0; private breath = 0;
+  private bodyYaw = 0; private phase = 0; private crouch = 1; private lean = 0; private tuck = 0; private breath = 0; private impact = 0; private twist = 0;
   private fist = [0, 0];
   readonly HEAD_LAYER = 5;
   mirror: { plane: { z: number; x0: number; x1: number }; root: Group } | null = null;
@@ -30,6 +30,7 @@ export class Avatar {
     for (const h of this.c.heads) h.layers.set(this.HEAD_LAYER);
     this.g.render.scene.add(this.group);
     this.bodyYaw = this.g.player.yaw;
+    g.bus.on('land', (e) => { if (e.stage > 0.4) this.impact = Math.max(this.impact, clamp(e.speed / 26, 0, 1)); });
   }
   /** A real mirror image: the same skinned meshes drawn through a reflection matrix behind an opening. */
   addMirror(z: number, x0: number, x1: number) {
@@ -62,7 +63,9 @@ export class Avatar {
     const dy = wrapAngle(fwdYaw - this.bodyYaw), slack = hs > 0.5 ? 0 : 0.45;
     if (Math.abs(dy) > slack) this.bodyYaw += (dy - Math.sign(dy) * slack) * damp(hs > 0.5 ? 12 : 7, dt);
     const headH = (p.eye.y - p.pos.y) / S / 1.585;
-    this.crouch += (clamp(headH, 0.45, 1.05) - this.crouch) * damp(18, dt);
+    // Seen from outside, heavy landings sink deep and take a moment to push back up from
+    this.impact = Math.max(0, this.impact - dt * 1.25); const sink = third ? Math.sin(Math.min(1, this.impact * 1.3) * 1.57) * 0.42 : 0;
+    this.crouch += (clamp(headH - sink, 0.45, 1.05) - this.crouch) * damp(18, dt);
     const f = -Math.sin(this.bodyYaw) * p.vel.x - Math.cos(this.bodyYaw) * p.vel.z; // forward speed
     this.lean += (clamp(f * 0.012, -0.12, 0.42) * (p.grounded ? 1 : 0.6) - this.lean) * damp(6, dt);
     this.tuck += ((p.grounded || p.climbing ? 0 : clamp(p.airTime * 3, 0, 1)) - this.tuck) * damp(8, dt);
@@ -77,7 +80,11 @@ export class Avatar {
     const Rx = (a: number) => new Quaternion().setFromAxisAngle(V(1, 0, 0), a);
     b.hips.quaternion.copy(Rx(-this.lean * 0.5 - bend * 0.35 - pose * 0.1));
     b.spine.quaternion.copy(Rx(-this.lean * 0.4 - bend * 0.3 - pose * 0.3 + br));
-    b.chest.quaternion.copy(Rx(-this.lean * 0.2 + bend * 0.1 - pose * 0.32 - br));
+    // The shoulders follow the fists: a punch comes from the hips up
+    { const fwd = V(-Math.sin(this.bodyYaw), 0, -Math.cos(this.bodyYaw)), reach = (i: number) => (p.hands[i].tracked ? p.hands[i].world.clone().sub(p.eye).dot(fwd) / S : 0); this.twist += (clamp((reach(1) - reach(0)) * 0.95 + Math.sin(this.phase) * 0.12 * clamp(hs / 4, 0, 1), -0.6, 0.6) - this.twist) * damp(16, dt); }
+    const Ry = (a: number) => new Quaternion().setFromAxisAngle(UP, a);
+    b.spine.quaternion.premultiply(Ry(this.twist * 0.4));
+    b.chest.quaternion.copy(Ry(this.twist * 0.6)).multiply(Rx(-this.lean * 0.2 + bend * 0.1 - pose * 0.32 - br));
     b.chest.scale.setScalar(1 + br * 0.5); b.neck.quaternion.identity();
     b.hips.updateMatrixWorld(true); this.group.updateMatrixWorld(true); this.inv.copy(this.group.matrixWorld).invert();
     const yInv = new Quaternion().setFromAxisAngle(UP, -this.bodyYaw), hq = yInv.clone().multiply(p.headQuat);

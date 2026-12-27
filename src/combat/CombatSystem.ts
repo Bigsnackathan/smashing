@@ -8,11 +8,11 @@ import { KINDS, Npc, poseNpc, type NpcKind } from './Npc';
 
 interface Camp { p: Vector3; kinds: NpcKind[]; active: boolean; cool: number }
 
-/** Fists, slams and claps on one side; everyone who can be hit by them on the other. */
+/** Fists and slams on one side; everyone who can be hit by them on the other. */
 export class CombatSystem {
   readonly npcs: Npc[] = [];
   private light: HumanoidRenderer; private heavy: HumanoidRenderer;
-  private cool = [0, 0]; private clapCool = 0; private slamCool = [0, 0];
+  private cool = [0, 0]; private slamCool = [0, 0];
   readonly missiles: { prop: Prop; age: number; dmg: number }[] = [];
   private lines: LineSegments; private linePts: number[] = []; private tracers: { a: Vector3; b: Vector3; t: number }[] = [];
   private camps: Camp[] = [];
@@ -37,14 +37,13 @@ export class CombatSystem {
     q = c0(8, 8); c(q.x, q.z - 21, 'thug', 'thug', 'runner'); q = c0(2, 2); c(q.x, q.z + 21, 'thug', 'brute', 'runner'); q = c0(10, 9); c(q.x, q.z, 'gunner', 'gunner', 'brute'); q = c0(7, 3); c(q.x - 20, q.z + 14, 'thug', 'thug', 'brute');
   }
   spawn(kind: NpcKind, x: number, z: number, squad = -1): Npc {
-    const n = new Npc(kind); n.pos.set(x, 0, z); n.home.copy(n.pos); n.yaw = Math.random() * 6.28; n.squad = squad; this.npcs.push(n); poseNpc(n, 0); return n;
+    const n = new Npc(kind); n.pos.set(x, this.g.ground.heightAt(x, z), z); n.home.copy(n.pos); n.yaw = Math.random() * 6.28; n.squad = squad; this.npcs.push(n); poseNpc(n, 0); return n;
   }
   get hostiles() { return this.npcs.filter((n) => n.hostile && n.state !== 'ko'); }
 
   // ------------------------------------------------------------------ player strikes
   private fists(raw: number) {
     const { player: p, scaling: s, phys, haptics, bus, interact, transform } = this.g;
-    this.clapCool -= raw;
     // Both fists brought down hard count as a ground slam, so nobody has to punch their real floor
     const [hl, hr] = p.hands, low = p.pos.y + s.height * 0.52, vy = -2.6 * s.rigScale;
     if (s.power > 0.5 && p.grounded && this.slamCool[0] <= 0 && hl.tracked && hr.tracked && !interact.held(0) && !interact.held(1) && hl.relVel.y < vy && hr.relVel.y < vy && hl.world.y < low && hr.world.y < low) {
@@ -66,8 +65,13 @@ export class CombatSystem {
       const E = s.punchEnergy * k * k * transform.rageBoost * (1 + run), o = hit.owner;
       let mat: Mat = 'flesh';
       if (o.type === 'structure') { mat = o.ref.spec.material; this.g.destruct.strike(at, dir, E, true); }
+      else if (o.type === 'landmark') { mat = o.ref.mat; this.g.destruct.strike(at, dir, E, true); }
       else if (o.type === 'prop') { mat = (o.ref as Prop).type.mat; this.g.props.hit(o.ref, at, dir, E * 0.55, true); }
-      else if (o.type === 'npc') this.struck(o.ref, dir, this.punchSpeed(k) , at, true);
+      else if (o.type === 'npc') {
+        // The arc of the swing matters: uppercuts launch, overhands drive them into the road, hooks spin them
+        const up = dir.y > 0.55, down = dir.y < -0.6 && s.power > 0.5, v = dir.clone(), dv = this.punchSpeed(k) * (up ? 1.2 : 1); if (up) v.y += 0.9; if (down) { this.g.ground.crater(V(o.ref.pos.x, o.ref.pos.y, o.ref.pos.z), 0.9 + s.power * 0.6, 0.15 + s.power * 0.12); v.y = -0.2; } v.normalize();
+        this.struck(o.ref, v, dv, at, true); if (o.ref.ragdoll && Math.abs(dir.y) < 0.4) this.g.ragdolls.spin(o.ref.ragdoll, dir.clone().cross(p.gaze).y * dv * 0.6); if (s.power > 0.5 || k > 1) this.g.hitStop = 0.035 + 0.03 * k;
+      }
       else if (o.type === 'ragdoll') { this.struck(o.ref, dir, this.punchSpeed(k) * 0.8, at, true); }
       else if (o.type === 'shard') { mat = o.ref.mat; const b = o.ref.body as Body, dv = Math.min(30, Math.sqrt((2 * E) / b.mass()) * 0.7); b.applyImpulse(dir.clone().multiplyScalar(dv * b.mass()), true); }
       else if (o.type === 'ground') {
@@ -80,26 +84,15 @@ export class CombatSystem {
       haptics.pulse(i, clamp(0.35 + s.power * 0.3 * k, 0, 1), 60 + 60 * s.power);
       if (s.power > 0.5) { p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); }
     }
-    // Thunderclap
-    const a = p.hands[0], b = p.hands[1], d = a.world.distanceTo(b.world);
-    if (s.power > 0.5 && this.clapCool <= 0 && !interact.held(0) && !interact.held(1) && d < 0.24 * s.rigScale) {
-      const close = a.relVel.clone().sub(b.relVel).dot(b.world.clone().sub(a.world).normalize()) / s.rigScale;
-      if (close > 3.4 || (!this.g.vr.active && close > 2)) this.clap(a.world.clone().add(b.world).multiplyScalar(0.5));
-    }
   }
   private punchSpeed(k: number) { const s = this.g.scaling.power; return (s < 1 ? lerp(2.9, 15, s) : lerp(15, 30, s - 1)) * clamp(k, 0.5, 1.3); }
   slam(at: Vector3, k: number) {
     const s = this.g.scaling.power;
     this.g.ground.crater(at, 1 + s * 1.3 * k, 0.2 + s * 0.22 * k); this.g.props.blast(at, 5 + s * 5, 3 + s * 4, true); this.blast(at, 4 + s * 5, 5 + s * 5);
     this.g.shock(at, 6 + s * 7, 3 + s * 3, 'slam', true); this.g.fx.dust(at, 6, 2 + s, V(0, 0.4, 0), 'asphalt'); this.g.haptics.pulse('both', 1, 200); this.g.destruct.shatterGlass(at, 6 + s * 5, 14);
+    if (k > 0.7) { const a0 = Math.random() * 6.28, m = 3 + Math.round(s * 1.5); for (let i = 0; i < m; i++) this.g.ground.fissure(at, V(Math.cos(a0 + (i / m) * 6.28), 0, Math.sin(a0 + (i / m) * 6.28)), (5 + s * 7) * k, 0.5 + s * 0.35); this.g.hitStop = 0.06; }
     for (const st of this.g.destruct.near(at, 2 + s)) if (st.contains(at, 1.5 + s)) this.g.destruct.damage(st, at, V(0, 1, 0), 0.8 + s * 0.7, true);
   }
-  clap(at: Vector3) {
-    const { player: p, scaling: s } = this.g; this.clapCool = 0.9; const f = p.gaze.clone(), c = at.clone().addScaledVector(f, 5 + s.power * 3), pw = s.power;
-    this.g.props.blast(c, 7 + pw * 4, 4 + pw * 5, true); this.blast(c, 7 + pw * 4, 6 + pw * 6); this.g.destruct.shatterGlass(c, 9 + pw * 7, 40);
-    this.g.fx.dust(c.clone().setY(Math.max(0.3, c.y - 1)), 6, 2.5, f, 'asphalt'); this.g.fx.ring(at, 5 + pw * 6, 0.3); this.g.shock(c, 10 + pw * 6, 3 + pw * 2, 'clap', true); this.g.haptics.pulse('both', 1, 180);
-  }
-
   // ------------------------------------------------------------------ taking hits
   /** dv is the speed the hit would give an average adult. */
   struck(n: Npc, dir: Vector3, dv: number, at: Vector3, byPlayer: boolean) {
@@ -135,16 +128,22 @@ export class CombatSystem {
         const v = this.g.phys.preVel.get(bd.handle); const sp = v?.length() ?? 0; if (sp < 6 || !v) continue;
         this.g.bus.emit('debrisHit', { p: n.pose.p[1].clone(), energy: 60 * sp * sp, material: 'flesh' });
         if (n.hostile && n.byPlayer) { n.hp -= sp * 1.6; if (n.hp <= 0 && !n.ko) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); } }
-        if (b.type === 'structure' && sp > 9) this.g.destruct.strike(n.pose.p[1].clone(), v.clone().normalize(), 45 * sp * sp * 3, n.byPlayer);
+        if (b.type === 'structure' && sp > 8) this.g.destruct.strike(n.pose.p[1].clone(), v.clone().normalize(), 45 * sp * sp * 6, n.byPlayer);
         if (b.type === 'npc') this.struck(b.ref, v.clone().normalize(), sp * 0.6, n.pose.p[1], n.byPlayer);
       }
       if (a.type === 'shard' && b.type === 'npc') { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle); if (v && v.length() > 4) this.struck(b.ref, v.clone().normalize(), clamp(v.length() * Math.min(1.2, d.mass / 80), 0, 22), V().copy(d.body.translation()), true); }
-      if (a.type === 'shard' && (b.type === 'ground' || b.type === 'structure')) { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle), sp = v?.length() ?? 0; if (sp > 3.5) { const p = V().copy(d.body.translation()); this.g.bus.emit('debrisHit', { p, energy: 0.5 * d.mass * sp * sp, material: d.mat }); if (sp > 7 && d.area > 0.8) this.g.fx.dust(p, 1, 0.9, V(0, 0.3, 0), d.mat); } }
+      if (a.type === 'shard' && (b.type === 'ground' || b.type === 'structure')) { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle), sp = v?.length() ?? 0; if (sp > 3.5) { const p = V().copy(d.body.translation()); this.g.bus.emit('debrisHit', { p, energy: 0.5 * d.mass * sp * sp, material: d.mat }); if (sp > 7 && d.area > 0.8) this.g.fx.dust(p, 1, 0.9, V(0, 0.3, 0), d.mat); if (sp > 8.5) this.g.destruct.shatterLater(d); } }
       if (a.type === 'block' && b.type === 'npc') this.struck(b.ref, V(0, -0.2, 1), 12, (b.ref as Npc).pos, false);
     }
   }
 
   // ------------------------------------------------------------------ ranged
+  line(a: Vector3, b: Vector3) { this.tracers.push({ a: a.clone(), b, t: 0.03 }); }
+  /** One round from a mounted gun. */
+  tracer(a: Vector3, d: Vector3, dmg: number) {
+    const { player: p, scaling: s, phys } = this.g, t = p.pos.clone().setY(p.pos.y + s.height * 0.6), l = t.clone().sub(a).dot(d), h = phys.ray(a, d, 120, G.STATIC | G.PROP), end = h ? h.t : 120, miss = a.clone().addScaledVector(d, l).distanceTo(t); this.g.bus.emit('enemyShot', { p: a });
+    const b = a.clone().addScaledVector(d, Math.min(end, l + 20)); this.tracers.push({ a, b, t: 0.06 }); if (end > l - s.radius && miss < s.radius + s.height * 0.3) p.hurt(dmg, d); else if (h) { this.g.fx.chips(b, V(0, 3, 0), 5, 0.07, 'concrete'); this.g.fx.dust(b, 1, 0.6, V(0, 1, 0), 'concrete'); if (h.owner?.type === 'structure') this.g.destruct.strike(b, d, 900, false); }
+  }
   aimLine(n: Npc, k: number) { const a = this.muzzle(n), b = this.g.player.pos.clone().setY(this.g.player.pos.y + this.g.scaling.height * 0.6); if (Math.random() < 0.5 + k * 0.5) this.linePts.push(a.x, a.y, a.z, ...a.clone().lerp(b, 0.15 + k * 0.85).toArray()); }
   private muzzle(n: Npc) { return V(0.42 * n.scale, 0, 0).applyQuaternion(n.pose.q[PART.foreR]).add(n.pose.p[PART.foreR]); }
   shoot(n: Npc) {
@@ -152,12 +151,12 @@ export class CombatSystem {
     const h = phys.ray(a, d, 60, G.STATIC | G.PROP), end = h ? h.t : 60; this.g.bus.emit('enemyShot', { p: a });
     const b = a.clone().addScaledVector(d, Math.min(end, l + 20)); this.tracers.push({ a, b, t: 0.09 });
     if (end > l - s.radius && t.distanceTo(p.pos.clone().setY(t.y)) < s.radius + 0.1) p.hurt(KINDS.gunner.damage, d);
-    else if (h) { this.g.fx.chips(b, d.clone().multiplyScalar(-2), 4, 0.05, 'concrete'); if (h.owner?.type === 'prop') this.g.props.hit(h.owner.ref, b, d, 900, false); else if (h.owner?.type === 'structure') this.g.destruct.strike(b, d, 220, false); }
+    else if (h) { this.g.fx.chips(b, d.clone().multiplyScalar(-2), 4, 0.05, 'concrete'); if (h.owner?.type === 'prop') this.g.props.hit(h.owner.ref, b, d, 900, false); else if (h.owner?.type === 'structure' || h.owner?.type === 'landmark') this.g.destruct.strike(b, d, 220, false); }
   }
 
   // ------------------------------------------------------------------ frame
   /** Strikes run before the physics step so the hit lands in the same frame. */
-  pre(raw: number) { this.fists(raw); }
+  pre(raw: number) { this.fists(raw); this.g.clap.detect(raw); }
   update(dt: number) {
     const { player: p, ragdolls } = this.g;
     this.linePts.length = 0; this.director(dt); ragdolls.update(dt);

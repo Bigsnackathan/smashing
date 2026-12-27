@@ -3,6 +3,9 @@ import { Rng, V, hash2 } from '../core/util';
 import { QuadMesh, type RGB } from '../render/GeoWriter';
 import { L } from '../render/TextureLab';
 import { Structure, type StructureSpec } from '../destruction/Structure';
+import { PLATE, Terrain } from '../world/Terrain';
+import { extendWorld, type Pad } from '../world/WorldMap';
+import type { Piece } from '../world/Landmarks';
 
 export const N = 12;            // blocks per side
 export const PITCH = 60;        // block spacing
@@ -23,6 +26,7 @@ export interface CityLayout {
   districts: District[][];
   rooftops: Vector3[];
   highwayZ: number;
+  terrain: Terrain; landmarks: Piece[]; pads: Pad[];
 }
 
 /** Distance of the plaza mirror plane north of the plaza centre. */
@@ -47,12 +51,16 @@ export function generateCity(seed = 2026): CityLayout {
   const rng = new Rng(seed);
   const cn = Math.ceil((N + 1) / CHUNK);
   const chunks = Array.from({ length: cn * cn }, () => new QuadMesh());
+  const outer = new Map<string, number>();
   const chunkAt = (x: number, z: number) => {
+    if (Math.abs(x) > PLATE || Math.abs(z) > PLATE) { // regions outside the grid get their own chunks
+      const k = `${Math.floor(x / 150)},${Math.floor(z / 150)}`; let i = outer.get(k); if (i === undefined) { i = chunks.push(new QuadMesh()) - 1; outer.set(k, i); } return i;
+    }
     const a = Math.min(cn - 1, Math.max(0, Math.floor((x + HALF + PITCH / 2) / (PITCH * CHUNK))));
     const b = Math.min(cn - 1, Math.max(0, Math.floor((z + HALF + PITCH / 2) / (PITCH * CHUNK))));
     return b * cn + a;
   };
-  const out: CityLayout = { chunks, structures: [], ground: [], props: [], districts: [], rooftops: [], highwayZ: roadAt(9) };
+  const out: CityLayout = { chunks, structures: [], ground: [], props: [], districts: [], rooftops: [], highwayZ: roadAt(9), terrain: new Terrain(), landmarks: [], pads: [] };
   const prop = (type: string, x: number, z: number, ry = 0, tint?: number, y = 0) => out.props.push({ type, x, y, z, ry, tint });
 
   const X = V(1, 0, 0), Z = V(0, 0, 1), nZ = V(0, 0, -1), Y = V(0, 1, 0);
@@ -73,7 +81,7 @@ export function generateCity(seed = 2026): CityLayout {
   };
   const addStructure = (s: StructureSpec) => {
     const st = new Structure(out.structures.length, s, chunkAt(s.x, s.z));
-    st.buildIntact(chunks[st.chunk], rng);
+    st.buildIntact(chunks[st.chunk], rng); st.buildTrims(chunks[st.chunk], rng);
     out.structures.push(st);
     return st;
   };
@@ -161,10 +169,26 @@ export function generateCity(seed = 2026): CityLayout {
     } else out.rooftops.push(V(x, b.height + 0.1, z));
   }
 
+  /** A stack of shrinking structures; each stands on the one below and falls with it. */
+  function stack(list: Omit<StructureSpec, 'x' | 'y' | 'z' | 'kind'>[], x: number, z: number) {
+    let y = 0, below: Structure | null = null;
+    for (const q of list) { const s: Structure = addStructure({ ...q, kind: 'building', x, y, z }); if (below) { below.above = s; s.below = below; } below = s; y += s.height; }
+    out.rooftops.push(V(x, y + 0.1, z));
+  }
+  function spire(x: number, z: number) {
+    const o = { bw: 3.6, bd: 3.6, fh: 3.7, ground: L.STONE_WIN, body: L.STONE_WIN, side: L.STONE_WIN, tint: [1.12, 1.14, 1.16] as RGB, material: 'concrete' as const, roof: 'flat' as const, core: true, name: 'tower' };
+    stack([10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => ({ ...o, nx: n, nz: n, ny: n === 10 ? 5 : n > 2 ? 4 : 3, ground: n === 10 ? L.LOBBY : o.body, core: n > 2 })), x, z);
+  }
+  function deco(x: number, z: number) {
+    const o = { bw: 4, bd: 4, fh: 3.7, ground: L.DECO, body: L.DECO, side: L.DECO, tint: [1.08, 0.98, 0.84] as RGB, material: 'concrete' as const, roof: 'flat' as const, core: true, name: 'tower' };
+    stack([[9, 8], [7, 14], [5, 8], [3, 6]].map(([n, ny], i) => ({ ...o, nx: n, nz: n, ny, ground: i ? L.DECO : L.LOBBY })), x, z);
+  }
+
   function fillBlock(d: District, cx: number, cz: number, lot: { x0: number; z0: number; x1: number; z1: number }, i: number, j: number) {
     if (d === 'downtown') {
       const k = rng.next();
-      if (k < 0.34) tower(cx, cz, 8, 8, rng.int(20, 30), rng.int(0, 3));
+      if (i === 6 && j === 4) spire(cx, cz); else if (i === 4 && j === 5) deco(cx, cz);
+      else if (k < 0.34) tower(cx, cz, 8, 8, rng.int(20, 30), rng.int(0, 3));
       else if (k < 0.7) { tower(cx - 10, cz, 4, 8, rng.int(12, 24), rng.int(0, 3)); tower(cx + 10, cz, 4, 7, rng.int(9, 20), rng.int(0, 3)); }
       else for (const [a, b] of [[-10, -10], [10, -10], [-10, 10], [10, 10]]) tower(cx + a, cz + b, 4, 4, rng.int(7, 18), rng.int(0, 3));
       prop('planter', lot.x0 + 0.5, cz, 0); prop('planter', lot.x1 - 0.5, cz, 0);
@@ -242,5 +266,6 @@ export function generateCity(seed = 2026): CityLayout {
       tint: [1, 1, 1], material: 'concrete', roof: 'deck', core: false, skeleton: 1.4, name: 'highway',
     });
   }
+  extendWorld({ out, add: addStructure, prop, chunkAt });
   return out;
 }

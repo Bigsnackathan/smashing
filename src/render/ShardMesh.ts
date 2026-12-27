@@ -34,6 +34,8 @@ export class RangeAllocator {
     const pv = this.free[i - 1];
     if (pv && pv.start + pv.count === start) { pv.count += this.free[i].count; this.free.splice(i, 1); }
   }
+  /** Whether one unbroken stretch of this length is free. */
+  fits(count: number) { return this.free.some((f) => f.count >= count); }
   /** One past the highest used element. */
   get high() {
     const l = this.free[this.free.length - 1];
@@ -113,7 +115,7 @@ export class ShardMesh {
     this.pos.fill(0, start * 3, (start + count) * 3);
     this.dirty.push({ start, count });
   }
-  free(r: Range | null) {
+  free(r: Range | null | undefined) {
     if (!r || !r.count) return;
     this.blank(r.start, r.count);
     this.alloc.release(r.start, r.count);

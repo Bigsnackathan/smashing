@@ -37,6 +37,11 @@ export class QuadMesh {
     return [s, 5];
   }
 
+  /** Free-form quad with its own corner normals (counter-clockwise). */
+  free(P: Vector3[], N: Vector3[], uv: number[], layer: number, c: RGB, rnd = 0): number {
+    for (let i = 0; i < 4; i++) { this.pos.push(P[i].x, P[i].y, P[i].z); this.nor.push(N[i].x, N[i].y, N[i].z); this.uv.push(uv[i * 2], uv[i * 2 + 1]); this.tint.push(c[0] * 127, c[1] * 127, c[2] * 127, 0); this.data.push(layer, rnd * 255, 0, 0); }
+    return this.quads++;
+  }
   build(): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));

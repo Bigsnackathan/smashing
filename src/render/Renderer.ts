@@ -1,8 +1,13 @@
 import {
-  ACESFilmicToneMapping, BackSide, Color, DirectionalLight, FogExp2, Group, HemisphereLight, Mesh, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, BackSide, Color, DirectionalLight, FogExp2, Group, HalfFloatType, HemisphereLight, Mesh, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
-export const SUN = new Vector3(-0.62, 0.46, 0.42).normalize();
+import { SUN } from './CityMaterial';
+export { SUN };
 const HORIZON = new Color(0xd9b794);
 
 export class RenderSystem {
@@ -27,12 +32,12 @@ export class RenderSystem {
     this.sky = new Mesh(new SphereGeometry(1, 32, 20), skyMaterial());
     this.sky.scale.setScalar(1500); this.sky.frustumCulled = false; this.sky.renderOrder = -10;
     this.scene.add(this.sky);
-    this.scene.fog = new FogExp2(HORIZON.getHex(), 0.0021);
+    this.scene.fog = new FogExp2(HORIZON.getHex(), 0.0009);
     this.scene.add(new HemisphereLight(0xa9c4e6, 0x6b5a48, 1.05));
 
     const s = this.sun;
     s.castShadow = true; s.shadow.mapSize.set(2048, 2048);
-    const c = s.shadow.camera; c.left = c.bottom = -48; c.right = c.top = 48; c.near = 1; c.far = 260;
+    const c = s.shadow.camera; c.near = 1; c.far = 640; this.reach(48);
     s.shadow.bias = -0.0006; s.shadow.normalBias = 0.08;
     this.scene.add(s, s.target);
 
@@ -49,14 +54,27 @@ export class RenderSystem {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
     this.renderer.setSize(innerWidth, innerHeight);
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
+    if (this.composer) { const v = this.renderer.getDrawingBufferSize(new Vector2()); this.composer.setSize(v.x, v.y); }
   }
-  private snapped = new Vector3();
+  private half = 48;
+  /** Half the width of the area that casts shadows. */
+  reach(h: number) { this.half = h; const c = this.sun.shadow.camera; c.left = c.bottom = -h; c.right = c.top = h; c.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.05 + h * 0.0006; }
+  private snapped = new Vector3(); private composer: EffectComposer | null = null; private bloom: UnrealBloomPass | null = null;
+  /** Flat-screen glow around the sun, windows and fire. A headset keeps the direct path, which is much cheaper. */
+  glow() {
+    const { x, y } = this.renderer.getDrawingBufferSize(new Vector2()), rt = new WebGLRenderTarget(x, y, { type: HalfFloatType, samples: 4 }); this.composer = new EffectComposer(this.renderer, rt); this.composer.setPixelRatio(1); this.composer.setSize(x, y);
+    this.bloom = new UnrealBloomPass(new Vector2(x / 2, y / 2), 0.3, 0.5, 1.5); this.composer.addPass(new RenderPass(this.scene, this.camera)); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
+  }
+  draw(rich: boolean) {
+    if (!rich || !this.composer || this.renderer.xr.isPresenting) { this.renderer.render(this.scene, this.camera); return; }
+    this.composer.render();
+  }
   /** Shadow frustum follows the player, snapped to texels so edges do not shimmer. */
   follow(p: Vector3) {
-    const step = 96 / this.sun.shadow.mapSize.x * 4;
-    this.snapped.set(Math.round(p.x / step) * step, 0, Math.round(p.z / step) * step);
+    const step = (this.half * 8) / this.sun.shadow.mapSize.x;
+    this.snapped.set(Math.round(p.x / step) * step, Math.round(p.y / 8) * 8, Math.round(p.z / step) * step);
     this.sun.target.position.copy(this.snapped);
-    this.sun.position.copy(this.snapped).addScaledVector(SUN, 130);
+    this.sun.position.copy(this.snapped).addScaledVector(SUN, 330);
     this.sky.position.copy(p);
   }
 }

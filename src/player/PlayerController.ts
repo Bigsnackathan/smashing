@@ -2,6 +2,7 @@ import { Euler, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { RAPIER, GROUPS, G, query, type Body, type Collider } from '../physics/PhysicsSystem';
 import { UP, V, clamp, damp, wrapAngle } from '../core/util';
+import { BOUNDS, SEA } from '../world/Terrain';
 
 export interface Hand {
   world: Vector3; prev: Vector3; quat: Quaternion; vel: Vector3; relVel: Vector3; radius: number; body: Body; tracked: boolean;
@@ -20,7 +21,7 @@ export class PlayerController {
   thirdPerson = false;
   climbing = false;
   health = 100; hurtFlash = 0; private lastHurt = 0; downed = 0;
-  shake = 0;
+  shake = 0; private wet = 0;
   private stepDist = 0;
   /** Set by collisions with walls this frame: how much speed was lost. */
   bumped = V();
@@ -124,9 +125,16 @@ export class PlayerController {
       if (!was && vy < -3) this.g.jump.landed(-vy);
       this.vel.y = Math.max(this.vel.y, -2); this.airTime = 0;
     } else this.airTime += dt;
-    // City limits: the sea pushes back, and falling out of the world is impossible
-    const lim = this.g.worldHalf; this.pos.x = clamp(this.pos.x, -lim, lim); this.pos.z = clamp(this.pos.z, -lim, lim);
-    if (this.pos.y < -3) this.teleport(this.pos.x, 2, this.pos.z);
+    // World limits, water you can wade and sprint across, and no way to fall out
+    this.pos.x = clamp(this.pos.x, BOUNDS.x0, BOUNDS.x1); this.pos.z = clamp(this.pos.z, BOUNDS.z0, BOUNDS.z1);
+    const floor = this.g.terrain.base(this.pos.x, this.pos.z), fast = this.g.speed.on && Math.hypot(this.vel.x, this.vel.z) > 13, surf = SEA - (fast ? 0.1 : s.height * 0.55);
+    if (floor < SEA - s.height * 0.55 && this.pos.y < surf) {
+      if (this.vel.y < -6) { this.g.fx.splash(this.pos.clone().setY(SEA), 2 + s.power * 2); this.g.bus.emit('splash', { p: this.pos.clone(), size: 2 + s.power * 2 }); }
+      this.pos.y += (surf - this.pos.y) * damp(9, dt); this.vel.y = Math.max(this.vel.y, 0); this.grounded = true; this.airTime = 0; this.wet += raw;
+      if (!fast) { this.vel.x *= Math.exp(-1.2 * dt); this.vel.z *= Math.exp(-1.2 * dt); }
+      if (fast && Math.random() < 0.5) this.g.fx.dust(this.pos.clone(), 1, 1.4, V(0, 1.6, 0), 'glass', 0xe8f2f6, 0.6);
+      if (this.wet > 6 && s.power < 0.5) { this.wet = 0; const q = this.g.shore(this.pos); this.teleport(q.x, q.y, q.z); this.g.bus.emit('toast', { text: 'BACK ON DRY LAND' }); }
+    } else { if (floor > SEA) this.wet = 0; const y = this.g.ground.heightAt(this.pos.x, this.pos.z); if (this.pos.y < y - 1.5) this.teleport(this.pos.x, y + 0.3, this.pos.z); }
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y + this.capsH / 2, z: this.pos.z });
 
     // Footsteps

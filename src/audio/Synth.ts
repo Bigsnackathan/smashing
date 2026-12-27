@@ -1,4 +1,4 @@
-/** Every sound is synthesised at load time, so there are no samples to license or download. */
+/** Synthesised stand-ins. They play until the real recordings have loaded, and for good if those cannot be fetched. */
 type F = (t: number, n: () => number) => number;
 const TAU = Math.PI * 2;
 class LP { y = 0; constructor(private sr: number) {} f(x: number, hz: number) { const a = 1 - Math.exp((-TAU * hz) / this.sr); return (this.y += a * (x - this.y)); } }

@@ -30,7 +30,7 @@ export class ObjectInteractionSystem {
     const from = this.g.vr.active ? h.world.clone() : p.eye.clone().addScaledVector(p.gaze, 1.1 * s.scale);
     let best: Held | null = null, bd = Infinity, wall: { c: Collider; o: any } | null = null;
     phys.overlapSphere(from, r, G.PROP | G.DEBRIS | G.RAGDOLL | G.NPC | G.STATIC, (o, c) => {
-      if (o.type === 'structure') { wall ??= { c, o }; return; }
+      if (o.type === 'structure' || o.type === 'landmark') { wall ??= { c, o }; return; }
       const pr = c.projectPoint(from, true); const d = pr ? Math.hypot(pr.point.x - from.x, pr.point.y - from.y, pr.point.z - from.z) : r;
       const other = this.hold[1 - i];
       if (o.type === 'prop') {
@@ -133,6 +133,7 @@ export class ObjectInteractionSystem {
   }
   private rip(i: number, c: { anchor: Vector3; n: Vector3; ref: any }) {
     this.climb[i] = null;
+    if (c.ref.type === 'landmark') { this.g.destruct.strike(c.anchor, c.n, 90000 * this.g.scaling.power, true); this.g.haptics.pulse(i, 1, 140); return; }
     const before = this.g.destruct.debris.length;
     this.g.destruct.damage(c.ref.ref, c.anchor, c.n, 0.55 + this.g.scaling.power * 0.28, true);
     this.g.bus.emit('impact', { p: c.anchor, energy: 40000, material: c.ref.ref.spec.material, byPlayer: true });

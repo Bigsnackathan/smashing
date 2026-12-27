@@ -66,6 +66,10 @@ export interface GameEvents {
   playerHurt: { amount: number; dir: Vector3 };
   blackout: Record<string, never>;
   carTossed: { distance: number };
+  splash: { p: Vector3; size: number };
+  clap: { p: Vector3; k: number };
+  shell: { p: Vector3 };
+  rocket: { p: Vector3 };
   toast: { text: string; sub?: string };
   hydrant: { p: Vector3 };
   ko: { kind: string };

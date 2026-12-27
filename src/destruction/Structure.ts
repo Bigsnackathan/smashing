@@ -28,7 +28,7 @@ export interface Panel {
   o: Vector3; u: Vector3; v: Vector3; n: Vector3; w: number; h: number; t: number;
   layer: number; inner: number; uvw: number; uvh: number; rnd: number;
   quad: number; state: PanelState; frac: number;
-  shards: Shard[] | null; range: Range | null; cols: Collider[];
+  shards: Shard[] | null; range: Range | null; rebar?: Range | null; cols: Collider[];
 }
 
 export interface Slab { y: number; panels: Panel[]; split: boolean; whole: Range | null; col: Collider | null }
@@ -43,6 +43,8 @@ export class Structure {
   above: Structure | null = null; below: Structure | null = null;
   /** First facade quad in the chunk mesh; facade quads are ordered floor, side, bay. */
   quad0 = 0; roofQuad0 = 0; extras: [number, number][] = []; pillars: [number, number][] = [];
+  /** Things bolted to a wall bay (floor * 1000 + side * 100 + bay): they leave with it. */
+  trims = new Map<number, { q: number; n: number; kind: string }>();
   gx = 1; gz = 1;                                 // floor-plate grid
   active = false;
   walls: Panel[][][] = [];                        // [floor][side][bay]
@@ -152,6 +154,27 @@ export class Structure {
       for (const a of [1, -1]) for (const k of [1, -1]) this.pillars.push(m.box(s.x + a * (this.w / 2 - 0.8), 0, s.z + k * (this.d / 2 - 0.7), 1.3, H - 0.8, 1.3, L.CONCRETE, [0.92, 0.92, 0.92]));
       const q = m.quad(V(s.x - this.w / 2, H - 0.4, s.z - this.d / 2), V(1, 0, 0), V(0, 0, 1), V(0, -1, 0), this.w, this.d, [0, 0, this.w / 5, this.d / 5], L.CONCRETE, [0.7, 0.7, 0.7]);
       this.extras.push([q, 1]);
+    }
+  }
+  /** Depth on the facades: bay windows, balconies, fire escapes, piers, awnings and air conditioners. */
+  buildTrims(m: QuadMesh, rng: Rng) {
+    const s = this.spec; if (s.roof === 'deck' || s.skeleton) return;
+    const block = (p: Panel, x0: number, y0: number, x1: number, y1: number, d0: number, d: number, layer: number, c: RGB, front = layer) => { // box on the wall, in panel space
+      const at = (x: number, y: number, z: number) => p.o.clone().addScaledVector(p.u, x).addScaledVector(p.v, y).addScaledVector(p.n, z), nu = p.u.clone().negate(), nn = p.n.clone().negate(), D = d - d0, k = 0.25;
+      m.quad(at(x0, y0, d), p.u, p.v, p.n, x1 - x0, y1 - y0, front === layer ? [0, 0, (x1 - x0) * k, (y1 - y0) * k] : [0, 0, 1, 1], front, c, p.rnd, 0.9);
+      m.quad(at(x1, y0, d), nn, p.v, p.u, D, y1 - y0, [0, 0, D * k, (y1 - y0) * k], layer, c, 0, 0.8); m.quad(at(x0, y0, d0), p.n, p.v, nu, D, y1 - y0, [0, 0, D * k, (y1 - y0) * k], layer, c, 0, 0.8);
+      m.quad(at(x0, y1, d), p.u, nn, p.v, x1 - x0, D, [0, 0, (x1 - x0) * k, D * k], layer, c); m.quad(at(x0, y0, d0), p.u, p.n, p.v.clone().negate(), x1 - x0, D, [0, 0, (x1 - x0) * k, D * k], layer, [c[0] * 0.55, c[1] * 0.55, c[2] * 0.55]);
+    };
+    const white: RGB = [1.15, 1.12, 1.05], iron: RGB = [0.22, 0.22, 0.24], vic = s.name === 'victorian', flats = !vic && s.roof === 'flat' && (s.material === 'brick' || s.body === L.STUCCO_WIN) && s.ny > 2 && s.ny < 14, tall = s.roof === 'flat' && s.ny > 6 && s.material !== 'glass' && s.material !== 'metal', esc = flats && rng.chance(0.6) ? rng.int(0, 3) : -1, bal = flats && esc < 0, piers = tall && rng.chance(0.75);
+    for (let f = 0; f < s.ny; f++) for (let side = 0; side < 4; side++) for (let b = 0; b < this.bays(side); b++) {
+      const p = this.wallPanel(f, side, b), q = m.quads; let kind = '';
+      if (vic) { if (side % 2 === 0) { if (b === 1) { kind = 'bay'; block(p, 0.35, 0.25, p.w - 0.35, p.h - 0.1, 0, 0.85, L.STUCCO, s.tint, L.VICTORIAN); block(p, 0.22, p.h - 0.14, p.w - 0.22, p.h + 0.08, 0, 1, L.CONCRETE, white); } else { kind = 'trim'; block(p, 0, p.h - 0.2, p.w, p.h, 0, 0.22, L.CONCRETE, white); if (f === s.ny - 1) block(p, 0, p.h - 0.02, p.w, p.h + 0.3, 0, 0.5, L.CONCRETE, white); } } }
+      else if (side === esc && b === 1 && f > 0) { kind = 'escape'; block(p, 0.1, 0.02, p.w - 0.1, 0.1, 0, 1.15, L.STEEL, iron); block(p, 0.1, 1.0, p.w - 0.1, 1.07, 1.1, 1.16, L.STEEL, iron); for (const x of [0.1, p.w / 2, p.w - 0.16]) block(p, x, 0.1, x + 0.06, 1.0, 1.1, 1.16, L.STEEL, iron); const n = p.n, r = Math.hypot(p.w - 1, p.h), dir = p.u.clone().multiplyScalar(f % 2 ? 1 : -1).multiplyScalar(p.w - 1).addScaledVector(p.v, -p.h).normalize(); m.quad(p.o.clone().addScaledVector(p.u, f % 2 ? 0.5 : p.w - 0.5).addScaledVector(n, 0.4).addScaledVector(p.v, 0.08), n, dir, n.clone().cross(dir).normalize(), 0.6, r, [0, 0, 0.2, 2], L.STEEL, iron); }
+      else if (bal && f > 0 && b % 3 === 1 && side % 2 === 0) { kind = 'balcony'; block(p, 0.25, -0.02, p.w - 0.25, 0.14, 0, 1.25, L.CONCRETE, [0.95, 0.93, 0.88]); block(p, 0.25, 1.0, p.w - 0.25, 1.08, 1.18, 1.25, L.STEEL, iron); for (let x = 0.27; x < p.w - 0.25; x += (p.w - 0.55) / 5) m.quad(p.o.clone().addScaledVector(p.u, x).addScaledVector(p.n, 1.21).addScaledVector(p.v, 0.14), p.u, p.v, p.n, 0.05, 0.88, [0, 0, 0.1, 0.5], L.STEEL, iron); }
+      else if (piers && f > 0 && b % 2 === 0) { kind = 'pier'; const c: RGB = [s.tint[0] * 0.95, s.tint[1] * 0.93, s.tint[2] * 0.9], a = p.o.clone().addScaledVector(p.n, 0.34).addScaledVector(p.u, -0.24); m.quad(a, p.u, p.v, p.n, 0.48, p.h, [0, 0, 0.12, 0.9], L.CONCRETE, c); m.quad(a.clone().addScaledVector(p.u, 0.48), p.n.clone().negate(), p.v, p.u, 0.34, p.h, [0, 0, 0.09, 0.9], L.CONCRETE, c); m.quad(p.o.clone().addScaledVector(p.u, -0.24), p.n, p.v, p.u.clone().negate(), 0.34, p.h, [0, 0, 0.09, 0.9], L.CONCRETE, c); if (f === s.ny - 1) block(p, -0.35, p.h - 0.25, p.w * 2 > this.bayWidth(side) * (this.bays(side) - b) ? p.w : p.w * 2 - 0.35, p.h + 0.05, 0, 0.5, L.CONCRETE, c); }
+      else if (f === 0 && s.y === 0 && flats && side % 2 === 0 && rng.chance(0.4)) { kind = 'awning'; const v = p.v.clone().multiplyScalar(0.75).addScaledVector(p.n, -1.3).normalize(), c = rng.pick<RGB>([[1.1, 0.3, 0.24], [0.28, 0.6, 0.45], [0.3, 0.45, 0.8], [1.1, 0.85, 0.4]]); m.quad(p.o.clone().addScaledVector(p.v, 2.35).addScaledVector(p.n, 1.32), p.u, v, p.u.clone().cross(v).normalize(), p.w, 1.5, [0, 0, 1, 0.4], L.PLASTER, c); m.quad(p.o.clone().addScaledVector(p.v, 2.1).addScaledVector(p.n, 1.32), p.u, p.v, p.n, p.w, 0.26, [0, 0, 1, 0.1], L.PLASTER, [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8]); }
+      else if (f > 0 && (flats || s.name === 'house') && rng.chance(0.13)) { kind = 'ac'; const x = p.w * rng.range(0.25, 0.6); block(p, x, 0.75, x + 0.8, 1.3, 0, 0.5, L.METAL, [1, 1, 1]); }
+      if (kind) this.trims.set(f * 1000 + side * 100 + b, { q, n: m.quads - q, kind });
     }
   }
   facadeQuad(floor: number, side: number, bay: number) {

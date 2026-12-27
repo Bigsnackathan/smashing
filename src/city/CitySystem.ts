@@ -9,17 +9,32 @@ import type { Texture } from 'three';
 
 /** Static city rendering plus ambient life that is not a person or a car: sea, skyline, birds, random events. */
 export class CitySystem {
-  private birds: InstancedMesh; private flock: { p: Vector3; v: Vector3; home: Vector3; scared: number; ph: number }[] = []; private eventT = 35;
+  private birds: InstancedMesh; private flock: { p: Vector3; v: Vector3; home: Vector3; scared: number; ph: number }[] = []; private eventT = 35; private t = { value: 0 };
   constructor(private g: Game, tex: Texture) {
-    const { scene } = g.render, mat = cityMaterial(tex, null);
+    const { scene } = g.render, mat = cityMaterial(tex, null, g.perf.tier > 0);
     for (const q of g.chunks) { if (!q.quads) continue; const m = new Mesh(q.build(), mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); }
     // Shore, sea and a far skyline so the island sits in a world
     const far = new QuadMesh(), r = new Rng(8), E = HALF + 7, S = HALF + 30, c: [number, number, number] = [0.9, 0.9, 0.9];
     for (const [x0, z0, x1, z1] of [[-S, -S, S, -E], [-S, E, S, S], [-S, -E, -E, E], [E, -E, S, E]]) far.quad(V(x0, -0.02, z1), V(1, 0, 0), V(0, 0, -1), UP, x1 - x0, z1 - z0, [0, 0, (x1 - x0) / 8, (z1 - z0) / 8], L.CONCRETE, c);
     for (const [n, u] of [[V(0, 0, 1), V(1, 0, 0)], [V(1, 0, 0), V(0, 0, -1)], [V(0, 0, -1), V(-1, 0, 0)], [V(-1, 0, 0), V(0, 0, 1)]]) far.quad(n.clone().multiplyScalar(S).addScaledVector(u, -S).setY(-6), u, UP, n, S * 2, 6, [0, 0, S / 4, 1], L.CONCRETE, [0.6, 0.6, 0.6]);
-    for (let i = 0; i < 150; i++) { const a = (i / 150) * 6.283 + r.range(-0.02, 0.02), d = r.range(780, 1050), h = r.range(20, 60) + (Math.sin(a * 3) > 0.3 ? r.range(30, 130) : 0), w = r.range(22, 48); far.box(Math.cos(a) * d, -6, Math.sin(a) * d, w, h, w, r.pick([L.OFFICE, L.CURTAIN_DARK, L.STONE_WIN, L.CURTAIN]), [0.8, 0.82, 0.88], 0.25); }
+    // Haze-blue shapes across the water to the south; red buttes and wooded ridges close the other horizons
+    for (let i = 0; i < 90; i++) { const a = 0.62 + (i / 90) * 1.9, d = r.range(1050, 1350), h = r.range(18, 55) + (Math.sin(a * 7) > 0.4 ? r.range(30, 130) : 0), w = r.range(24, 50); far.box(Math.cos(a) * d, -6, Math.sin(a) * d, w, h, w, r.pick([L.OFFICE, L.CURTAIN_DARK, L.STONE_WIN, L.CURTAIN]), [0.8, 0.82, 0.88], 0.25); }
+    const ridge = (ax: number, az: number, bx: number, bz: number, n: number, nx: number, nz: number, h0: number, h1: number, layer: number, tint: [number, number, number], mesa: boolean) => {
+      const col = (i: number) => { const t = i / n, w = (k: number, s: number) => Math.sin(t * k + s) * 0.5 + 0.5; let h = w(9, 1) * 0.45 + w(23, 2) * 0.3 + w(61, 4) * 0.25; if (mesa) h = h > 0.5 ? 0.75 + h * 0.25 : h * 0.55; const H = h0 + (h1 - h0) * h, x = ax + (bx - ax) * t + Math.sin(i * 2.1) * 9, z = az + (bz - az) * t + Math.cos(i * 1.7) * 9; return [V(x, -12, z), V(x + nx * H * 0.55, H * 0.42, z + nz * H * 0.55), V(x + nx * H * (mesa ? 0.72 : 1.5), H, z + nz * H * (mesa ? 0.72 : 1.5)), V(x + nx * (H * 1.5 + 160), H * 0.9, z + nz * (H * 1.5 + 160))]; };
+      for (let i = 0; i < n; i++) { const p = col(i), q = col(i + 1); for (let k = 0; k < 3; k++) { const P = [q[k], p[k], p[k + 1], q[k + 1]], N = P[1].clone().sub(P[0]).cross(P[2].clone().sub(P[0])).normalize(); if (N.y < 0) { P.reverse(); N.negate(); } far.free(P, [N, N, N, N], P.flatMap((v) => [(v.x + v.z) / 60, v.y / 42]), layer, tint); } }
+    };
+    ridge(1190, -720, 1190, 560, 52, 1, 0, 60, 190, L.REDROCK, [1, 0.94, 0.9], true); ridge(1300, -1300, 430, -1480, 30, 0.2, -1, 40, 120, L.LITTER, [0.42, 0.56, 0.4], false); ridge(520, -1440, -760, -1440, 46, 0, -1, 70, 170, L.LITTER, [0.42, 0.56, 0.4], false); ridge(-800, -1000, -800, 420, 40, -1, 0, 25, 90, L.GRASS, [0.7, 0.72, 0.5], false);
     const fm = new Mesh(far.build(), mat); fm.matrixAutoUpdate = false; scene.add(fm);
-    const sea = new Mesh(new PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x27424c, roughness: 0.22, metalness: 0.35 })); sea.position.y = -4.5; sea.matrixAutoUpdate = false; sea.updateMatrix(); scene.add(sea);
+    const water = new MeshStandardMaterial({ color: 0x1d4650, roughness: 0.12, metalness: 0.25 });
+    water.onBeforeCompile = (s) => {
+      s.uniforms.uT = this.t; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSea;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uT; varying vec3 vSea; vec2 wv(vec2 p, vec2 d, float f, float s, float a){ return d * cos(dot(p, d) * f + uT * s) * a; }')
+        .replace('#include <normal_fragment_maps>', `float sd = length(vViewPosition); vec2 sp = vSea.xz + 2.0 * sin(vSea.zx * 0.13 + uT * 0.3);
+          vec2 g = wv(sp, vec2(0.8, 0.6), 0.35, 1.1, 0.045) + wv(sp, vec2(-0.5, 0.86), 0.62, 1.5, 0.045) + wv(sp, vec2(0.97, -0.24), 1.3, 2.1, 0.05) * exp(-sd * 0.006) + wv(sp, vec2(-0.7, -0.7), 2.9, 3.0, 0.06) * exp(-sd * 0.02) + wv(sp, vec2(0.2, 0.98), 5.3, 4.2, 0.05) * exp(-sd * 0.05);
+          normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz / length(viewMatrix[0].xyz) * mix(1.0, 0.2, smoothstep(40.0, 500.0, sd)));`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.1, 0.34, smoothstep(60.0, 900.0, length(vViewPosition)));');
+    };
+    const sea = new Mesh(new PlaneGeometry(5000, 5000).rotateX(-Math.PI / 2), water); sea.position.y = -4.5; sea.matrixAutoUpdate = false; sea.updateMatrix(); scene.add(sea);
     const bg = new BufferGeometry(); bg.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, -0.18, 0, 0, 0.16, 0.42, 0.06, 0.05, 0, 0, 0.16, 0, 0, -0.18, -0.42, 0.06, 0.05]), 3));
     this.birds = new InstancedMesh(bg, new MeshBasicMaterial({ color: new Color(0x2e2f33), side: DoubleSide }), 40); this.birds.frustumCulled = false; scene.add(this.birds);
     const spots = [g.blockCenter(6, 7), g.blockCenter(5, 6), g.blockCenter(2, 4), g.blockCenter(9, 10)];
@@ -28,7 +43,7 @@ export class CitySystem {
   }
   private m = new Matrix4(); private q = new Quaternion(); private one = V(1, 1, 1);
   update(dt: number) {
-    const P = this.g.player.pos;
+    const P = this.g.player.pos; this.t.value += dt;
     this.flock.forEach((b, i) => {
       if (b.p.distanceTo(P) < 7) b.scared = 8;
       b.scared -= dt; b.ph += dt * (b.p.y > 0.1 ? 13 : 2);

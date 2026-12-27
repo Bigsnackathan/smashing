@@ -21,7 +21,7 @@ export class Effects {
   maxPuffs: number;
 
   constructor(private g: Game, scale: number) {
-    this.maxPuffs = Math.round(150 * scale);
+    this.maxPuffs = Math.round(210 * scale);
     const maxBits = Math.round(420 * scale);
     const cv = document.createElement('canvas'); cv.width = cv.height = 128;
     const c = cv.getContext('2d')!;
@@ -66,6 +66,10 @@ export class Effects {
       if (this.puffs.length < this.maxPuffs) this.puffs.push(e); else this.puffs[this.puffI++ % this.maxPuffs] = e;
     }
   }
+  /** The wall of dust that rolls out of a collapse and hangs in the street for a while. */
+  cloud(p: Vector3, r: number, mat: Mat) {
+    const n = this.g.perf.tier ? 16 : 6; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 + Math.random() * 0.4, d = r * (0.3 + Math.random() * 0.5), out = 5 + Math.random() * r * 0.55; const e = { p: p.clone().add(V(Math.cos(a) * d, 1 + Math.random() * 3, Math.sin(a) * d)), v: V(Math.cos(a) * out, 0.8 + Math.random() * 2, Math.sin(a) * out), age: 0, life: 7 + Math.random() * 7, r0: r * 0.28, r1: r * (0.65 + Math.random() * 0.5), c: new Color(DUST[mat]).lerp(new Color(0xb9ab98), 0.5), a: 0.62 }; if (this.puffs.length < this.maxPuffs) this.puffs.push(e); else this.puffs[this.puffI++ % this.maxPuffs] = e; }
+  }
   private bit(p: Vector3, v: Vector3, s: number, flat: number, glass: boolean, life: number) {
     const max = this.rocks.instanceMatrix.count;
     if (this.bits.length >= max) this.bits.shift();
@@ -88,6 +92,11 @@ export class Effects {
     for (let i = 0; i < 9; i++) this.dust(p, 1, r * 0.55, V((Math.random() - 0.5) * 1.2, 0.7, (Math.random() - 0.5) * 1.2), 'metal', i < 5 ? 0xff9a3c : 0x3a3532, 0.9);
     this.chips(p, V(0, 6, 0), 18, 0.12, 'metal', 1); this.ring(p, r * 1.6, 0.4);
   }
+  /** Something enormous hits the water. */
+  splash(p: Vector3, r: number) {
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; this.dust(p.clone().add(V(Math.cos(a) * r * 0.5, 0, Math.sin(a) * r * 0.5)), 1, 1.6 + r * 0.25, V(Math.cos(a) * 0.5, 2.6, Math.sin(a) * 0.5), 'glass', 0xe8f2f6, 0.8); }
+    this.ring(p, r * 2.4, 1.4);
+  }
   jet(p: Vector3) { this.jets.push({ p: p.clone(), t: 25 }); }
 
   private m = new Matrix4(); private q = new Quaternion(); private sv = new Vector3(); private col = new Color();
@@ -103,7 +112,7 @@ export class Effects {
     const order = this.puffs.map((e) => ({ e, d: e.p.distanceToSquared(eye) })).sort((a, b) => b.d - a.d);
     for (const { e } of order) {
       const k = e.age / e.life, drag = Math.exp(-2.4 * dt); e.v.multiplyScalar(drag); e.p.addScaledVector(e.v, dt); e.p.y += dt * 0.25;
-      if (e.p.y < 0.2) e.p.y = 0.2;
+      { const y = this.g.terrain.base(e.p.x, e.p.z) + 0.2; if (e.p.y < y) e.p.y = Math.max(y, -4.3); }
       const r = e.r0 + (e.r1 - e.r0) * Math.sqrt(k), near = clamp((e.p.distanceTo(eye) - r * 0.25) / 1.5, 0.12, 1);
       this.pData.setXYZW(n, e.p.x, e.p.y, e.p.z, r * 2);
       this.pCol.setXYZW(n, e.c.r, e.c.g, e.c.b, Math.min(1, k * 9) * (1 - k) * e.a * near); n++;
@@ -113,7 +122,7 @@ export class Effects {
     for (let i = this.bits.length - 1; i >= 0; i--) {
       const e = this.bits[i]; e.life -= dt;
       if (e.life <= 0) { this.bits.splice(i, 1); continue; }
-      const fl = e.p.y < 6 ? this.g.ground.heightAt(e.p.x, e.p.z) + 0.02 : 0.02;
+      const fl = this.g.ground.heightAt(e.p.x, e.p.z) + 0.02;
       if (e.p.y > fl || e.v.y > 0) {
         e.v.y -= 13 * dt; e.p.addScaledVector(e.v, dt);
         if (e.p.y <= fl) { e.p.y = fl; e.v.multiplyScalar(0.35); e.v.y = Math.abs(e.v.y) > 0.6 ? Math.abs(e.v.y) : 0; e.w.multiplyScalar(0.4); if (!e.v.y && e.glass) { e.q.setFromAxisAngle(V(1, 0, 0), -Math.PI / 2 + 0.1); e.w.set(0, 0, 0); } }

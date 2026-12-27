@@ -7,6 +7,45 @@ const setup = async (o) => { const g = await open(o); await g.ev(() => {
   window.go = (s) => { const t = game.transform; t.stage = s; t.shirtTear = s ? 1.1 : 0; t.pantsTear = s * 0.35; game.scaling.power = s; game.scaling.scale = [1, 1.359, 1.718][s]; };
 }); return g; };
 const suites = {
+  async clap() {
+    const g = await setup({ width: 900, height: 506 }), res = [];
+    for (const [i, hold] of [[0, 0], [1, 30], [2, 62]]) {
+      await g.ev((i) => { go(2); game.combat.maxEnemies = 0; const L = game.city.structures.filter((s) => s.spec.kind === 'building' && s.spec.ny === 7 && s.spec.y === 0 && Math.abs(s.spec.x) < 300); window.S = L[i * 3]; game.player.teleport(S.spec.x, 0.1, S.spec.z + S.d / 2 + 9); game.desktop.yaw = 0; game.desktop.pitch = 0.12; window.T0 = game.destruct.tonnes; log.glass = 0; }, i);
+      await g.run(20); await g.ev(() => key('KeyC', 1)); await g.run(Math.max(1, hold)); await g.ev(() => key('KeyC', 0)); const a = await g.run(20); if (i === 2) await g.shot('clap_wave', ...(await g.ev(() => { const q = game.player.pos; return [[q.x + 13, 5, q.z + 9], [q.x - 2, 4, q.z - 9]]; })), 60);
+      const b = await g.run(50); res.push(await g.ev(([hold, a, b]) => ({ hold, v: +game.clap.last.speed.toFixed(1), k: +game.clap.last.k.toFixed(2), reach: +game.clap.last.reach.toFixed(0), t: +(game.destruct.tonnes - T0).toFixed(1), glass: log.glass, ms: Math.max(a, b) }), [hold, a.max, b.max]));
+      if (i === 2) { await g.run(100); await g.shot('clap_after', ...(await g.ev(() => { const q = game.player.pos; return [[q.x + 13, 9, q.z + 14], [q.x - 2, 6, q.z - 9]]; })), 60); }
+    }
+    check('a faster slap is a stronger clap', res[0].k < res[1].k && res[1].k < res[2].k, res.map((r) => [r.v, r.k])); check('it reaches further', res[0].reach < res[1].reach && res[1].reach < res[2].reach, res.map((r) => r.reach)); check('it breaks far more', res[2].t > res[1].t && res[2].t > res[0].t * 4 + 20, res.map((r) => [r.t, r.glass, r.ms]));
+    check('no hole is left in the road', await g.ev(() => { for (let i = 0; i < 40; i++) game.ground.fissure(game.player.pos.clone(), game.player.pos.clone().set(Math.cos(i), 0, Math.sin(i)), 30, 1.4); run(80); return [...game.ground.ranges.values()].every((r) => r.count > 0) && game.ground.ranges.size > 3; }), await g.ev(() => [game.ground.ranges.size, +game.shards.load.toFixed(2)]));
+    check('the slowest clap still rattles something', res[0].glass > 0 || res[0].t > 0);
+    return g;
+  },
+  async world() {
+    const g = await setup({ width: 900, height: 506 });
+    const spots = { hill: [-500, 14], base: [745, 40], forest: [40, -1150], bridge: [2, -640] };
+    for (const [n, [x, z]] of Object.entries(spots)) { await g.ev(([x, z, b]) => { go(1); game.combat.maxEnemies = 0; game.player.teleport(x, b ? 31 : game.ground.heightAt(x, z) + 1, z); }, [x, z, n === 'bridge']); await g.run(80); const q = await g.ev(() => ({ y: +game.player.pos.y.toFixed(1), on: game.player.grounded })); check(`you can stand on the ${n}`, q.on && q.y > 1.5, q); }
+    // Bring down a bridge tower
+    await g.ev(() => { go(2); game.player.teleport(4, 40, -600); }); await g.run(60); await g.ev(() => { for (const p of game.landmarks.list) if (p.name === 'bridge' && p.h.y > 6 && Math.abs(p.c.z + 560) < 2 && p.c.y < 40) game.landmarks.strike(p.c.clone(), p.c.clone().set(0, 0, 1), 1e7, true, 1); });
+    const r = await g.run(90); await g.shot('bridge_fall', [90, 45, -470], [0, 30, -620], 62); const r2 = await g.run(240); await g.shot('bridge_fallen', [90, 45, -470], [0, 20, -620], 62);
+    check('cutting a tower brings the bridge down', await g.ev(() => game.landmarks.broken > 12), { broken: await g.ev(() => game.landmarks.broken), ms: [r.avg, r.max, r2.max] });
+    // Desert arch
+    await g.ev(() => { game.player.teleport(600, 6, -30); }); await g.run(40); await g.ev(() => { const a = game.landmarks.list.filter((p) => p.name === 'rock' && !p.gone && Math.hypot(p.c.x - 600, p.c.z + 66) < 34 && p.c.y < 14); window.B0 = game.landmarks.broken; for (const p of a.slice(0, 2)) game.landmarks.strike(p.c.clone(), p.c.clone().set(1, 0, 0), 1e7, true, 1); }); await g.run(70); await g.shot('arch_fall', [560, 14, -20], [600, 14, -70], 62);
+    check('a stone arch comes down', await g.ev(() => game.landmarks.broken - B0 > 3), await g.ev(() => game.landmarks.broken - B0));
+    // Water
+    await g.ev(() => { game.player.teleport(200, 5, -600); }); await g.run(150); const w = await g.ev(() => game.player.pos.y); check('the bay holds you at the surface', w < -4 && w > -9, +w.toFixed(1));
+    const d = await g.ev(() => ['hill'].map(() => 0) && [[-500, 14], [745, 40], [40, -1150], [2, 40]].map(([x, z]) => { game.player.teleport(x, game.ground.heightAt(x, z) + 1, z); run(3); game.render.renderer.shadowMap.needsUpdate = true; game.draw(); const i = game.render.renderer.info.render; return [i.calls, Math.round(i.triangles / 1000)]; }));
+    console.log('  calls, thousand triangles', JSON.stringify(d)); return g;
+  },
+  async army() {
+    const g = await setup({ width: 900, height: 506 });
+    await g.ev(() => { go(2); game.combat.maxEnemies = 0; game.player.teleport(730, 3, 42); game.desktop.yaw = -1.4; }); await g.run(40); check('the base wakes up', await g.ev(() => game.military.units.filter((u) => u.kind === 'tank').length >= 2 && game.military.units.some((u) => u.kind === 'heli')), await g.ev(() => game.military.units.length));
+    for (let i = 0; i < 6; i++) await g.run(90); const s = await g.ev(() => ({ shell: log.shell, rocket: log.rocket, shots: log.enemyShot, hp: Math.round(game.player.health), boom: log.explosion })); check('tanks and helicopters fight back', s.shell > 0 && s.rocket > 0, s);
+    const tk = await g.ev(() => { const u = game.military.units.find((u) => u.kind === 'tank' && !u.dead), q = u.body.pos; game.player.teleport(q.x + 14, q.y + 1, q.z); return [q.x, q.y, q.z]; }); await g.run(6); await g.shot('tank', [tk[0] + 9, tk[1] + 3, tk[2] + 9], [tk[0], tk[1] + 1, tk[2]], 55);
+    const h = await g.ev(() => { const u = game.military.units.find((u) => u.kind === 'heli' && !u.dead)?.body.pos; return u && [u.x, u.y, u.z]; }); if (h) await g.shot('heli', [h[0] + 10, h[1] - 2, h[2] + 10], h, 55);
+    await g.ev(() => { window.U = game.military.units.find((u) => u.kind === 'tank' && !u.dead); const q = U.body.pos; game.player.teleport(q.x, q.y + 0.4, q.z + 9); game.desktop.yaw = 0; game.desktop.pitch = -0.1; run(2); const p = game.player; game.clap.fire(p.eye.clone(), p.gaze.clone().set(0, -0.05, -1), 9); }); await g.run(30); check('a full clap flips a tank', await g.ev(() => U.dead), await g.ev(() => [U.body.armor, +U.body.pos.y.toFixed(1)]));
+    await g.ev(() => { const p = game.player.pos; const f = p.clone().set(p.x, p.y + 2, p.z - 40); game.military.fire(f, p.clone().setY(p.y + 2).sub(f).setLength(60), 5, 20, false); game.clap.fire(game.player.eye.clone(), p.clone().set(0, 0, -1), 9); }); await g.run(24); check('a clap turns shells around', await g.ev(() => game.military.shells.some((s) => s.mine) || game.military.shells.length === 0));
+    await g.run(120); return g;
+  },
   async transform() {
     const g = await setup({ width: 480, height: 270 }), st = () => g.ev(() => ({ stage: game.transform.stage, h: +game.scaling.height.toFixed(2), eye: +(game.player.eye.y - game.player.pos.y).toFixed(2), shirt: game.transform.shirtTear, pants: game.transform.pantsTear }));
     await g.ev(() => tap('KeyT')); await g.run(60); check('a short press does nothing', (await st()).stage === 0);
@@ -50,7 +89,7 @@ const suites = {
   },
   async activities() {
     const g = await setup({ width: 480, height: 270 });
-    const a = await g.ev(async () => { const t = performance.now(); game.audio.start(); const ms = Math.round(performance.now() - t); const s = game.audio.snd; const bad = Object.keys(s).filter((k) => { const d = s[k].getChannelData(0); let m = 0; for (const x of d) { if (!Number.isFinite(x)) return true; m = Math.max(m, Math.abs(x)); } return m < 0.05 || m > 1; }); return { n: Object.keys(s).length, bad, ms }; }); check('every sound is synthesised and clean', a.n >= 28 && !a.bad.length, a);
+    const a = await g.ev(async () => { const t = performance.now(); game.audio.start(); const ms = Math.round(performance.now() - t); for (let i = 0; i < 100 && game.audio.recorded < 60; i++) await new Promise((r) => setTimeout(r, 50)); const s = Object.fromEntries(Object.entries(game.audio.snd).flatMap(([k, l]) => l.map((b, i) => [k + i, b]))); const bad = Object.keys(s).filter((k) => { const d = s[k].getChannelData(0); let m = 0; for (const x of d) { if (!Number.isFinite(x)) return true; m = Math.max(m, Math.abs(x)); } return m < 0.05 || m > 1.15; }); return { n: Object.keys(s).length, real: game.audio.recorded, bad, ms }; }); check('real recordings load and every sound is clean', a.real === 60 && !a.bad.length, a);
     for (const id of ['wreck', 'rings', 'brawl', 'toss', 'blur']) { await g.ev((id) => { const d = game.challenges.defs.find((q) => q.id === id); go(d.stage); game.challenges.stand = 0; game.player.teleport(d.at.x, 0.1, d.at.z); }, id); await g.run(110); check(`${id} starts from its beacon`, await g.ev((id) => game.challenges.active?.id === id, id), await g.ev(() => game.challenges.line()));
       if (id === 'blur' || id === 'rings') { await g.ev(() => { window.K = setInterval(() => {}, 1e9); }); for (let i = 0; i < 12; i++) { if (!(await g.ev(() => { const c = game.challenges; if (!c.active) return false; const p = c.pts[c.pts.length - c.left]; game.player.teleport(p.x, p.y - 1, p.z); return true; }))) break; await g.run(3); } check(`${id} can be won`, await g.ev(() => !game.challenges.active)); }
       else { await g.ev(() => { game.input.menu = true; game.challenges.update(0, 0); }); check(`${id} can be dropped`, await g.ev(() => !game.challenges.active)); } await g.run(10); }
@@ -72,6 +111,8 @@ const suites = {
     await btn('R', 'b-button', 1); await adv(0.2); await btn('R', 'b-button', 0); await adv(0.5); check('B is slow motion', (await g.ev(() => game.slowmo.world)) < 0.3); await btn('R', 'b-button', 1); await adv(0.2); await btn('R', 'b-button', 0); await adv(0.5);
     await g.ev(() => { go(2); const S = game.city.structures.find((s) => s.spec.kind === 'building' && s.spec.ny === 7); game.player.teleport(S.spec.x + 1, 0.1, S.spec.z + S.d / 2 + 1.25); game.player.yaw = 0; }); await adv(0.3); await g.ev(async () => { for (let i = 0; i <= 10; i++) { R.position.set(0.2, 1.35, -0.15 - 0.055 * i); const f = game.time; while (game.time === f) await new Promise((r) => setTimeout(r, 1)); } }); await adv(0.3); check('a real swing breaks a wall', (await g.ev(() => game.destruct.tonnes)) > 1, await g.ev(() => +game.destruct.tonnes.toFixed(1)));
     await g.ev(() => { go(1); const c = game.blockCenter(5, 6); game.player.teleport(c.x, 0.1, c.z + 4); game.player.yaw = 0; R.position.set(0.2, 1.0, -0.45); window.k = game.props.spawn('barrel', c.x + 0.27, 0, c.z + 3.3, 0, 1); }); await g.ev(() => { R.position.set(0.2, 0.5, -0.45); }); await adv(0.4); await btn('R', 'squeeze', 1); await adv(0.3); await g.ev(() => R.position.set(0.2, 1.5, -0.45)); await adv(0.6); check('grip picks things up', await g.ev(() => !!game.interact.held(1)), await g.ev(() => +k.pos.y.toFixed(2))); await btn('R', 'squeeze', 0); await adv(0.2); check('and lets go', await g.ev(() => !game.interact.held(1)));
+    const slap = async (v) => { await g.ev(() => { go(2); L.position.set(-0.5, 1.3, -0.4); R.position.set(0.5, 1.3, -0.4); }); await adv(0.7); await g.ev(async (v) => { let x = 0.5, t = game.time; while (x > 0.05) { while (game.time === t) await new Promise((r) => setTimeout(r, 1)); x = Math.max(0.05, x - (v / 2) * (game.time - t)); t = game.time; L.position.set(-x, 1.3, -0.4); R.position.set(x, 1.3, -0.4); } }, v); await adv(0.25); return g.ev(() => ({ ...game.clap.last })); };
+    const soft = await slap(3), hard = await slap(7.5); check('slapping real controllers together faster claps harder', soft.k > 0 && hard.k > soft.k * 2 && hard.reach > soft.reach * 1.3, [soft, hard].map((q) => [+q.speed.toFixed(1), +q.k.toFixed(2), Math.round(q.reach)]));
     await g.ev(() => D.activeSession?.end?.()); await g.page.waitForTimeout(300); check('leaving VR returns to the start page', await g.ev(() => !game.vr.active && game.paused)); return g;
   },
 };

@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import type { Game } from '../core/Game';
-import { V, clamp, damp, lerp, type Mat } from '../core/util';
+import { V, clamp, damp, lerp, smooth, type Mat } from '../core/util';
+import { loadRecordings } from './Recordings';
 import { makeImpulse, makeSounds } from './Synth';
 
 const HIT: Record<Mat, string> = { concrete: 'concrete', brick: 'concrete', wood: 'wood', metal: 'metal', glass: 'glass', asphalt: 'concrete', flesh: 'thud', dirt: 'thud' };
@@ -11,7 +12,9 @@ interface Loop { src: AudioBufferSourceNode; gain: GainNode; pan?: PannerNode }
  * a delay for the speed of sound, so far-off collapses are seen before they are heard.
  */
 export class AudioSystem {
-  ctx: AudioContext | null = null; private snd: Record<string, AudioBuffer> = {}; private master!: GainNode; private lp!: BiquadFilterNode; private verb!: GainNode;
+  ctx: AudioContext | null = null; private snd: Record<string, AudioBuffer[]> = {}; private real = new Set<string>(); private deaf = 0;
+  /** How many real recordings have replaced synthesised sounds. */
+  recorded = 0; private master!: GainNode; private lp!: BiquadFilterNode; private verb!: GainNode;
   private voices = 0; private last: Record<string, number> = {}; private rate = 1; private loops: Record<string, Loop> = {};
   readonly played: Record<string, number> = {};
   constructor(private g: Game) { this.wire(); }
@@ -21,25 +24,30 @@ export class AudioSystem {
     if (this.ctx) { this.ctx.resume(); return; }
     const C = (window as any).AudioContext; if (!C) return;
     const c: AudioContext = (this.ctx = new C({ latencyHint: 'interactive' }));
-    this.snd = makeSounds(c);
+    for (const [k, b] of Object.entries(makeSounds(c))) this.snd[k] = [b];
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 6; comp.attack.value = 0.002; comp.release.value = 0.22;
     this.master = c.createGain(); this.master.gain.value = 0.85; this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 20000;
     const conv = c.createConvolver(); conv.buffer = makeImpulse(c); this.verb = c.createGain(); this.verb.gain.value = 0.5;
     this.verb.connect(conv).connect(this.lp); this.lp.connect(comp).connect(this.master).connect(c.destination);
     for (const [n, v] of [['city', 0.16], ['wind', 0], ['rumble', 0]] as const) this.loops[n] = this.loop(n, v);
+    loadRecordings(c, (n, b) => {
+      this.recorded++; if (this.real.has(n)) this.snd[n].push(b); else { this.real.add(n); this.snd[n] = [b]; }
+      const l = this.loops[n]; if (l) { l.src.stop(); this.loops[n] = this.loop(n, l.gain.gain.value, !!l.pan); }
+      if (n === 'forest' || n === 'waves') this.loops[n] = this.loop(n, 0); if (n === 'rotor' || n === 'tank') this.loops[n] = this.loop(n, 0, true);
+    });
     this.loops.siren = this.loop('siren', 0, true); for (let i = 0; i < 3; i++) this.loops['engine' + i] = this.loop('engine', 0, true);
   }
   private loop(n: string, v: number, pos = false): Loop {
-    const c = this.ctx!, src = c.createBufferSource(), gain = c.createGain(); src.buffer = this.snd[n]; src.loop = true; gain.gain.value = v; src.connect(gain);
+    const c = this.ctx!, src = c.createBufferSource(), gain = c.createGain(); src.buffer = this.snd[n][0]; src.loop = true; gain.gain.value = v; src.connect(gain);
     let pan: PannerNode | undefined; if (pos) { pan = c.createPanner(); pan.panningModel = 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 5; pan.rolloffFactor = 1.3; gain.connect(pan).connect(this.lp); } else gain.connect(this.lp);
     src.start(); return { src, gain, pan };
   }
   play(name: string, p: Vector3 | null, vol: number, rate = 1, gap = 0.04) {
     this.played[name] = (this.played[name] ?? 0) + 1;
-    const c = this.ctx; if (!c || !this.snd[name]) return;
+    const c = this.ctx; const set = this.snd[name]; if (!c || !set) return;
     const t = performance.now() / 1000; if (t - (this.last[name] ?? 0) < gap || this.voices > (this.g.perf.tier ? 40 : 22)) return; this.last[name] = t;
     const d = p ? p.distanceTo(this.g.player.eye) : 0; if (vol / (1 + d * 0.06) < 0.02) return;
-    const src = c.createBufferSource(), g = c.createGain(); src.buffer = this.snd[name]; src.playbackRate.value = rate * (0.93 + Math.random() * 0.14) * this.rate; g.gain.value = vol; src.connect(g);
+    const src = c.createBufferSource(), g = c.createGain(); src.buffer = set[Math.floor(Math.random() * set.length)]; src.playbackRate.value = rate * (0.93 + Math.random() * 0.14) * this.rate; g.gain.value = vol; src.connect(g);
     let end: AudioNode = g;
     if (p) {
       if (d > 14) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = clamp(16000 * Math.exp(-d / 75), 300, 16000); end.connect(f); end = f; }
@@ -63,7 +71,10 @@ export class AudioSystem {
     bus.on('footstep', (e) => { if (e.stage > 0.6) { const k = clamp(e.stage / 2, 0, 1); P('stomp', e.p, 0.22 + k * 0.5, 1.5 - k * 0.65); this.g.haptics.pulse('both', 0.05 + k * 0.17, 30); } else P('step', e.p, 0.16 + Math.min(0.2, e.speed * 0.03), 1.05); });
     bus.on('jump', (e) => (e.power > 0 ? P('launch', e.p, 0.6 + e.power * 0.3, 1.15 - e.power * 0.15) : P('step', e.p, 0.3, 0.8)));
     bus.on('land', (e) => { if (e.stage > 0.5) { P('boom', e.p, clamp(e.speed / 26, 0.25, 1.4), 1.25 - e.stage * 0.2); P('concrete', e.p, clamp(e.speed / 34, 0.1, 1.1), 0.9); } else P('step', e.p, 0.5, 0.7); });
-    bus.on('shock', (e) => { if (e.kind === 'clap') P('explosion', e.p, 1, 1.5); });
+    bus.on('clap', (e) => { // three weights of the same clap, crossfaded by how hard the hands met
+      P('palm', e.p, 0.9, 1.1 - e.k * 0.45); if (e.k <= 0) return; const L = clamp((e.k - 0.45) / 0.4, 0, 1), M = clamp(1 - Math.abs(e.k - 0.5) / 0.4, 0, 1), S = clamp(1.2 - e.k * 1.6, 0, 1);
+      if (S) P('clapS', e.p, S, 1); if (M) P('clapM', e.p, 1.1 * M, 1.05 - e.k * 0.1); if (L) { P('clapL', e.p, 1.7 * L, 1.12 - e.k * 0.2); this.deaf = L; } });
+    bus.on('splash', (e) => P('splash', e.p, clamp(0.4 + e.size * 0.08, 0, 1.3), clamp(1.3 - e.size * 0.05, 0.6, 1.2), 0.12)); bus.on('shell', (e) => P('cannon', e.p, 1.3, 1)); bus.on('rocket', (e) => P('rocket', e.p, 1, 1)); bus.on('ko', () => { if (sc.power > 1.5 && Math.random() < 0.25) P('roar', null, 0.6, 0.9, 6); });
     bus.on('grab', (e) => P(e.mass > 400 ? 'metal' : 'step', this.g.player.hands[e.hand].world, 0.4, e.mass > 400 ? 0.7 : 0.8));
     bus.on('throwObj', (e) => { P('whoosh', e.p, clamp(0.3 + e.speed * 0.02, 0, 1), clamp(1.4 - e.mass / 3000, 0.5, 1.4)); if (e.mass > 600) P('grunt', null, 0.5, 0.75); });
     bus.on('punchHit', (e) => { if (sc.power < 0.5) P('thud', e.p, 0.5, 1.4); });
@@ -80,14 +91,15 @@ export class AudioSystem {
   private f = V(); private u = V();
   update(raw: number) {
     const c = this.ctx; if (!c) return;
-    const { player: p, slowmo, traffic, structural } = this.g; this.rate = lerp(0.45, 1, slowmo.world); this.lp.frequency.value = lerp(900, 20000, slowmo.world ** 1.5);
+    const { player: p, slowmo, traffic, structural } = this.g; this.rate = lerp(0.45, 1, slowmo.world); this.deaf = Math.max(0, this.deaf - raw * 0.7); this.lp.frequency.value = lerp(900, 20000, slowmo.world ** 1.5) * (1 - 0.93 * smooth(0, 0.8, this.deaf)); // your ears ring after a full clap
     const l = c.listener as any; this.f.copy(p.gaze); this.u.set(0, 1, 0).applyQuaternion(p.headQuat);
     if (l.positionX) { l.positionX.value = p.eye.x; l.positionY.value = p.eye.y; l.positionZ.value = p.eye.z; l.forwardX.value = this.f.x; l.forwardY.value = this.f.y; l.forwardZ.value = this.f.z; l.upX.value = this.u.x; l.upY.value = this.u.y; l.upZ.value = this.u.z; } else { l.setPosition?.(p.eye.x, p.eye.y, p.eye.z); l.setOrientation?.(this.f.x, this.f.y, this.f.z, 0, 1, 0); }
     const to = (n: string, v: number, r = 1) => { const q = this.loops[n]; if (!q) return; q.gain.gain.value += (v - q.gain.gain.value) * damp(6, raw); q.src.playbackRate.value = r * this.rate; };
-    const v = p.vel.length(); to('wind', clamp((v - 6) / 38, 0, 1) * 0.85, 0.7 + v * 0.012); to('city', 0.16); to('rumble', clamp(structural.blocks.length * 0.4 + this.g.jump.charge * 0.35 + (this.g.transform.busy ? 0.5 : 0), 0, 0.9), 0.8 + this.g.jump.charge * 0.5);
+    const v = p.vel.length(); to('wind', clamp((v - 6) / 38, 0, 1) * 0.85, 0.7 + v * 0.012); const inCity = clamp(1.15 - Math.max(Math.abs(p.pos.x), Math.abs(p.pos.z)) / 620, 0, 1); to('city', this.real.has('city') ? 0.3 * inCity : 0.16); to('forest', clamp((-p.pos.z - 960) / 60, 0, 1) * 0.5); to('waves', clamp((-p.pos.z - 330) / 90, 0, 1) * clamp((p.pos.z + 1040) / 60, 0, 1) * 0.35); to('rumble', clamp(structural.blocks.length * 0.4 + this.g.jump.charge * 0.35 + (this.g.transform.busy ? 0.5 : 0), 0, 0.9), 0.8 + this.g.jump.charge * 0.5);
     const at = (n: string, q: Vector3) => { const k = this.loops[n]?.pan; if (k) { k.positionX.value = q.x; k.positionY.value = q.y; k.positionZ.value = q.z; } };
     const near = [...traffic.cars].sort((a, b) => a.prop.pos.distanceToSquared(p.eye) - b.prop.pos.distanceToSquared(p.eye));
     for (let i = 0; i < 3; i++) { const q = near[i]; if (q) { at('engine' + i, q.prop.pos); to('engine' + i, 0.3, 0.8 + q.v * 0.06); } else to('engine' + i, 0); }
+    for (const [k, n, v] of [['heli', 'rotor', 0.9], ['tank', 'tank', 0.7]] as const) { const u = this.g.military.units.filter((x) => !x.dead && x.kind === k).sort((a, b) => a.body.pos.distanceToSquared(p.eye) - b.body.pos.distanceToSquared(p.eye))[0]; if (u) { at(n, u.body.pos); to(n, v, k === 'tank' ? 0.85 + Math.abs(u.v) * 0.05 : 1); } else to(n, 0); }
     const s = near.find((q) => q.service); if (s) { at('siren', s.prop.pos); to('siren', s.parked > 6 ? 0 : 0.5); } else to('siren', 0);
   }
 }

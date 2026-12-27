@@ -47,6 +47,8 @@ export class SuperSpeedSystem {
       this.g.haptics.pulse('both', 1, 140); p.shake = Math.min(1.4, p.shake + 0.8);
       if (n) p.vel.multiplyScalar(clamp(1 - 0.24 / s.power, 0.6, 0.94));
       this.hitCool = 0.06;
+    } else if (h.owner.type === 'landmark' && Math.abs(h.n.y) < 0.7) {
+      const at = c.clone().addScaledVector(d, h.t + r); this.g.landmarks.strike(at, d, s.mass * v * v * (2 + s.power * 3), true, 1); this.g.bus.emit('impact', { p: at, energy: s.mass * v * v, material: h.owner.ref.mat, byPlayer: true }); this.hitCool = 0.12;
     } else if (h.owner.type === 'prop') {
       this.g.props.hit(h.owner.ref, c.clone().addScaledVector(d, h.t), d, 0.5 * s.mass * v * v * 0.8, true);
       this.g.haptics.pulse('both', 0.8, 90); p.vel.multiplyScalar(0.93); this.hitCool = 0.05;

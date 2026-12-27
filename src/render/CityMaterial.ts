@@ -1,8 +1,24 @@
-import { DataTexture, DoubleSide, Material, MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, ShaderChunk, Texture } from 'three';
+import { DataTexture, DoubleSide, Material, MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, ShaderChunk, Texture, Vector3 } from 'three';
+import { L } from './TextureLab';
 
-// View space is scaled with the player's body, so fog distance must be converted back to world metres.
+// Aerial perspective: haze thins with height and glows toward the sun. View space is scaled with the
+// player's body, so distances are converted back to world metres first.
+export const SUN = new Vector3(-0.62, 0.40, 0.42).normalize();
+const v3 = (v: Vector3) => `vec3(${v.x.toFixed(4)},${v.y.toFixed(4)},${v.z.toFixed(4)})`;
+ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogRay;\n#endif';
 ShaderChunk.fog_vertex = `#ifdef USE_FOG
-  vFogDepth = - mvPosition.z / length( viewMatrix[0].xyz );
+  vFogRay = (transpose(mat3(viewMatrix)) * mvPosition.xyz) / dot(viewMatrix[0].xyz, viewMatrix[0].xyz);
+#endif`;
+ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
+  uniform vec3 fogColor; varying vec3 vFogRay; uniform float fogDensity;
+#endif`;
+ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  float fogD = length(vFogRay); vec3 fogR = vFogRay / max(fogD, 1e-4);
+  float fogY = max(cameraPosition.y + vFogRay.y * 0.5, 0.0);
+  float fogK = 1.0 - exp(-fogD * fogDensity * (0.35 + 0.65 * exp(-fogY * 0.012)) - pow(fogD * fogDensity * 0.55, 2.0));
+  float fogS = pow(max(dot(fogR, ${v3(SUN)}), 0.0), 5.0);
+  vec3 fogC = mix(mix(fogColor, vec3(0.52,0.62,0.74), 0.45), vec3(1.0,0.72,0.44), fogS * 0.85);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, clamp(fogK, 0.0, 0.96));
 #endif`;
 
 const BODY_GLSL = `
@@ -16,11 +32,41 @@ const BODY_GLSL = `
   }
 `;
 
+/** Relief from the texture itself: mortar, planks, cracks and pebbles catch the low sun. */
+const BUMP = `
+  if (glassMask < 0.5) {
+    float bs = 1.0/512.0; vec3 lw = vec3(0.35,0.5,0.15); float ly = floor(vLR.x + 0.5);
+    float b0 = dot(cityTexel.rgb, lw), bu = dot(texture(uCity, vec3(vCUv + vec2(bs,0.0), ly)).rgb, lw) - b0, bv = dot(texture(uCity, vec3(vCUv + vec2(0.0,bs), ly)).rgb, lw) - b0;
+    vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec2 du = dFdx(vCUv), dv = dFdy(vCUv); float dt = du.x*dv.y - du.y*dv.x;
+    float fade = 1.0 - smoothstep(0.002, 0.008, max(length(du), length(dv)));
+    if (abs(dt) > 1e-12 && fade > 0.01) { vec3 T = normalize((sx*dv.y - sy*du.y) * sign(dt)), Bt = normalize((sy*du.x - sx*dv.x) * sign(dt)); normal = normalize(normal - (T*bu + Bt*bv) * 3.2 * fade); }
+  } else normal = normalize(normal + 0.03*(vec3(h21(floor(vCUv*2.0)+vLR.y), h21(floor(vCUv*2.0)+7.0), 0.5)-0.5));`;
+
+/** Natural ground: four materials blended per vertex, rock projected from the side on cliffs. */
+export function terrainMaterial(tex: Texture): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ roughness: 0.96 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uCity = { value: tex };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTint; attribute vec4 aSplat; varying vec3 vT; varying vec4 vS; varying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = position; vT = aTint; vS = aSplat; vWP = position; vWN = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray uCity; varying vec3 vT; varying vec4 vS; varying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <map_fragment>', `
+        vec2 gu = vec2(vWP.x, -vWP.z) / 6.0; vec3 gc = vec3(0.0); float ry = vWP.y / 9.0;
+        if (vS.x > 0.01) gc += vS.x * texture(uCity, vec3(gu, ${L.SAND}.0)).rgb;
+        if (vS.y > 0.01) { vec3 an = abs(vWN); gc += vS.y * mix(texture(uCity, vec3(vWP.z/12.0, ry, ${L.REDROCK}.0)).rgb, texture(uCity, vec3(vWP.x/12.0, ry, ${L.REDROCK}.0)).rgb, smoothstep(-0.15, 0.15, an.z - an.x)); }
+        if (vS.z > 0.01) gc += vS.z * texture(uCity, vec3(gu, ${L.GRASS}.0)).rgb;
+        if (vS.w > 0.01) gc += vS.w * texture(uCity, vec3(gu, vWP.x < -380.0 ? ${L.DIRT}.0 : ${L.LITTER}.0)).rgb;
+        diffuseColor.rgb = gc * vT;`);
+  };
+  m.customProgramCacheKey = () => 'terrain';
+  return m;
+}
+
 /**
  * One material for every city surface: intact facades, ground, roofs, fractured shards and debris.
  * aData = (layer, random, body slot, -). Bodies are looked up in a texture so all debris is one draw call.
  */
-export function cityMaterial(tex: Texture, bodies: DataTexture | null): MeshStandardMaterial {
+export function cityMaterial(tex: Texture, bodies: DataTexture | null, detail = true): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ roughness: 0.92, metalness: 0, side: DoubleSide, envMapIntensity: 0.85 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uCity = { value: tex };
@@ -71,11 +117,12 @@ export function cityMaterial(tex: Texture, bodies: DataTexture | null): MeshStan
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5,0.58,0.64), glassMask);
         }
         if (!gl_FrontFacing && glassMask < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5,0.47,0.42), 0.75);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.06, glassMask);')
+      .replace('#include <normal_fragment_maps>', detail ? BUMP : 'if (glassMask > 0.5) normal = normalize(normal + 0.02*(vec3(h21(floor(vCUv*2.0)+vLR.y), h21(floor(vCUv*2.0)+7.0), 0.5)-0.5));')
+      .replace('#include <roughnessmap_fragment>', 'float cityLum = dot(cityTexel.rgb, vec3(0.33)); float roughnessFactor = mix(clamp(1.02 - cityLum*0.28, 0.55, 1.0), 0.05, glassMask);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = glassMask * 0.62;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += roomLight * glassMask;');
   };
-  m.customProgramCacheKey = () => (bodies ? 'city-b' : 'city');
+  m.customProgramCacheKey = () => ((bodies ? 'city-b' : 'city') + detail);
   return m;
 }
 

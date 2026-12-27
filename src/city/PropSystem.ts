@@ -12,6 +12,8 @@ export interface Prop {
   thrownAt: Vector3 | null; thrownByPlayer: boolean; explosive: boolean;
   /** Set while the traffic system drives it. */
   driven: boolean; lastHit: number;
+  /** Energy an armoured hull still shrugs off while it is being driven. */
+  armor: number;
 }
 const CELL = 40, WHITE = new Color(1, 1, 1);
 
@@ -35,8 +37,8 @@ export class PropSystem {
   }
   spawn(name: string, x: number, y: number, z: number, ry = 0, tint?: number): Prop {
     const type = this.types[name];
-    const color = name === 'barrel' ? new Color(tint === 1 ? 0xb8241a : 0x3a6ea5) : name === 'police' || name === 'ambulance' ? new Color(0xeceef0) : name === 'firetruck' ? new Color(0xb51d16) : tint === undefined ? WHITE.clone() : PAINTS[tint % PAINTS.length].clone();
-    const p: Prop = { id: this.all.length, name, type, pos: V(x, y + type.cy, z), quat: new Quaternion().setFromAxisAngle(UP, ry), color, body: null, anchored: type.anchor > 0, hp: type.vehicle ? 1 : type.hp, slot: -1, lod: name, cell: '', unique: null, gone: false, held: false, burning: 0, thrownAt: null, thrownByPlayer: false, explosive: (name === 'barrel' && tint === 1) || name === 'tank', driven: false, lastHit: -9 };
+    const color = name === 'barrel' ? new Color(tint === 1 ? 0xb8241a : 0x3a6ea5) : name === 'police' || name === 'ambulance' ? new Color(0xeceef0) : name === 'firetruck' ? new Color(0xb51d16) : name === 'boulder' ? new Color(tint === 1 ? 0x77756c : 0xb0683f) : name === 'jeep' ? new Color(0x8c7a55) : tint === undefined ? WHITE.clone() : PAINTS[tint % PAINTS.length].clone();
+    const p: Prop = { id: this.all.length, name, type, pos: V(x, y + type.cy, z), quat: new Quaternion().setFromAxisAngle(UP, ry), color, body: null, anchored: type.anchor > 0, hp: type.vehicle ? 1 : type.hp, slot: -1, lod: name, cell: '', unique: null, gone: false, held: false, burning: 0, thrownAt: null, thrownByPlayer: false, explosive: (name === 'barrel' && tint === 1) || name === 'tank', driven: false, lastHit: -9, armor: 0 };
     this.all.push(p); this.place(p); this.timer = 0;
     return p;
   }
@@ -87,6 +89,7 @@ export class PropSystem {
     if (p.gone) return;
     const t = p.type;
     if (p.anchored && energy < t.anchor) { if (energy > 200) this.g.bus.emit('impact', { p: at, energy, material: t.mat, byPlayer }); return; }
+    if (p.armor > 0 && p.driven && (p.armor -= energy) > 0) { this.g.bus.emit('vehicleHit', { p: at.clone(), energy }); this.dentProp(p, at, dir, energy); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), 6, 0.08, 'metal'); return; }
     const b = this.loosen(p);
     this.g.bus.emit(t.vehicle ? 'vehicleHit' : 'impact', { p: at.clone(), energy, material: t.mat, byPlayer } as any);
     if (push && !p.held) {
@@ -134,7 +137,7 @@ export class PropSystem {
     this.g.fx.explosion(at, r);
     this.g.bus.emit('explosion', { p: at, r });
     this.g.destruct.strike(at, V(0, 0.4, 0), r * 26000, true, r * 0.42);
-    if (at.y < 2.5) this.g.ground.crater(at, r * 0.42, 0.35);
+    if (at.y - this.g.ground.heightAt(at.x, at.z) < 2.5) this.g.ground.crater(at, r * 0.42, 0.35);
     this.blast(at, r * 1.5, r * 1.9, true, p);
     this.g.combat.blast(at, r * 1.5, r * 1.6);
     const d = this.g.player.pos.distanceTo(at); if (d < r * 1.4) this.g.player.hurt((1 - d / (r * 1.4)) * 60, this.g.player.pos.clone().sub(at).normalize());
@@ -173,7 +176,7 @@ export class PropSystem {
       if (sp < (p.held ? 6 : 2.2)) continue; // a carried car is also a club
       const e = 0.5 * p.type.mass * sp * sp, dir = rel.clone().divideScalar(sp);
       const at = p.pos.clone().addScaledVector(dir, Math.min(p.type.half[0], p.type.half[2]) + 0.1);
-      if (b.type === 'structure') {
+      if (b.type === 'structure' || b.type === 'landmark') {
         if (e > 9000 && sp > 4 && Math.abs(dir.y) < 0.92) {
           const n = this.g.destruct.strike(at, dir, e * 1.6, p.thrownByPlayer, 0);
           if (n && !p.held) p.body.setLinvel({ x: v.x * 0.45, y: v.y * 0.5, z: v.z * 0.45 }, true); // it went through
@@ -183,7 +186,7 @@ export class PropSystem {
         if (this.time - p.lastHit > 0.25) {
           p.lastHit = this.time; this.g.bus.emit(p.type.vehicle ? 'vehicleHit' : 'debrisHit', { p: at, energy: e, material: p.type.mat } as any);
           if (p.type.vehicle && sp > 7) this.hit(p, at, dir.clone().negate(), e * 0.3, p.thrownByPlayer, false); else if (p.type.breaks && e > p.type.hp) this.hit(p, at, dir.clone().negate(), e, true, false); else if (p.explosive && e > p.type.hp) this.explode(p);
-          if (e > 300000 && p.pos.y < 3) this.g.ground.crater(p.pos.clone().setY(0), 1.6, 0.2);
+          if (e > 300000 && p.pos.y - this.g.ground.heightAt(p.pos.x, p.pos.z) < 3) this.g.ground.crater(p.pos.clone(), 1.6, 0.2);
         }
         if (p.thrownAt && p.thrownByPlayer) { const d = Math.hypot(p.pos.x - p.thrownAt.x, p.pos.z - p.thrownAt.z); if (p.type.vehicle && d > 4) this.g.bus.emit('carTossed', { distance: d }); p.thrownAt = null; }
       } else if (b.type === 'prop') {
@@ -206,7 +209,7 @@ export class PropSystem {
   /** Rebuilds which instances are drawn and which objects have bodies, based on distance. */
   private refresh() {
     const c = this.g.player.pos, lists: Record<string, Prop[]> = {};
-    const lod = this.g.perf.tier ? 1 : 0.72, R = 240 * lod, near2 = (this.g.perf.tier ? 62 : 36) ** 2;
+    const lod = this.g.perf.tier ? 1 : 0.72, R = 460 * lod, near2 = (this.g.perf.tier ? 62 : 36) ** 2;
     for (const p of this.near(c, R)) {
       const d2 = (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2, vd = p.type.view * lod;
       if (!p.unique && d2 < vd * vd) { p.lod = p.type.far && d2 > near2 ? p.name + '@' : p.name; (lists[p.lod] ??= []).push(p); }

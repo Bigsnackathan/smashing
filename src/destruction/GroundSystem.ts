@@ -6,6 +6,7 @@ import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L } from '../render/TextureLab';
 import { HALF, type GroundQuad } from '../city/CityGenerator';
+import { PLATE, SEA } from '../world/Terrain';
 
 interface Crater { x: number; z: number; r: number; d: number }
 const TILE = 30;
@@ -29,9 +30,12 @@ export class GroundSystem {
       }
     }
   }
-  heightAt(x: number, z: number) {
-    let h = 0;
-    for (const c of this.craters) {
+  /** Height of the walkable ground, damage included. */
+  heightAt(x: number, z: number) { const b = this.g.terrain.base(x, z); return b + (this.craters.length ? this.dentAt(x, z) : 0); }
+  private near = new Map<string, Crater[]>();
+  private dentAt(x: number, z: number) {
+    let h = 0; const list = this.near.get(`${Math.floor(x / 16)},${Math.floor(z / 16)}`); if (!list) return 0;
+    for (const c of list) {
       const d = Math.hypot(x - c.x, z - c.z) / c.r;
       if (d >= 1.35) continue;
       const j = 0.82 + 0.36 * hash2(Math.round(x * 1.4), Math.round(z * 1.4));
@@ -42,14 +46,16 @@ export class GroundSystem {
   layerAt(x: number, z: number) {
     const l = this.grid.get(`${Math.floor(x / 20)},${Math.floor(z / 20)}`);
     const q = l?.find((g) => x >= g.x0 && x < g.x1 && z >= g.z0 && z < g.z1);
-    return q?.layer ?? L.ASPHALT;
+    return q?.layer ?? (Math.abs(x) > PLATE || Math.abs(z) > PLATE ? this.g.terrain.layerAt(x, z) : L.ASPHALT);
   }
 
   crater(p: Vector3, r: number, depth: number) {
     r = clamp(r, 0.8, 7); depth = clamp(depth, 0.1, 1.3);
-    if (Math.abs(p.x) > HALF + 5 || Math.abs(p.z) > HALF + 5) return;
+    const wild = Math.abs(p.x) > PLATE || Math.abs(p.z) > PLATE; if (wild ? this.g.terrain.base(p.x, p.z) < SEA : Math.abs(p.x) > HALF + 5 || Math.abs(p.z) > HALF + 5) return;
     const near = this.craters.find((c) => Math.hypot(c.x - p.x, c.z - p.z) < Math.max(c.r, r) * 0.55);
     if (near) { near.d = Math.min(1.5, near.d + depth * 0.35); near.r = Math.min(8, Math.max(near.r, r) * 1.06); } else this.craters.push({ x: p.x, z: p.z, r, d: depth });
+    { const c = near ?? this.craters[this.craters.length - 1], m = c.r * 1.4; for (let a = Math.floor((c.x - m) / 16); a <= Math.floor((c.x + m) / 16); a++) for (let b = Math.floor((c.z - m) / 16); b <= Math.floor((c.z + m) / 16); b++) { const k = `${a},${b}`, l = this.near.get(k); if (!l) this.near.set(k, [c]); else if (!l.includes(c)) l.push(c); } }
+    if (wild) this.g.terrain.crater(p, (near?.r ?? r) * 1.4);
     const R = (near?.r ?? r) * 1.4, seen = new Set<GroundQuad>();
     for (let a = Math.floor((p.x - R) / 20); a <= Math.floor((p.x + R) / 20); a++) for (let b = Math.floor((p.z - R) / 20); b <= Math.floor((p.z + R) / 20); b++)
       for (const q of this.grid.get(`${a},${b}`) ?? []) if (!seen.has(q) && q.x1 > p.x - R && q.x0 < p.x + R && q.z1 > p.z - R && q.z0 < p.z + R) { seen.add(q); this.remesh(q); }
@@ -63,30 +69,36 @@ export class GroundSystem {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283 + this.rng.range(-0.2, 0.2), d = r * this.rng.range(0.82, 1.12), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
       const tilt = new Quaternion().setFromAxisAngle(V(Math.sin(a), 0, -Math.cos(a)), this.rng.range(-0.55, -0.1)).multiply(new Quaternion().setFromAxisAngle(V(0, 1, 0), this.rng.range(0, 6)));
-      this.rock(V(x, this.heightAt(x, z) + 0.02, z), tilt, Math.min(0.62, 0.12 + r * this.rng.range(0.07, 0.17)), 0.07 + r * 0.012, layer === L.GRASS || layer === L.DIRT ? L.DIRT : L.ASPHALT, [1, 1, 1]);
+      this.rock(V(x, this.heightAt(x, z) + 0.02, z), tilt, Math.min(0.62, 0.12 + r * this.rng.range(0.07, 0.17)), 0.07 + r * 0.012, layer === L.GRASS || layer === L.DIRT || layer === L.LITTER ? L.DIRT : layer === L.SAND || layer === L.REDROCK ? L.REDROCK : L.ASPHALT, [1, 1, 1]);
     }
   }
   private remesh(q: GroundQuad) {
     const g = this.g, old = this.ranges.get(q);
     if (old) g.shards.free(old); else g.chunks[q.chunk].hide(q.q);
     const nx = Math.max(2, Math.round((q.x1 - q.x0) / 0.7)), nz = Math.max(2, Math.round((q.z1 - q.z0) / 0.7));
-    g.destruct.makeRoom(nx * nz * 6);
-    const r = g.shards.begin(nx * nz * 6);
-    if (!r) return;
+    const W = nx + 1, H: number[] = [], B = 6;
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) H.push(this.dentAt(q.x0 + ((q.x1 - q.x0) * i) / nx, q.z0 + ((q.z1 - q.z0) * j) / nz));
+    // Only blocks that are bent get small triangles; the flat rest of the road stays two triangles per block
+    const blocks: [number, number, number, number, boolean][] = []; let count = 0;
+    for (let j = 0; j < nz; j += B) for (let i = 0; i < nx; i += B) { const i1 = Math.min(nx, i + B), j1 = Math.min(nz, j + B); let bent = false; for (let b = j; b <= j1 && !bent; b++) for (let a = i; a <= i1; a++) if (H[b * W + a] !== 0) { bent = true; break; } blocks.push([i, j, i1, j1, bent]); count += bent ? (i1 - i) * (j1 - j) * 6 : 6; }
+    g.destruct.makeRoom(count);
+    const r = g.shards.begin(count);
+    if (!r) { this.ranges.delete(q); return; }
     this.ranges.set(q, r);
-    const W = nx + 1, H: number[] = [];
-    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) H.push(this.heightAt(q.x0 + ((q.x1 - q.x0) * i) / nx, q.z0 + ((q.z1 - q.z0) * j) / nz));
     const put = (i: number, j: number, n: Vector3) => {
       const fx = i / nx, fz = j / nz, h = H[j * W + i], dirt = clamp(-h * 1.6, 0, 0.55);
       const c: RGB = [q.c[0] * (1 - dirt), q.c[1] * (1 - dirt), q.c[2] * (1 - dirt)];
       const u = q.rot ? q.uv[0] + (q.uv[2] - q.uv[0]) * fz : q.uv[0] + (q.uv[2] - q.uv[0]) * fx, v = q.rot ? q.uv[1] + (q.uv[3] - q.uv[1]) * fx : q.uv[1] + (q.uv[3] - q.uv[1]) * (1 - fz);
       g.shards.vert(q.x0 + (q.x1 - q.x0) * fx, h, q.z0 + (q.z1 - q.z0) * fz, n.x, n.y, n.z, u, v, q.layer, c, 0, 0);
     };
-    const dx = (q.x1 - q.x0) / nx, dz = (q.z1 - q.z0) / nz, n = V();
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const a = H[j * W + i], b = H[j * W + i + 1], c = H[(j + 1) * W + i], d = H[(j + 1) * W + i + 1];
-      n.set(a - b, dx, (a - c) * (dx / dz)).normalize(); put(i, j, n); put(i, j + 1, n); put(i + 1, j, n);
-      n.set(c - d, dx, (b - d) * (dx / dz)).normalize(); put(i + 1, j, n); put(i, j + 1, n); put(i + 1, j + 1, n);
+    const dx = (q.x1 - q.x0) / nx, dz = (q.z1 - q.z0) / nz, n = V(), up = V(0, 1, 0);
+    for (const [i0, j0, i1, j1, bent] of blocks) {
+      if (!bent) { for (const [i, j] of [[i0, j0], [i0, j1], [i1, j0], [i1, j0], [i0, j1], [i1, j1]]) put(i, j, up); continue; }
+      for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+        const a = H[j * W + i], b = H[j * W + i + 1], c = H[(j + 1) * W + i], d = H[(j + 1) * W + i + 1];
+        n.set(a - b, dx, (a - c) * (dx / dz)).normalize(); put(i, j, n); put(i, j + 1, n); put(i + 1, j, n);
+        n.set(c - d, dx, (b - d) * (dx / dz)).normalize(); put(i + 1, j, n); put(i, j + 1, n); put(i + 1, j + 1, n);
+      }
     }
   }
   private tileMesh(x: number, z: number): Collider {
@@ -116,17 +128,29 @@ export class GroundSystem {
     this.slabs.push(r); this.g.destruct.addRubble(r);
   }
 
+  /** A jagged crack that tears away from p: a chain of shallow, narrow trenches. */
+  fissure(p: Vector3, dir: Vector3, len: number, w: number) {
+    const d = dir.clone().setY(0).normalize(), q = p.clone(), n = Math.min(this.g.perf.tier ? 9 : 5, Math.ceil(len / (w * 2.1)));
+    for (let i = 0; i < n; i++) { d.applyAxisAngle(V(0, 1, 0), (Math.random() - 0.5) * 0.9); q.addScaledVector(d, (len / n)); if (Math.abs(this.heightAt(q.x, q.z) - p.y) > 6) break; q.y = this.heightAt(q.x, q.z); this.later.push({ p: q.clone(), r: w * (1.15 - (i / n) * 0.6), d: 0.16 + w * 0.16 * (1 - i / n) }); }
+    if (this.later.length > 60) this.later.splice(0, this.later.length - 60);
+  }
+  private later: { p: Vector3; r: number; d: number }[] = []; private skip = false;
+  /** Cracks run outwards over several frames: it looks right and it spreads the cost. */
+  update() {
+    if (!this.g.perf.tier && (this.skip = !this.skip)) return;
+    const c = this.later.shift(); if (c) { this.crater(c.p, c.r, c.d); this.g.fx.dust(c.p, 1, 0.8, V(0, 1.4, 0), 'asphalt'); }
+  }
   /** Lasting heap left by a collapsed section, with matching collision. */
-  mound(c: Vector3, r: number, h: number, mat: Mat, tint: RGB) {
+  mound(c: Vector3, r: number, h: number, mat: Mat, tint: RGB, only?: number) {
     const n = Math.round(clamp(r * 2.6, 10, this.g.perf.tier > 0 ? 44 : 28));
     for (let i = 0; i < n; i++) {
       const d = Math.sqrt(this.rng.next()), a = this.rng.range(0, 6.283), y = h * (1 - d) * this.rng.range(0.5, 1.05);
       const q = new Quaternion().setFromAxisAngle(V(this.rng.range(-1, 1), 0.2, this.rng.range(-1, 1)).normalize(), this.rng.range(-0.8, 0.8));
       const wood = mat === 'wood';
-      this.rock(V(c.x + Math.cos(a) * d * r, y, c.z + Math.sin(a) * d * r), q, this.rng.range(0.9, 2.6) * clamp(r / 9, 0.6, 1.3), this.rng.range(0.15, 0.7), wood ? L.WOOD : this.rng.chance(0.4) ? L.CONCRETE : L.RUBBLE, wood ? [1, 1, 1] : [tint[0] * 0.95, tint[1] * 0.95, tint[2] * 0.95]);
+      this.rock(V(c.x + Math.cos(a) * d * r, c.y + y, c.z + Math.sin(a) * d * r), q, this.rng.range(0.9, 2.6) * clamp(r / 9, 0.6, 1.3), this.rng.range(0.15, 0.7), only !== undefined ? only : wood ? L.WOOD : this.rng.chance(0.4) ? L.CONCRETE : L.RUBBLE, wood ? [1, 1, 1] : [tint[0] * 0.95, tint[1] * 0.95, tint[2] * 0.95]);
     }
     const seg = 12, pts: number[] = [];
-    for (let i = 0; i < seg; i++) { const a = (i / seg) * 6.283; pts.push(c.x + Math.cos(a) * r, -0.1, c.z + Math.sin(a) * r); pts.push(c.x + Math.cos(a) * r * 0.45, h * 0.55, c.z + Math.sin(a) * r * 0.45); }
+    for (let i = 0; i < seg; i++) { const a = (i / seg) * 6.283; pts.push(c.x + Math.cos(a) * r, c.y - 0.1, c.z + Math.sin(a) * r); pts.push(c.x + Math.cos(a) * r * 0.45, c.y + h * 0.55, c.z + Math.sin(a) * r * 0.45); }
     const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(pts));
     if (hull) this.g.phys.own(this.g.phys.world.createCollider(hull.setCollisionGroups(GROUPS.static)), { type: 'ground', ref: 'mound' });
   }

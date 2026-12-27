@@ -34,7 +34,7 @@ export class SuperJumpSystem {
       p.vel.y = v * lerp(1, 0.78, fwd);
       this.g.bus.emit('jump', { p: p.pos.clone(), power: c * s.power });
       this.g.haptics.pulse('both', 0.9, 160);
-      if (p.pos.y < 1) this.g.ground.crater(p.pos, 0.8 + c * s.power, 0.12 + c * 0.12 * s.power);
+      if (p.pos.y - this.g.ground.heightAt(p.pos.x, p.pos.z) < 1) this.g.ground.crater(p.pos, 0.8 + c * s.power, 0.12 + c * 0.12 * s.power);
       this.g.fx.dust(p.pos.clone(), 4, 1.5 + c * 2, V(0, 0.4, 0), 'asphalt');
       this.g.shock(p.pos, 3 + c * 3 * s.power, c * 3 * s.power, 'land', true);
     }
@@ -49,7 +49,8 @@ export class SuperJumpSystem {
     const k = (speed / 30) * (0.6 + s.power * 0.5), below = p.pos.clone().setY(p.pos.y - 0.1);
     const h = this.g.phys.ray(p.pos.clone().setY(p.pos.y + 0.5), V(0, -1, 0), 1.6, G.STATIC);
     if (h?.owner?.type === 'structure') destruct.damage(h.owner.ref, below, V(0, -1, 0), clamp(1.3 + k * 2.1, 1.2, 5.5), true);
-    else if (p.pos.y < 1.2) this.g.ground.crater(p.pos, 1.3 + k * 2.6, 0.25 + k * 0.55);
+    else if (h?.owner?.type === 'landmark') this.g.landmarks.strike(below, V(0, -1, 0), 30000 * speed * s.power, true, 1.5);
+    else if (p.pos.y - this.g.ground.heightAt(p.pos.x, p.pos.z) < 1.2) this.g.ground.crater(p.pos, 1.3 + k * 2.6, 0.25 + k * 0.55);
     this.g.fx.dust(below, 6, 2 + k * 3, V(0, 0.3, 0), 'asphalt');
     this.g.shock(p.pos, 5 + k * 8, 2 + k * 6, 'land', true);
     this.g.haptics.pulse('both', clamp(0.4 + k, 0, 1), 220); p.shake = Math.min(2, p.shake + k * 1.6);

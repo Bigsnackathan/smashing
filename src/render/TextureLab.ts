@@ -9,8 +9,9 @@ export const L = {
   SHOP_A: 8, SHOP_B: 9, SIDING_WIN: 10, SIDING_DOOR: 11, LOBBY: 12, ROLLDOOR: 13, BRICK: 14, STUCCO: 15,
   ASPHALT: 16, ROAD: 17, CROSSWALK: 18, SIDEWALK: 19, GRASS: 20, PARKING: 21, DIRT: 22, ROOF: 23, SHINGLE: 24,
   RUBBLE: 25, CARPET: 26, PLASTER: 27, SHOP_C: 28, WOOD: 29, CONCRETE: 30, STUCCO_WIN: 31,
+  SAND: 32, REDROCK: 33, LITTER: 34, VICTORIAN: 35, DECO: 36, STEEL: 37, BUNKER: 38, HAZARD: 39,
 } as const;
-export const LAYERS = 32;
+export const LAYERS = 40;
 
 /** Glass rectangles per layer in panel space: [u0, v0, u1, v1], v pointing up. The fracture code cuts real holes here. */
 export const WINDOWS: Record<number, [number, number, number, number][]> = {
@@ -27,6 +28,8 @@ export const WINDOWS: Record<number, [number, number, number, number][]> = {
   [L.SIDING_WIN]: [[0.3, 0.32, 0.7, 0.8]],
   [L.STUCCO_WIN]: [[0.22, 0.3, 0.78, 0.8]],
   [L.LOBBY]: [[0.04, 0.03, 0.96, 0.86]],
+  [L.VICTORIAN]: [[0.14, 0.24, 0.42, 0.8], [0.58, 0.24, 0.86, 0.8]],
+  [L.DECO]: [[0.12, 0.2, 0.38, 0.9], [0.62, 0.2, 0.88, 0.9]],
 };
 
 export function makeCityTexture(S = 512): DataArrayTexture {
@@ -185,6 +188,30 @@ export function makeCityTexture(S = 512): DataArrayTexture {
   fill('#aaa69d'); stains(12, 0.09); R('rgba(0,0,0,0.25)', 0, 0.5, 1, 0.004); R('rgba(0,0,0,0.25)', 0.5, 0, 0.004, 1);
   for (const x of [0.12, 0.38, 0.62, 0.88]) for (const y of [0.12, 0.38, 0.62, 0.88]) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.arc(x * S, y * S, S * 0.008, 0, 7); g.fill(); }
   cracks(2); commit(L.CONCRETE, 18);
+
+  // Beyond the city: desert, canyon rock, forest floor, painted ladies, deco towers, bridge steel, army concrete
+  fill('#cf9b6a'); stains(16, 0.05); stains(16, 0.09, false);
+  for (let i = 0; i < 26; i++) { const y = (i / 26) * S; g.strokeStyle = `rgba(${i % 2 ? '255,226,180' : '120,66,34'},0.13)`; g.lineWidth = S / 90; g.beginPath(); for (let k = 0; k <= 24; k++) { const x = (k / 24) * S; g.lineTo(x, y + Math.sin((k / 24) * Math.PI * 4 + i * 0.6) * S * 0.012); } g.stroke(); }
+  for (let i = 0; i < 260; i++) { g.fillStyle = `hsl(${rng.range(16, 32)},${rng.range(25, 45)}%,${rng.range(28, 62)}%)`; g.beginPath(); g.arc(rng.next() * S, rng.next() * S, rng.range(0.6, 2.6), 0, 7); g.fill(); }
+  commit(L.SAND, 26);
+  fill('#a4512f');
+  for (let y = 0, i = 0; y < 1; i++) { const h = rng.range(0.012, 0.075); R(`hsl(${rng.range(10, 24)},${rng.range(42, 62)}%,${rng.range(28, 50)}%)`, 0, y, 1, h); R('rgba(40,12,4,0.4)', 0, y + h - 0.004, 1, 0.004); R('rgba(255,210,170,0.14)', 0, y, 1, 0.004); y += h; }
+  stains(20, 0.12); stains(9, 0.08, false); cracks(16, 'rgba(38,12,6,0.5)', 1.8);
+  for (let i = 0; i < 24; i++) R('rgba(30,10,6,0.12)', rng.next(), rng.next() * 0.6, rng.range(0.004, 0.02), rng.range(0.1, 0.5)); commit(L.REDROCK, 34);
+  fill('#4a3a26'); stains(14, 0.14);
+  for (let i = 0; i < 5200; i++) { g.strokeStyle = `hsla(${rng.chance(0.3) ? rng.range(70, 110) : rng.range(18, 36)},${rng.range(25, 50)}%,${rng.range(14, 40)}%,0.8)`; const x = rng.next() * S, y = rng.next() * S, a = rng.next() * 6.3, l = rng.range(3, 9); g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  commit(L.LITTER, 20);
+  fill('#e9e6de'); for (let i = 0; i < 22; i++) { R('rgba(0,0,0,0.22)', 0, i / 22, 1, 0.005); R('rgba(255,255,255,0.4)', 0, i / 22 + 0.005, 1, 0.005); }
+  R('#ffffff', 0, 0, 1, 0.05); R('rgba(0,0,0,0.3)', 0, 0.05, 1, 0.008); for (let i = 0; i < 16; i++) R('#d2cdc0', i / 16 + 0.012, 0.062, 0.032, 0.05);
+  for (const u of [0.28, 0.72]) { g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo((u - 0.2) * S, 0.2 * S); g.lineTo(u * S, 0.125 * S); g.lineTo((u + 0.2) * S, 0.2 * S); g.fill(); R('#ffffff', u - 0.185, 0.185, 0.37, 0.64); }
+  R('#f7f4ec', 0.485, 0.12, 0.03, 0.88); windows(L.VICTORIAN, '#f8f6f0', [1, 2]); commit(L.VICTORIAN, 8);
+  fill('#c9bda4'); stains(5, 0.06); for (const x of [0, 0.44, 0.96]) { R('#ddd3bd', x, 0, x === 0.44 ? 0.12 : 0.04, 1); R('rgba(0,0,0,0.25)', x + (x === 0.44 ? 0.12 : 0.04), 0, 0.008, 1); }
+  for (const x of [0.12, 0.62]) { for (let i = 0; i < 5; i++) R(i % 2 ? '#8b7a58' : '#5d5140', x, 0.82 + i * 0.03, 0.26, 0.028); } windows(L.DECO, '#4b4336', [2, 3], false); commit(L.DECO, 14);
+  fill('#e8e6e2'); stains(8, 0.08); R('rgba(0,0,0,0.25)', 0, 0.49, 1, 0.012); R('rgba(0,0,0,0.25)', 0.49, 0, 0.012, 1);
+  for (let i = 0; i < 16; i++) for (const [x, y] of [[i / 16 + 0.03, 0.03], [i / 16 + 0.03, 0.46], [i / 16 + 0.03, 0.54], [i / 16 + 0.03, 0.97], [0.03, i / 16 + 0.03], [0.46, i / 16 + 0.03], [0.54, i / 16 + 0.03], [0.97, i / 16 + 0.03]]) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(x * S + 1, y * S + 1, S * 0.008, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,0.6)'; g.beginPath(); g.arc(x * S, y * S, S * 0.0065, 0, 7); g.fill(); }
+  for (let i = 0; i < 14; i++) R('rgba(90,40,16,0.16)', rng.next(), rng.next() * 0.6, 0.007, rng.range(0.08, 0.4)); commit(L.STEEL, 10);
+  fill('#a79a82'); stains(14, 0.1); for (let i = 0; i < 7; i++) R('rgba(60,44,28,0.25)', 0, i / 7, 1, 0.006); for (let i = 0; i < 20; i++) R('rgba(70,50,30,0.14)', rng.next(), 0, 0.01, rng.range(0.1, 0.6)); cracks(3); commit(L.BUNKER, 22);
+  fill('#e0b01f'); g.fillStyle = '#1c1c1e'; for (let i = -1; i < 9; i++) { g.beginPath(); g.moveTo((i / 4) * S, 0); g.lineTo((i / 4 + 0.125) * S, 0); g.lineTo((i / 4 - 0.875) * S, S); g.lineTo((i / 4 - 1) * S, S); g.fill(); } stains(6, 0.12); commit(L.HAZARD, 14);
 
   const tex = new DataArrayTexture(data, S, S, LAYERS);
   tex.format = RGBAFormat; tex.type = UnsignedByteType; tex.colorSpace = SRGBColorSpace;

@@ -22,7 +22,7 @@ export const GROUPS = {
 export const query = (mask: number) => groups(0xffff, mask);
 
 /** Whoever owns a collider. Systems resolve hits through this table instead of through scene lookups. */
-export interface Owner { type: 'ground' | 'structure' | 'prop' | 'npc' | 'shard' | 'block' | 'player' | 'hand' | 'ragdoll'; ref: any; part?: any }
+export interface Owner { type: 'ground' | 'structure' | 'prop' | 'npc' | 'shard' | 'block' | 'player' | 'hand' | 'ragdoll' | 'landmark' | 'chunk'; ref: any; part?: any }
 
 export interface Contact { a: Owner; b: Owner; ca: Collider; cb: Collider }
 

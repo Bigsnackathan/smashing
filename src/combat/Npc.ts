@@ -1,5 +1,5 @@
 import { Color, Quaternion, Vector3 } from 'three';
-import { Rng, UP, V, clamp, lerp } from '../core/util';
+import { Rng, UP, V, clamp, damp, lerp } from '../core/util';
 import type { Body } from '../physics/PhysicsSystem';
 import { PART, PIVOT, newPose, type Look, type Pose } from './HumanoidRenderer';
 import type { Ragdoll } from './RagdollSystem';
@@ -24,7 +24,7 @@ export class Npc {
   pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; readonly scale: number; look: Look; pose: Pose = newPose();
   phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
   target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
-  thrown = false; byPlayer = false; squad = -1; fear = 0; path: Vector3[] = []; far = false; lean = 0;
+  thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0;
   constructor(readonly kind: NpcKind) {
     const k = KINDS[kind]; this.hp = k.hp; this.scale = k.scale * (kind === 'civilian' ? rng.range(0.93, 1.07) : 1);
     this.look = { skin: new Color(rng.pick(SKINS)), hair: new Color(rng.pick(HAIRS)), shirt: new Color(kind === 'civilian' ? rng.pick(SHIRTS) : k.tint), pants: new Color(kind === 'civilian' ? rng.pick(PANTS) : k.pants) };
@@ -57,9 +57,13 @@ export function poseNpc(n: Npc, dt: number) {
     const k = clamp(t / 0.7, 0, 1); if (k < 0.55) { aR = [0.6, 0.5, 0.5]; fR = [0.1, 0.8, 0.4]; twist = 0.5; } else { aR = [0.1, 0, -1]; fR = [0, -0.3, -1]; twist = -0.5; lean = -0.2; }
   } else if (n.state === 'aim') { aR = [0.12, -0.05, -1]; fR = [-0.05, 0.02, -1]; aL = [-0.1, -0.25, -1]; fL = [0.35, 0.15, -1]; }
   else if (n.state === 'charge') { lean = -0.55; aL = [-0.6, -0.5, -0.6]; aR = [0.6, -0.5, -0.6]; fL = [0.3, -0.1, -1]; fR = [-0.3, -0.1, -1]; }
-  else if (n.state === 'stagger') { lean = 0.35 * Math.sin(clamp(t / 0.5, 0, 1) * Math.PI); }
+  else if (n.state === 'stagger') { const k = Math.sin(clamp(t / 0.5, 0, 1) * Math.PI); lean = 0.5 * k; twist = n.side * 0.7 * k; crouch += 0.1 * k; aL = [-0.9, -0.2 + k * 0.5, 0.1]; aR = [0.9, -0.1 + k * 0.4, 0.2]; fL = [-0.4, 0.5, -0.5]; fR = [0.4, 0.4, -0.6]; }
+  else if (n.state === 'idle' && sp < 0.2) { const br = Math.sin(n.phase * 0.2 + n.id + n.t * 1.6) * 0.03; lean += br; aL[2] += br; aR[2] -= br; if (n.id % 3 === 0 && !n.hostile) { fR = [-0.25, 0.75, -0.6]; aR = [0.15, -1, -0.15]; } }
   else if (n.state === 'flee') { aL = [-0.4, 0.75, -0.2 + sw * 0.3]; aR = [0.4, 0.75, -0.2 - sw * 0.3]; fL = [0.1, 1, -0.2]; fR = [-0.1, 1, -0.2]; lean = -0.25; }
-  dip = Math.abs(cw) * 0.03 * mv + crouch;
+  // Poses flow into each other instead of snapping
+  const now = [...aL, ...aR, ...fL, ...fR, lean, twist, crouch]; if (!n.sm) n.sm = now; else { const k = dt > 0 ? damp(n.state === 'attack' || n.state === 'throw' ? 26 : 12, dt) : 1; for (let i = 0; i < 15; i++) n.sm[i] += (now[i] - n.sm[i]) * k; }
+  const m = n.sm; aL = m.slice(0, 3); aR = m.slice(3, 6); fL = m.slice(6, 9); fR = m.slice(9, 12); [lean, twist, crouch] = [m[12], m[13], m[14]]; const sway = sw * 0.09 * mv * (0.5 + run); twist += sway;
+  dip = Math.abs(cw) * (0.03 + run * 0.035) * mv + crouch;
   const pel = b.copy(n.pos).setY(n.pos.y + (PIVOT[0][1] - dip) * s), set = (i: number, parent: number, q: Quaternion) => {
     P.q[i].copy(q);
     if (parent >= 0) P.p[i].set(PIVOT[i][0] - PIVOT[parent][0], PIVOT[i][1] - PIVOT[parent][1], PIVOT[i][2] - PIVOT[parent][2]).multiplyScalar(s).applyQuaternion(P.q[parent]).add(P.p[parent]);

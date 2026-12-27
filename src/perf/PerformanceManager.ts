@@ -11,13 +11,13 @@ export class PerformanceManager {
     const quest = /Quest|OculusBrowser/i.test(navigator.userAgent) || (navigator as any).userAgentData?.platform === 'Android' || /Android|iPhone|iPad/i.test(navigator.userAgent);
     this.tier = forced === 'low' ? 0 : forced === 'high' ? 1 : quest ? 0 : 1;
     const lo = this.tier === 0;
-    this.shardVerts = lo ? 210000 : 380000; this.fractureDetail = lo ? 0.75 : 1; this.people = lo ? 34 : 60; this.cars = lo ? 22 : 38;
-    this.shadowSize = lo ? 1024 : 2048; this.particleScale = lo ? 0.6 : 1;
+    this.shardVerts = lo ? 230000 : 460000; this.fractureDetail = lo ? 0.75 : 1; this.people = lo ? 34 : 60; this.cars = lo ? 22 : 38;
+    this.shadowSize = lo ? 1024 : 4096; this.particleScale = lo ? 0.6 : 1;
   }
   apply() {
     const { renderer, sun } = this.g.render;
-    sun.shadow.mapSize.set(this.shadowSize, this.shadowSize);
-    this.g.destruct.maxDebris = this.tier ? 130 : 72;
+    sun.shadow.mapSize.set(this.shadowSize, this.shadowSize); this.g.render.reach(this.tier ? 95 : 44); if (this.tier) this.g.render.glow();
+    this.g.destruct.maxDebris = this.tier ? 185 : 84;
     renderer.xr.setFoveation(this.tier ? 0.3 : 0.8);
   }
   frame(raw: number, cpu: number) {
@@ -35,7 +35,7 @@ export class PerformanceManager {
     if (q === this.quality) return;
     this.quality = q;
     this.particleScale = (this.tier ? 1 : 0.6) * q;
-    this.g.destruct.maxDebris = Math.round((this.tier ? 130 : 72) * (0.45 + 0.55 * q));
+    this.g.destruct.maxDebris = Math.round((this.tier ? 185 : 84) * (0.45 + 0.55 * q));
     this.g.render.renderer.xr.setFoveation(this.tier ? 0.3 : clamp(1.6 - q, 0.7, 1));
   }
 }

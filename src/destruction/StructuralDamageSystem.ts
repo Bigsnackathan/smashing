@@ -66,7 +66,7 @@ export class StructuralDamageSystem {
     const top = s.top;
     let a = f + 1;
     const segs: [number, number][] = [];
-    while (a < top) { const n = Math.min(8, top - a); segs.push([a, a + n]); a += n; }
+    while (a < top) { const n = Math.min(g.perf.tier ? 5 : 8, top - a); segs.push([a, a + n]); a += n; }
     if (!segs.length) { // single storey: the roof plate comes down in pieces
       for (let l = f + 1; l <= top; l++) { const sl = s.slabs[l]; g.phys.removeCollider(sl.col); sl.col = null; g.shards.free(sl.whole); sl.whole = null; }
       this.roofDown(s);
@@ -97,7 +97,7 @@ export class StructuralDamageSystem {
     g.destruct.dropRoof(s);
     for (let l = f; l < s.top; l++) for (let side = 0; side < 4; side++) {
       g.phys.removeCollider(s.strips[l][side]); s.strips[l][side] = null;
-      for (const p of s.walls[l][side]) { if (p.quad >= 0) m.hide(p.quad); g.shards.free(p.range); p.range = null; for (const c of p.cols) g.phys.removeCollider(c); p.cols.length = 0; p.shards = null; p.state = 'gone'; p.frac = 0; }
+      for (const p of s.walls[l][side]) { if (p.quad >= 0) m.hide(p.quad); g.shards.free(p.range); p.range = null; g.shards.free(p.rebar); p.rebar = null; const t = s.trims.get(l * 1000 + side * 100 + p.bay); if (t) for (let i = 0; i < t.n; i++) m.hide(t.q + i); for (const c of p.cols) g.phys.removeCollider(c); p.cols.length = 0; p.shards = null; p.state = 'gone'; p.frac = 0; }
     }
     for (let l = f + 1; l < s.slabs.length; l++) {
       const sl = s.slabs[l];
@@ -189,9 +189,10 @@ export class StructuralDamageSystem {
       const o = n.clone().multiplyScalar(reach).addScaledVector(u, -w / 2).add(V(0, -b.h / 2, 0)).applyQuaternion(q).add(c);
       g.destruct.loosePlate(o, u.clone().applyQuaternion(q), V(0, 1, 0).applyQuaternion(q), n.clone().applyQuaternion(q), w, b.h, 0.4, sp.skeleton ? L.CONCRETE : sp.body, L.PLASTER, sp.material === 'glass' ? 'concrete' : sp.material, sp.tint, g.perf.tier > 0 ? 11 : 7, vel.clone().addScaledVector(n.clone().applyQuaternion(q), 3.5), b.s.bays(k), floors);
     }
-    const g0 = V(c.x, 0, c.z);
+    const g0 = V(c.x, g.ground.heightAt(c.x, c.z), c.z);
     g.ground.mound(g0, Math.max(b.w, b.d) * 0.62, clamp(b.h * 0.13, 0.7, 4.5), sp.material, sp.tint);
     for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; g.fx.dust(g0.clone().add(V(Math.cos(a) * b.w * 0.5, 1, Math.sin(a) * b.d * 0.5)), 3, 6.5, V(Math.cos(a), 0.15, Math.sin(a)), 'concrete'); }
+    g.fx.cloud(g0, Math.max(b.w, b.d) * 0.9, sp.material); if (b.byPlayer) for (let i = 0; i < 3; i++) g.ground.fissure(g0.clone().setY(g0.y), V(Math.cos(i * 2.1), 0, Math.sin(i * 2.1)), Math.max(b.w, b.d), 0.9);
     g.shock(g0, Math.max(b.w, b.h) * 0.9, clamp(v.length() * 0.35, 2, 9), 'land', false);
     g.shards.free(b.range); g.shards.freeSlot(b.slot); g.phys.removeBody(b.body);
   }
@@ -216,7 +217,7 @@ export class StructuralDamageSystem {
 
 function nearestOnBlock(b: Block, target: Vector3 | null): Vector3 {
   const t = b.body.translation(), p = V(t.x, Math.max(0.5, t.y - b.h * 0.3), t.z);
-  if (!target) return p.setY(0.2);
+  if (!target) return p.setY(t.y - b.h * 0.5);
   const d = V(target.x - t.x, 0, target.z - t.z), l = d.length() || 1;
   return p.addScaledVector(d, (Math.min(b.w, b.d) * 0.55) / l);
 }

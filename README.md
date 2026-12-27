@@ -1,6 +1,6 @@
 # SMASHING
 
-A single-player WebXR superhuman destruction sandbox. An ordinary teenager, an island city, and a temper that makes him grow. It runs in the Meta Quest browser and on desktop, with no downloads: every model, texture and sound is generated in code.
+A single-player WebXR superhuman destruction sandbox. An ordinary teenager, a city by the bay, and a temper that makes him grow. It runs in the Meta Quest browser and on desktop with nothing to install. Models and textures are generated in code; sounds are mixed from real CC0 recordings.
 
 **Play:** https://bigsnackathan.github.io/smashing/
 
@@ -14,7 +14,7 @@ A single-player WebXR superhuman destruction sandbox. An ordinary teenager, an i
 | Punch | Swing your fist | Left click |
 | Grab, lift, throw, climb | Grip; swing and let go to throw | Hold right mouse or `E` |
 | Ground slam | Swing both fists down | `G` |
-| Thunder clap | Clap your hands together | `C` |
+| Thunder clap | Slap your hands together: the faster the slap, the bigger the blast | Hold `C` to wind up, let go to clap |
 | Super jump | Hold and release **A**, look where you want to go | `Space` |
 | Super speed | Click left stick | `Shift` |
 | Slow motion | **B** | `F` |
@@ -25,6 +25,10 @@ A single-player WebXR superhuman destruction sandbox. An ordinary teenager, an i
 The first hold takes you to stage 1 (about 2 ft taller), the second to stage 2 (about 4 ft taller), the third back to normal. Triggers must be released in between. Super abilities need stage 1 or 2. Your left wrist shows stage, health, rage and challenge progress.
 
 Coloured light columns start optional challenges: stand in one. Twenty orange shards are hidden on rooftops. Best results are kept in the browser. Stand at the plaza mirror as a normal kid for fresh clothes.
+
+## The map
+
+Downtown sits on a flat plate in the middle. A suspension bridge crosses the water to a redwood headland with a cabin in the north, steep streets of Victorian houses and cable cars climb the west side, and a desert town, rock arches and an army base lie to the east. The layout is inspired by the kinds of places [the 2003 film was shot in](https://movie-locations.com/movies/h/Hulk.php). It is not a copy, and the character is original. Bridge sections and rock arches break and fall. Walk into the base, or cause enough trouble in town, and tanks and helicopters come for you; a clap can turn their shells around.
 
 ## Run it
 
@@ -68,10 +72,13 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | StructuralDamageSystem | `destruction/StructuralDamageSystem.ts` | Support per floor, failure, falling sections, pancaking |
 | GroundSystem | `destruction/GroundSystem.ts` | Craters and rubble mounds with matching collision |
 | ObjectInteractionSystem | `interaction/` | Grab, carry, throw, climb |
+| ThunderClap | `abilities/ThunderClap.ts` | Hand speed to force, travelling shock front, what it breaks |
 | SuperJump, SuperSpeed, SlowMotion | `abilities/` | One file each |
 | CombatSystem, EnemyAI, RagdollSystem | `combat/` | Fists, reactions, behaviour, physical bodies |
+| Military | `combat/Military.ts` | Tanks, helicopters, shells, rockets, when they turn up |
+| Terrain, WorldMap, Landmarks | `world/` | Hills, sea and desert; what stands on them; breakable bridge and arches |
 | CitySystem and friends | `city/` | Layout, props, traffic, pedestrians, birds, street events |
-| AudioSystem, HapticsSystem | `audio/`, `haptics/` | Synthesised sounds, propagation, rumble |
+| AudioSystem, Recordings, HapticsSystem | `audio/`, `haptics/` | Recorded sounds with a synthesised fallback, propagation, rumble |
 | PerformanceManager | `perf/` | Device budgets and adaptive quality |
 
 **How destruction works.** An intact building is a few quads per floor. The first strong hit activates it: walls and slabs become panels with their own colliders. A broken panel is cut into Voronoi pieces crowded around the impact, window openings are left out, and long fracture lines are kinked. Pieces with no path to the frame fall as convex rigid bodies, then settle into static rubble. Each floor tracks how much support is left and where. When it is too little, the building groans, fails, and its upper floors fall as rigid sections that crush floors below, hit neighbours, and break into plates and a mound. Damage stays for the whole session.
@@ -82,11 +89,15 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 
 | | Status |
 | --- | --- |
-| Unit tests (fracture, memory allocator, sequences, scaling) | Automated |
-| Desktop play: every ability, collapse, combat, challenges | Automated in headless Chrome with software rendering |
-| VR session: stereo, triggers, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
+| Unit tests (fracture, memory allocator, sequences, scaling, clap force) | Automated |
+| Desktop play: every ability, collapse, combat, army, map, challenges | Automated in headless Chrome with software rendering |
+| VR session: stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
 | Frame rate, comfort, rumble feel and sound mix on a real Quest 3S | **Not tested yet, needs the headset** |
 
-Measured with Quest settings in the emulator: about 80 draw calls and 170,000 to 250,000 triangles per eye.
+Measured with Quest settings in the emulator: about 120 draw calls and 300,000 triangles per eye. That is more than the first version drew, so frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.
 
 Approximations made for the Quest: distant pedestrians and cars are not simulated beyond a few blocks, floors carry load per floor and quadrant rather than per beam, and rubble older than the debris limit stops moving.
+
+## Credits
+
+Sounds are mixed by `tools/build-sounds.py` from CC0 recordings by [Kenney](https://kenney.nl) and contributors to [OpenGameArt](https://opengameart.org) and [Freesound](https://freesound.org), as packed in the npm package `game-sound-effects`. Background reading for the mix: [an interview with the 2003 film's sound crew](https://www.mixonline.com/?p=97341).
