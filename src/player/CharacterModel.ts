@@ -44,7 +44,7 @@ function skinMaterial(u: CharacterUniforms, map: Texture) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uPower; uniform float uFlush; varying float vCrease; varying vec3 vRest; ${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float cr = vCrease * smoothstep(0.2, 2.0, uPower);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66,0.5,0.43), cr);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.70,0.60,0.56), cr) * (0.95 + 0.1*n3(vRest*55.0));
         float vein = smoothstep(0.035, 0.0, abs(n3(vRest*vec3(16.0,30.0,30.0)) - 0.5)) * uFlush;
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(1.05,0.72,0.66), uFlush*0.45 + vein*0.35);`);
   };
@@ -79,7 +79,7 @@ function clothMaterial(u: CharacterUniforms, kind: 'shirt' | 'pants' | 'shoes', 
 }
 
 /** Builds the hero once. Growth is morphing plus scale on one mesh, so he stays the same person at every stage. */
-export function buildCharacter() {
+export function buildCharacter(light = false) {
   const rig = makeRig();
   const u: CharacterUniforms = { power: { value: 0 }, shirt: { value: 0 }, pants: { value: 0 }, strain: { value: 0 }, shoes: { value: 0 }, flush: { value: 0 } };
   const t = people.tex, order = people.bones.map((n) => rig.index[n]), skin = skinMaterial(u, t.skin), shirt = clothMaterial(u, 'shirt', 0x5a7fb8), pants = clothMaterial(u, 'pants', 0xffffff), shoes = clothMaterial(u, 'shoes', 0xffffff);
@@ -90,11 +90,11 @@ export function buildCharacter() {
   const parts: SkinnedMesh[] = [], heads: (SkinnedMesh | Mesh)[] = [];
   const add = (name: string, m: MeshStandardMaterial, isHead = false) => {
     const a = people.mesh('hero.' + name), g = new BufferGeometry(), f = (x: ArrayLike<number>, k: number) => Float32Array.from(x, (v) => v * k);
-    g.setAttribute('position', new BufferAttribute(f(a.pos, 1 / 16000), 3)); g.setAttribute('normal', new BufferAttribute(f(a.nor, 1 / 127), 3)); g.setAttribute('uv', new BufferAttribute(a.uv, 2, true)); g.setIndex(new BufferAttribute(a.idx, 1));
+    g.setAttribute('position', new BufferAttribute(f(a.pos, 1 / 16000), 3)); g.setAttribute('normal', new BufferAttribute(f(a.nor, 1 / 127), 3)); g.setAttribute('uv', new BufferAttribute(a.uv, 2, true)); g.setIndex(new BufferAttribute(light ? a.idxl : a.idx, 1));
     g.setAttribute('skinIndex', new BufferAttribute(Uint16Array.from(a.si as Uint8Array, (b) => order[b]), 4)); g.setAttribute('skinWeight', new BufferAttribute(f(a.sw, 1 / 255), 4)); g.setAttribute('aCrease', new BufferAttribute(f(a.crease, 1 / 255), 1)); g.setAttribute('aCover', new BufferAttribute(f(a.cover, 1), 1));
     g.morphAttributes.position = [new BufferAttribute(f(a.dp, 1 / 32000), 3)]; g.morphAttributes.normal = [new BufferAttribute(f(a.dn, 2 / 127), 3)]; g.morphTargetsRelative = true;
     const s = new SkinnedMesh(g, m); s.bindMode = 'detached' as any; s.bind(rig.skeleton, new Matrix4()); s.castShadow = s.receiveShadow = true; s.frustumCulled = false; s.morphTargetInfluences = [0]; s.morphTargetDictionary = { power: 0 };
-    (isHead ? heads : parts).push(s);
+    s.name = name; if (name === 'face') s.castShadow = false; (isHead ? heads : parts).push(s);
   };
   add('body', skin); add('shirt', shirt); add('pants', pants); add('shoes', shoes); add('head', skin, true); add('hair', hair, true); add('face', face, true);
   return { rig, uniforms: u, group, parts, heads };

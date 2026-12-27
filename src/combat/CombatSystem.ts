@@ -21,7 +21,7 @@ export class CombatSystem {
 
   constructor(private g: Game) {
     const lo = g.perf.tier === 0;
-    this.crowd = new HumanoidRenderer(g.perf.people + 30, lo ? 5 : 9, lo ? 9 : 15); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 4 : 8;
+    this.crowd = new HumanoidRenderer(g.perf.people + 30, lo ? 5 : 9, lo ? 9 : 15, !lo); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 4 : 8;
     const lg = new BufferGeometry(); lg.setAttribute('position', new Float32BufferAttribute(new Float32Array(240), 3)); lg.setDrawRange(0, 0);
     this.lines = new LineSegments(lg, new LineBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false })); this.lines.frustumCulled = false;
     g.render.scene.add(...this.crowd.meshes, this.lines);

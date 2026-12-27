@@ -1,6 +1,6 @@
 # SMASHING
 
-A single-player WebXR superhuman destruction sandbox. An ordinary teenager, a city by the bay, and a temper that makes him grow. It runs in the Meta Quest browser and on desktop with nothing to install. Models and textures are generated in code; sounds are mixed from real CC0 recordings.
+A single-player WebXR superhuman destruction sandbox. An ordinary teenager, a city by the bay, and a temper that makes him grow. It runs in the Meta Quest browser and on desktop with nothing to install. Its physics come from [Physx-1](physx-1/README.md), an engine kept in its own folder so other games can use it. People are built from real human body data, walls from photographed materials, and sounds from real recordings, all CC0.
 
 **Play:** https://bigsnackathan.github.io/smashing/
 
@@ -66,10 +66,11 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | DesktopInput | `player/DesktopInput.ts` | Keyboard and mouse driving the same simulated hands |
 | TransformationSystem | `player/TransformationSystem.ts` | Trigger logic, three timed sequences, clothing damage, rage |
 | CharacterScalingSystem | `player/CharacterScalingSystem.ts` | Size to reach, mass, strength, speed; height calibration |
-| CharacterModel, Avatar | `player/` | Sculpted body, muscle morph, tearing cloth shader, body IK, mirror |
-| PhysicsSystem | `physics/PhysicsSystem.ts` | Rapier world, ownership, contacts, queries |
-| DestructionSystem | `destruction/DestructionSystem.ts` | Panel fracture, glass, debris, rubble |
-| StructuralDamageSystem | `destruction/StructuralDamageSystem.ts` | Support per floor, failure, falling sections, pancaking |
+| People, CharacterModel, Avatar | `player/` | Baked bodies, muscle morph, tearing cloth shader, body IK, mirror |
+| **Physx-1** | `physx-1/` | The engine: impacts, ragdolls, stress, fracture, materials. No game or graphics code |
+| PhysicsSystem | `physics/PhysicsSystem.ts` | Connects Physx-1 to the game |
+| DestructionSystem | `destruction/DestructionSystem.ts` | Turns fractured panels into holes, glass, debris and rubble |
+| StructuralDamageSystem | `destruction/StructuralDamageSystem.ts` | Builds each building's load graph, then drops what loses support |
 | GroundSystem | `destruction/GroundSystem.ts` | Craters and rubble mounds with matching collision |
 | ObjectInteractionSystem | `interaction/` | Grab, carry, throw, climb |
 | ThunderClap | `abilities/ThunderClap.ts` | Hand speed to force, travelling shock front, what it breaks |
@@ -81,23 +82,27 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | AudioSystem, Recordings, HapticsSystem | `audio/`, `haptics/` | Recorded sounds with a synthesised fallback, propagation, rumble |
 | PerformanceManager | `perf/` | Device budgets and adaptive quality |
 
-**How destruction works.** An intact building is a few quads per floor. The first strong hit activates it: walls and slabs become panels with their own colliders. A broken panel is cut into Voronoi pieces crowded around the impact, window openings are left out, and long fracture lines are kinked. Pieces with no path to the frame fall as convex rigid bodies, then settle into static rubble. Each floor tracks how much support is left and where. When it is too little, the building groans, fails, and its upper floors fall as rigid sections that crush floors below, hit neighbours, and break into plates and a mound. Damage stays for the whole session.
+**How destruction works.** An intact building is a few quads per floor. The first strong hit activates it: walls and slabs become panels with their own colliders. A broken panel is cut into Voronoi pieces crowded around the impact, window openings are left out, and long fracture lines are kinked. Pieces with no path to the frame fall as convex rigid bodies, then settle into static rubble. Weight flows to the ground through whatever is still connected. Neighbours of a missing wall carry more, a storey that lost one side bends toward it, and joints past their limit break and pass their load on. The building groans, then the parts with no path to the ground fall as rigid sections that crush floors below, hit neighbours, and break into plates and a mound. Damage stays for the whole session.
 
-**How it stays fast.** All debris, rubble and falling sections share one draw call, with body transforms read from a texture. City blocks are merged meshes using one texture array. Pedestrians and enemies are two instanced draws. Cars and trees swap to simple shapes at distance, only nearby objects have physics bodies, debris has a hard limit, and quality adapts to frame time.
+**How it stays fast.** All debris, rubble and falling sections share one draw call, with body transforms read from a texture. City blocks are merged meshes using one texture array. People are drawn once per outfit, with light versions at distance. Cars and trees swap to simple shapes at distance, only nearby objects have physics bodies, debris has a hard limit, and quality adapts to frame time.
 
 ## What has been tested
 
 | | Status |
 | --- | --- |
-| Unit tests (fracture, memory allocator, sequences, scaling, clap force) | Automated |
+| Unit tests (Physx-1 ragdolls, stress, impacts and fracture; memory allocator, sequences, scaling, clap force) | Automated |
 | Desktop play: every ability, collapse, combat, army, map, challenges | Automated in headless Chrome with software rendering |
 | VR session: stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
 | Frame rate, comfort, rumble feel and sound mix on a real Quest 3S | **Not tested yet, needs the headset** |
 
-Measured with Quest settings in the emulator: about 120 draw calls and 300,000 triangles per eye. That is more than the first version drew, so frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.
+Measured with Quest settings in the emulator: about 115 draw calls and 240,000 triangles per eye. Frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.
 
-Approximations made for the Quest: distant pedestrians and cars are not simulated beyond a few blocks, floors carry load per floor and quadrant rather than per beam, and rubble older than the debris limit stops moving.
+Approximations made for the Quest: distant pedestrians and cars are not simulated beyond a few blocks, buildings carry load per wall, slab and storey rather than per beam, and rubble older than the debris limit stops moving.
 
 ## Credits
+
+People: [MakeHuman](http://www.makehumancommunity.org) body, clothing and skin data, CC0, listed in [CREDITS.md](public/people/CREDITS.md). Baked with `node tools/bake-people.mjs <assets>` and `python3 tools/bake-textures.py <textures> public/people`, where `<assets>` is the `assets` folder of the npm package `ara3d-data`. The baked files are in the repository, so this is only needed to change them.
+
+Walls: [Poly Haven](https://polyhaven.com) photos, CC0, listed in [CREDITS.md](public/tex/CREDITS.md). Rigid body solver: [Rapier](https://rapier.rs).
 
 Sounds are mixed by `tools/build-sounds.py` from CC0 recordings by [Kenney](https://kenney.nl) and contributors to [OpenGameArt](https://opengameart.org) and [Freesound](https://freesound.org), as packed in the npm package `game-sound-effects`. Background reading for the mix: [an interview with the 2003 film's sound crew](https://www.mixonline.com/?p=97341).

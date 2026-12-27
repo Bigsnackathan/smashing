@@ -63,7 +63,7 @@ function materials(pose: DataTexture): [MeshStandardMaterial, MeshDepthMaterial]
 export class HumanoidRenderer {
   private near = new Map<Outfit, Batch>(); private far = new Map<Outfit, Batch>();
   readonly meshes: Mesh[] = [];
-  constructor(max: number, readonly maxNear: number, readonly reach: number) { for (const k of Object.keys(OUTFITS) as Outfit[]) { const a = new Batch(maxNear, k + '.near', materials), b = new Batch(max, k + '.far', materials); this.near.set(k, a); this.far.set(k, b); this.meshes.push(a.mesh, b.mesh); } }
+  constructor(max: number, readonly maxNear: number, readonly reach: number, private farShadows = true) { for (const k of Object.keys(OUTFITS) as Outfit[]) { const a = new Batch(maxNear, k + '.near', materials), b = new Batch(max, k + '.far', materials); b.mesh.castShadow = this.farShadows; this.near.set(k, a); this.far.set(k, b); this.meshes.push(a.mesh, b.mesh); } }
   private count = 0;
   begin() { this.count = 0; for (const m of [this.near, this.far]) for (const b of m.values()) b.n = 0; }
   /** Call in order of distance: the first few in reach get full detail. */

@@ -23,7 +23,7 @@ export class Avatar {
   private inv = new Matrix4();
 
   constructor(private g: Game) {
-    this.c = buildCharacter();
+    this.c = buildCharacter(!g.perf.tier);
     this.b = this.c.rig.bones;
     this.group.add(this.c.rig.bones.hips);
     for (const m of [...this.c.parts, ...this.c.heads]) this.g.render.scene.add(m);
@@ -55,6 +55,7 @@ export class Avatar {
     u.flush.value += ((t.busy ? 0.9 : t.rage * 0.35) - u.flush.value) * damp(3, dt);
     const muscle = clamp(s.power * 0.52 + (s.power > 1 ? (s.power - 1) * -0.04 : 0), 0, 1) + t.strain * 0.07 * Math.min(1, s.power + 0.2);
     for (const m of [...this.c.parts, ...this.c.heads]) if (m.morphTargetInfluences?.length) m.morphTargetInfluences[0] = muscle;
+    for (const o of [this.c.parts, this.mirror?.root.children ?? []]) for (const m of o) if (m.name === 'shirt') m.visible = u.shirt.value <= 1.05; else if (m.name === 'shoes') m.visible = !u.shoes.value; // nothing left to draw
     const third = p.thirdPerson && !this.g.vr.active;
     if (third) render.camera.layers.enable(this.HEAD_LAYER); else render.camera.layers.disable(this.HEAD_LAYER);
 

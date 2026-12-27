@@ -1,7 +1,7 @@
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, Texture, UnsignedByteType, RGBAFormat } from 'three';
 
 type Arr = Int16Array | Int8Array | Uint16Array | Uint8Array;
-const TYPE: Record<string, any> = { pos: Int16Array, nor: Int8Array, uv: Uint16Array, idx: Uint16Array, si: Uint8Array, sw: Uint8Array, dp: Int16Array, dn: Int8Array, crease: Uint8Array, cover: Uint8Array, skin: Uint8Array };
+const TYPE: Record<string, any> = { pos: Int16Array, nor: Int8Array, uv: Uint16Array, idx: Uint16Array, idxl: Uint16Array, si: Uint8Array, sw: Uint8Array, dp: Int16Array, dn: Int8Array, crease: Uint8Array, cover: Uint8Array, skin: Uint8Array };
 /** Bone order used by tools/bake-people.mjs. */
 const BONES = ['hips', 'spine', 'chest', 'neck', 'head', ...['R', 'L'].flatMap((s) => ['arm', 'fore', 'hand', 'fing', 'tip', 'thumb', 'leg', 'shin', 'foot'].map((b) => b + s))];
 const COLS = 4, ROWS = 6;

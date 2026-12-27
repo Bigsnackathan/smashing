@@ -2,7 +2,7 @@ import { Object3D, Vector3 } from 'three';
 import { Bus, V, clamp } from './util';
 import { RenderSystem } from '../render/Renderer';
 import { terrainMaterial } from '../render/CityMaterial';
-import { makeCityTexture } from '../render/TextureLab';
+import { loadPhotos, makeCityTexture } from '../render/TextureLab';
 import { ShardMesh } from '../render/ShardMesh';
 import { Effects } from '../render/Effects';
 import { PhysicsSystem } from '../physics/PhysicsSystem';
@@ -63,7 +63,7 @@ export class Game {
     await progress('Starting physics', 0.05); await this.phys.init();
     this.render = new RenderSystem(canvas); this.perf = new PerformanceManager(this, quality);
     this.desktop = new DesktopInput(canvas); this.vr = new VRController(this.render.renderer); this.haptics = new HapticsSystem(this.vr);
-    await progress('Painting surfaces', 0.15); const tex = makeCityTexture(this.perf.tier ? 512 : 256); tex.anisotropy = this.perf.tier ? 8 : 2;
+    await progress('Painting surfaces', 0.15); await loadPhotos(); const tex = makeCityTexture(this.perf.tier ? 512 : 256); tex.anisotropy = this.perf.tier ? 8 : 2;
     await progress('Building the city', 0.35); this.city = generateCity(); this.terrain.attach(this); this.chunks = this.city.chunks;
     this.player = new PlayerController(this); this.interact = new ObjectInteractionSystem(this);
     const c = this.blockCenter(5, 6); this.player.init(c.x, c.z - MIRROR_Z + 2.3, 0);

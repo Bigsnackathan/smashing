@@ -124,8 +124,8 @@ function tree(seed: number, detail = 1) {
   b.cyl(0x5a4433, MATTE, 0, 1.5, 0, 0.1, 0.19, 3.2, detail ? 7 : 4);
   if (detail) for (const [a, l] of [[0.5, 1.4], [2.6, 1.2], [4.4, 1.3]]) b.cyl(0x5a4433, MATTE, Math.cos(a) * 0.4, 3.2, Math.sin(a) * 0.4, 0.04, 0.08, l, 5, Math.sin(a) * 0.6, -Math.cos(a) * 0.6);
   if (detail) for (let i = 0; i < 7; i++) { const a = i * 2.4, u = V(Math.cos(a), 1.1, Math.sin(a)).normalize(), e = new Euler().setFromQuaternion(new Quaternion().setFromUnitVectors(V(0, 1, 0), u)); b.add(new CylinderGeometry(0.018, 0.05, 1.7, 4), 0x5a4433, MATTE, u.x * 1.0, 3.5 + u.y * 0.9, u.z * 1.0, e.x, e.y, e.z); }
-  for (let i = 0; i < 6; i++) { // the dense middle of the crown
-    const g = new IcosahedronGeometry(1, detail ? 2 : 1), p = g.attributes.position, n = g.attributes.normal, a = i * 1.26, d = i === 5 ? 0 : 0.95, R = detail ? 0.93 : 1.2;
+  for (let i = 0; i < 6; i += detail ? 1 : 2) { // the dense middle of the crown
+    const g = new IcosahedronGeometry(1, detail ? 2 : 1), p = g.attributes.position, n = g.attributes.normal, a = i * 1.26, d = i === 5 ? 0 : detail ? 0.95 : 0.7, R = detail ? 0.93 : 1.45;
     for (let k = 0; k < p.count; k++) { const h = 0.86 + 0.26 * Math.abs(Math.sin(p.getX(k) * 4 + p.getY(k) * 5 + p.getZ(k) * 3 + i)); n.setXYZ(k, p.getX(k), p.getY(k), p.getZ(k)); p.setXYZ(k, p.getX(k) * h, p.getY(k) * h, p.getZ(k) * h); }
     b.add(g, detail ? 0x39551f : LEAF[i % 3], BUSH, Math.cos(a) * d, i === 5 ? 5 : 3.7 + r.next() * 0.8, Math.sin(a) * d, 0, r.next() * 6, 0, R, R * 0.8, R, 0.22);
   }

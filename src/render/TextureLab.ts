@@ -32,6 +32,12 @@ export const WINDOWS: Record<number, [number, number, number, number][]> = {
   [L.DECO]: [[0.12, 0.2, 0.38, 0.9], [0.62, 0.2, 0.88, 0.9]],
 };
 
+/** Photographed walls and slabs (Poly Haven, CC0) laid under the painted detail. */
+const photos: Record<string, ImageBitmap> = {};
+export async function loadPhotos(): Promise<void> {
+  await Promise.all(['brick', 'brick2', 'concrete', 'plaster', 'stone', 'slab'].map(async (n) => { try { photos[n] = await createImageBitmap(await (await fetch(new URL(`tex/${n}.webp`, document.baseURI))).blob()); } catch { /* the plain colour stands in */ } }));
+}
+
 export function makeCityTexture(S = 512): DataArrayTexture {
   const rng = new Rng(77);
   const cv = document.createElement('canvas');
@@ -40,6 +46,13 @@ export function makeCityTexture(S = 512): DataArrayTexture {
   const data = new Uint8Array(S * S * 4 * LAYERS);
 
   const fill = (c: string) => { g.fillStyle = c; g.fillRect(0, 0, S, S); };
+  /** Tiles a photo over the layer, shifted so that its average is the colour asked for. keep = how much of its own contrast stays. */
+  const photo = (n: string, reps: number, c: string, keep = 1) => {
+    fill(c); const im = photos[n]; if (!im) return; const [tr, tg, tb] = g.getImageData(0, 0, 1, 1).data;
+    g.imageSmoothingQuality = 'high'; for (let i = 0; i < reps; i++) for (let j = 0; j < reps; j++) g.drawImage(im, Math.round((i * S) / reps), Math.round((j * S) / reps), Math.ceil(S / reps), Math.ceil(S / reps));
+    const px = g.getImageData(0, 0, S, S), d = px.data, m = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { m[0] += d[i]; m[1] += d[i + 1]; m[2] += d[i + 2]; }
+    const k = [tr, tg, tb].map((t, a) => t / (m[a] / (S * S))); for (let i = 0; i < d.length; i += 4) for (let a = 0; a < 3; a++) { const t = a === 0 ? tr : a === 1 ? tg : tb; d[i + a] = t + (d[i + a] * k[a] - t) * keep; } g.putImageData(px, 0, 0);
+  };
   const R = (c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(x * S, y * S, w * S, h * S); };
   const stains = (n: number, a: number, dark = true) => {
     for (let i = 0; i < n; i++) {
@@ -62,17 +75,7 @@ export function makeCityTexture(S = 512): DataArrayTexture {
       g.stroke();
     }
   };
-  const bricks = (hue: number, sat: number, lig: number, rows = 26) => {
-    fill(`hsl(${hue},${sat * 0.35}%,${lig + 14}%)`);
-    const rh = S / rows, bw = S / (rows / 2.6 | 0);
-    for (let r = 0; r < rows; r++) for (let c = -1; c < S / bw + 1; c++) {
-      const x = c * bw + (r % 2) * bw * 0.5;
-      g.fillStyle = `hsl(${hue + rng.range(-5, 5)},${sat + rng.range(-9, 7)}%,${lig + rng.range(-5, 6)}%)`;
-      g.fillRect(x + 1, r * rh + 1, bw - 2, rh - 2);
-      g.fillStyle = 'rgba(255,240,220,0.10)'; g.fillRect(x + 1, r * rh + 1, bw - 2, 1.5);
-      g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x + 1, (r + 1) * rh - 2.5, bw - 2, 1.5);
-    }
-  };
+  const bricks = (n: string, c: string, keep = 1) => photo(n, n === 'brick' ? 3 : 2, c, keep);
   /** Recess shading, frame, mullions and sill around each window of a layer. */
   const windows = (layer: number, frame: string, mull: [number, number], sill = true) => {
     for (const [u0, v0, u1, v1] of WINDOWS[layer]) {
@@ -105,18 +108,17 @@ export function makeCityTexture(S = 512): DataArrayTexture {
     }
   };
 
-  bricks(12, 38, 34); windows(L.BRICK_WIN, '#e9e2d2', [2, 2]); commit(L.BRICK_WIN, 16);
-  bricks(22, 26, 40); windows(L.BRICK_TWIN, '#3a3530', [1, 2]); commit(L.BRICK_TWIN, 16);
-  bricks(14, 34, 33); stains(4, 0.12); commit(L.BRICK, 16);
+  bricks('brick', '#7d4a3a'); windows(L.BRICK_WIN, '#e9e2d2', [2, 2]); commit(L.BRICK_WIN, 16);
+  bricks('brick2', '#83685a', 1.25); windows(L.BRICK_TWIN, '#3a3530', [1, 2]); commit(L.BRICK_TWIN, 16);
+  bricks('brick', '#7a4838'); stains(4, 0.12); commit(L.BRICK, 16);
 
-  fill('#b9b3a7'); stains(5, 0.07); R('#a19b8f', 0, 0, 1, 0.03); R('#8d877c', 0, 0.03, 1, 0.012);
+  photo('concrete', 1, '#b9b3a7'); stains(5, 0.07); R('#a19b8f', 0, 0, 1, 0.03); R('#8d877c', 0, 0.03, 1, 0.012);
   R('#cbc5b8', 0, 0.76, 1, 0.02); windows(L.OFFICE, '#2f3338', [4, 1], false); commit(L.OFFICE, 14);
 
   fill('#59656d'); windows(L.CURTAIN, '#c4ccd1', [3, 2], false); commit(L.CURTAIN, 8);
   fill('#2b3036'); R('#3b434b', 0, 0.8, 1, 0.16); windows(L.CURTAIN_DARK, '#171a1e', [2, 1], false); commit(L.CURTAIN_DARK, 8);
 
-  fill('#cfc2a6'); stains(5, 0.08);
-  for (let i = 0; i < 6; i++) R('rgba(70,58,40,0.28)', 0, i / 6, 1, 0.006);
+  photo('stone', 2, '#cfc2a6', 1.3); stains(5, 0.08);
   R('#ddd1b8', 0.17, 0, 0.05, 1); R('#ddd1b8', 0.78, 0, 0.05, 1); R('rgba(0,0,0,0.2)', 0.222, 0, 0.008, 1); R('rgba(0,0,0,0.2)', 0.832, 0, 0.008, 1);
   windows(L.STONE_WIN, '#4a4238', [2, 3]); commit(L.STONE_WIN, 14);
 
@@ -141,20 +143,20 @@ export function makeCityTexture(S = 512): DataArrayTexture {
     R('rgba(0,0,0,0.35)', 0.03, 0.3, 0.94, 0.03);
     commit(layer, 10);
   };
-  shop(L.SHOP_A, () => bricks(18, 24, 30), '#123c3a', '#f5e9c8', 'NOODLE & CO-OP', ['#b8352a', '#efe5d0']);
-  shop(L.SHOP_B, () => fill('#3c4046'), '#e3b51f', '#1a1a1a', 'IRON ALLEY GYM', ['#1d1f22', '#e3b51f']);
-  shop(L.SHOP_C, () => bricks(30, 12, 42), '#25344f', '#ffffff', 'CORNER RECORDS', ['#25548c', '#e8e8e8']);
+  shop(L.SHOP_A, () => bricks('brick', '#664637'), '#123c3a', '#f5e9c8', 'NOODLE & CO-OP', ['#b8352a', '#efe5d0']);
+  shop(L.SHOP_B, () => photo('plaster', 1, '#3c4046'), '#e3b51f', '#1a1a1a', 'IRON ALLEY GYM', ['#1d1f22', '#e3b51f']);
+  shop(L.SHOP_C, () => bricks('brick2', '#7c7166', 1.2), '#25344f', '#ffffff', 'CORNER RECORDS', ['#25548c', '#e8e8e8']);
 
   const siding = (c: string) => { fill(c); for (let i = 0; i < 22; i++) { R('rgba(0,0,0,0.2)', 0, i / 22, 1, 0.005); R('rgba(255,255,255,0.14)', 0, i / 22 + 0.006, 1, 0.006); } stains(3, 0.05); };
   siding('#d8d4c8'); windows(L.SIDING_WIN, '#ffffff', [2, 2]); commit(L.SIDING_WIN, 8);
   siding('#d8d4c8'); R('#ffffff', 0.3, 0.28, 0.4, 0.72); R('#6b2f24', 0.34, 0.32, 0.32, 0.68);
   for (const [x, y] of [[0.38, 0.37], [0.52, 0.37], [0.38, 0.6], [0.52, 0.6]]) { R('rgba(0,0,0,0.3)', x, y, 0.1, 0.18); R('rgba(255,255,255,0.08)', x + 0.01, y + 0.01, 0.08, 0.16); }
   R('#e4c04a', 0.61, 0.66, 0.025, 0.025); commit(L.SIDING_DOOR, 8);
-  fill('#d9cdb7'); stains(7, 0.06); cracks(3, 'rgba(80,60,40,0.25)'); commit(L.STUCCO, 18);
-  fill('#d9cdb7'); stains(5, 0.06); windows(L.STUCCO_WIN, '#5a3d28', [3, 1]); commit(L.STUCCO_WIN, 18);
-  fill('#6f7376'); R('#d7dadb', 0, 0, 1, 0.1); R('rgba(0,0,0,0.4)', 0, 0.1, 1, 0.02); windows(L.LOBBY, '#d9dee0', [4, 1], false); commit(L.LOBBY, 8);
+  photo('plaster', 2, '#d9cdb7', 0.7); stains(7, 0.06); cracks(3, 'rgba(80,60,40,0.25)'); commit(L.STUCCO, 18);
+  photo('plaster', 2, '#d9cdb7', 0.7); stains(5, 0.06); windows(L.STUCCO_WIN, '#5a3d28', [3, 1]); commit(L.STUCCO_WIN, 18);
+  photo('stone', 1, '#6f7376'); R('#d7dadb', 0, 0, 1, 0.1); R('rgba(0,0,0,0.4)', 0, 0.1, 1, 0.02); windows(L.LOBBY, '#d9dee0', [4, 1], false); commit(L.LOBBY, 8);
 
-  const asphalt = () => { fill('#4a4b4d'); stains(8, 0.09); stains(4, 0.05, false); cracks(5, 'rgba(15,15,15,0.5)'); };
+  const asphalt = () => { photo('slab', 2, '#4a4b4d', 0.8); stains(8, 0.09); stains(4, 0.05, false); cracks(5, 'rgba(15,15,15,0.5)'); };
   asphalt(); commit(L.ASPHALT, 34);
   // Road tile: u spans the full 14 m carriageway, v runs 8 m along it.
   asphalt(); R('rgba(0,0,0,0.13)', 0.08, 0, 0.09, 1); R('rgba(0,0,0,0.13)', 0.83, 0, 0.09, 1);
@@ -162,7 +164,7 @@ export function makeCityTexture(S = 512): DataArrayTexture {
   R('#dcdcd6', 0.247, 0.1, 0.009, 0.4); R('#dcdcd6', 0.744, 0.1, 0.009, 0.4);
   R('#c8c8c2', 0.018, 0, 0.006, 1); R('#c8c8c2', 0.976, 0, 0.006, 1); commit(L.ROAD, 34);
   asphalt(); for (let i = 0; i < 14; i++) R('rgba(226,226,220,0.88)', 0.02 + i * 0.07, 0.08, 0.036, 0.84); commit(L.CROSSWALK, 34);
-  fill('#a8a49c'); stains(9, 0.06);
+  photo('slab', 1, '#a8a49c', 0.55); stains(9, 0.06);
   for (let i = 0; i < 4; i++) { R('rgba(0,0,0,0.36)', i / 4, 0, 0.007, 1); R('rgba(0,0,0,0.36)', 0, i / 4, 1, 0.007); R('rgba(255,255,255,0.12)', i / 4 + 0.007, 0, 0.004, 1); }
   cracks(2); commit(L.SIDEWALK, 20);
   fill('#4f6b2e'); stains(12, 0.1); stains(8, 0.05, false);
@@ -172,20 +174,20 @@ export function makeCityTexture(S = 512): DataArrayTexture {
   fill('#8a7354'); stains(14, 0.1); stains(8, 0.08, false);
   for (let i = 0; i < 900; i++) { g.fillStyle = `hsl(32,${rng.range(10, 30)}%,${rng.range(28, 62)}%)`; g.beginPath(); g.arc(rng.next() * S, rng.next() * S, rng.range(0.6, 3.2), 0, 7); g.fill(); }
   commit(L.DIRT, 30);
-  fill('#6c6a66'); stains(10, 0.1); R('rgba(0,0,0,0.3)', 0, 0.5, 1, 0.006); R('rgba(0,0,0,0.3)', 0.5, 0, 0.006, 1); commit(L.ROOF, 44);
+  photo('plaster', 1, '#6c6a66'); stains(10, 0.1); R('rgba(0,0,0,0.3)', 0, 0.5, 1, 0.006); R('rgba(0,0,0,0.3)', 0.5, 0, 0.006, 1); commit(L.ROOF, 44);
   fill('#4a3a35');
   for (let r = 0; r < 20; r++) for (let c = -1; c < 14; c++) { g.fillStyle = `hsl(14,${rng.range(8, 20)}%,${rng.range(19, 32)}%)`; g.fillRect(((c + (r % 2) * 0.5) / 13) * S + 1, (r / 20) * S + 1, S / 13 - 2, S / 20 - 1); R('rgba(0,0,0,0.3)', 0, (r + 1) / 20 - 0.006, 1, 0.006); }
   commit(L.SHINGLE, 14);
-  fill('#9b948a'); stains(16, 0.12); stains(10, 0.1, false);
+  photo('plaster', 1, '#9b948a'); stains(16, 0.12); stains(10, 0.1, false);
   for (let i = 0; i < 1300; i++) { const l = rng.range(38, 74); g.fillStyle = `hsl(${rng.range(24, 44)},8%,${l}%)`; g.beginPath(); g.arc(rng.next() * S, rng.next() * S, rng.range(0.8, 6), 0, 7); g.fill(); }
   g.strokeStyle = 'rgba(96,52,28,0.85)'; g.lineWidth = 4;
   for (let i = 0; i < 5; i++) { const y = rng.next() * S; g.beginPath(); g.moveTo(rng.next() * S * 0.6, y); g.lineTo(rng.range(0.6, 1) * S, y + rng.range(-14, 14)); g.stroke(); }
   commit(L.RUBBLE, 34);
   fill('#5c6670'); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) R('rgba(255,255,255,0.06)', i / 4, j / 4, 0.25, 0.25); commit(L.CARPET, 26);
-  fill('#d3ccbf'); stains(6, 0.05); R('#8a7f70', 0, 0.955, 1, 0.045); commit(L.PLASTER, 8);
+  photo('plaster', 1, '#d3ccbf', 0.5); stains(6, 0.05); R('#8a7f70', 0, 0.955, 1, 0.045); commit(L.PLASTER, 8);
   fill('#a0774a'); for (let i = 0; i < 10; i++) { R(`rgba(0,0,0,${rng.range(0, 0.18)})`, 0, i / 10, 1, 0.1); R('rgba(40,20,5,0.6)', 0, i / 10, 1, 0.006); }
   for (let i = 0; i < 220; i++) R('rgba(60,32,10,0.16)', rng.next(), rng.next(), rng.range(0.05, 0.4), 0.003); commit(L.WOOD, 16);
-  fill('#aaa69d'); stains(12, 0.09); R('rgba(0,0,0,0.25)', 0, 0.5, 1, 0.004); R('rgba(0,0,0,0.25)', 0.5, 0, 0.004, 1);
+  photo('concrete', 1, '#aaa69d'); stains(12, 0.07); R('rgba(0,0,0,0.25)', 0.5, 0, 0.004, 1);
   for (const x of [0.12, 0.38, 0.62, 0.88]) for (const y of [0.12, 0.38, 0.62, 0.88]) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.arc(x * S, y * S, S * 0.008, 0, 7); g.fill(); }
   cracks(2); commit(L.CONCRETE, 18);
 
@@ -205,12 +207,12 @@ export function makeCityTexture(S = 512): DataArrayTexture {
   R('#ffffff', 0, 0, 1, 0.05); R('rgba(0,0,0,0.3)', 0, 0.05, 1, 0.008); for (let i = 0; i < 16; i++) R('#d2cdc0', i / 16 + 0.012, 0.062, 0.032, 0.05);
   for (const u of [0.28, 0.72]) { g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo((u - 0.2) * S, 0.2 * S); g.lineTo(u * S, 0.125 * S); g.lineTo((u + 0.2) * S, 0.2 * S); g.fill(); R('#ffffff', u - 0.185, 0.185, 0.37, 0.64); }
   R('#f7f4ec', 0.485, 0.12, 0.03, 0.88); windows(L.VICTORIAN, '#f8f6f0', [1, 2]); commit(L.VICTORIAN, 8);
-  fill('#c9bda4'); stains(5, 0.06); for (const x of [0, 0.44, 0.96]) { R('#ddd3bd', x, 0, x === 0.44 ? 0.12 : 0.04, 1); R('rgba(0,0,0,0.25)', x + (x === 0.44 ? 0.12 : 0.04), 0, 0.008, 1); }
+  photo('stone', 2, '#c9bda4', 1.2); stains(5, 0.06); for (const x of [0, 0.44, 0.96]) { R('#ddd3bd', x, 0, x === 0.44 ? 0.12 : 0.04, 1); R('rgba(0,0,0,0.25)', x + (x === 0.44 ? 0.12 : 0.04), 0, 0.008, 1); }
   for (const x of [0.12, 0.62]) { for (let i = 0; i < 5; i++) R(i % 2 ? '#8b7a58' : '#5d5140', x, 0.82 + i * 0.03, 0.26, 0.028); } windows(L.DECO, '#4b4336', [2, 3], false); commit(L.DECO, 14);
   fill('#e8e6e2'); stains(8, 0.08); R('rgba(0,0,0,0.25)', 0, 0.49, 1, 0.012); R('rgba(0,0,0,0.25)', 0.49, 0, 0.012, 1);
   for (let i = 0; i < 16; i++) for (const [x, y] of [[i / 16 + 0.03, 0.03], [i / 16 + 0.03, 0.46], [i / 16 + 0.03, 0.54], [i / 16 + 0.03, 0.97], [0.03, i / 16 + 0.03], [0.46, i / 16 + 0.03], [0.54, i / 16 + 0.03], [0.97, i / 16 + 0.03]]) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(x * S + 1, y * S + 1, S * 0.008, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,0.6)'; g.beginPath(); g.arc(x * S, y * S, S * 0.0065, 0, 7); g.fill(); }
   for (let i = 0; i < 14; i++) R('rgba(90,40,16,0.16)', rng.next(), rng.next() * 0.6, 0.007, rng.range(0.08, 0.4)); commit(L.STEEL, 10);
-  fill('#a79a82'); stains(14, 0.1); for (let i = 0; i < 7; i++) R('rgba(60,44,28,0.25)', 0, i / 7, 1, 0.006); for (let i = 0; i < 20; i++) R('rgba(70,50,30,0.14)', rng.next(), 0, 0.01, rng.range(0.1, 0.6)); cracks(3); commit(L.BUNKER, 22);
+  photo('concrete', 1, '#a79a82', 1.2); stains(14, 0.1); for (let i = 0; i < 20; i++) R('rgba(70,50,30,0.14)', rng.next(), 0, 0.01, rng.range(0.1, 0.6)); cracks(3); commit(L.BUNKER, 22);
   fill('#e0b01f'); g.fillStyle = '#1c1c1e'; for (let i = -1; i < 9; i++) { g.beginPath(); g.moveTo((i / 4) * S, 0); g.lineTo((i / 4 + 0.125) * S, 0); g.lineTo((i / 4 - 0.875) * S, S); g.lineTo((i / 4 - 1) * S, S); g.fill(); } stains(6, 0.12); commit(L.HAZARD, 14);
 
   const tex = new DataArrayTexture(data, S, S, LAYERS);
