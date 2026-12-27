@@ -1,10 +1,11 @@
-import { AdditiveBlending, BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { AdditiveBlending, BufferGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { 
 UP, V, clamp, lerp, type Mat } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact, type Owner } from '../physics/PhysicsSystem';
 import type { Prop } from '../city/PropSystem';
-import { HumanoidRenderer, PART, newPose } from './HumanoidRenderer';
+import { Gear } from './Gear';
+import { HumanoidRenderer, newPose } from './HumanoidRenderer';
 import { KINDS, Npc, poseNpc, type NpcKind } from './Npc';
 import { LOW, Swing, meet, type Zone } from './Strike';
 
@@ -23,7 +24,7 @@ export class CombatSystem {
   private camps: Camp[] = [];
   kos = 0;
   /** Blows landed in a row without a pause. */
-  combo = 0; private comboT = 0; busy = 0; guard = 0; private guardT = 0; private packs: InstancedMesh; private shields: InstancedMesh; private tubes: InstancedMesh;
+  combo = 0; private comboT = 0; busy = 0; guard = 0; private guardT = 0; readonly gear: Gear;
   maxEnemies = 12;
 
   constructor(private g: Game) {
@@ -31,8 +32,7 @@ export class CombatSystem {
     this.crowd = new HumanoidRenderer(g.perf.people + 30, lo ? 5 : 9, lo ? 9 : 15, !lo); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 4 : 8;
     const lg = new BufferGeometry(); lg.setAttribute('position', new Float32BufferAttribute(new Float32Array(240), 3)); lg.setDrawRange(0, 0);
     this.lines = new LineSegments(lg, new LineBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false })); this.lines.frustumCulled = false;
-    this.shields = new InstancedMesh(new BoxGeometry(0.62, 1.15, 0.035), new MeshStandardMaterial({ color: 0x9fb4c0, roughness: 0.18, metalness: 0.5, transparent: true, opacity: 0.72 }), 10); this.tubes = new InstancedMesh(new CylinderGeometry(0.075, 0.075, 1.25, 10).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: 0x3c4232, roughness: 0.6, metalness: 0.4 }), 10); this.packs = new InstancedMesh(new BoxGeometry(0.34, 0.44, 0.17), new MeshStandardMaterial({ color: 0x8a1a12, roughness: 0.45, metalness: 0.5 }), 10); for (const m of [this.shields, this.tubes, this.packs]) { m.frustumCulled = false; m.count = 0; }
-    g.render.scene.add(...this.crowd.meshes, this.lines, this.shields, this.tubes, this.packs);
+    g.render.scene.add(...this.crowd.meshes, this.lines); this.gear = new Gear(g.render.scene, (p) => { const h = g.phys.ray({ x: p.x, y: p.y + 0.3, z: p.z }, { x: 0, y: -1, z: 0 }, 2, G.STATIC), low = g.ground.heightAt(p.x, p.z); return h ? Math.max(low, p.y + 0.3 - h.t) : low; }, 9.81);
     g.bus.on('shock', (e) => { if (e.power > 1.5) this.alarm(e.p, e.r * 5); });
     g.bus.on('impact', (e) => { if (e.byPlayer && e.energy > 5000) { this.alarm(e.p, 32); } });
     g.bus.on('collapse', (e) => { this.alarm(e.p, 110); });
@@ -123,7 +123,8 @@ export class CombatSystem {
     bus.emit('punchHit', { hand: i, p: at, energy: E }); bus.emit('impact', { p: at, energy: E, material: 'flesh', byPlayer: true });
     bus.emit('blow', { hand: i, p: at.clone(), dir: v.clone(), strength, energy: E, material: 'flesh', target: 'person', zone, ko, charge: hay });
     haptics.blow(i, clamp(strength * 0.75, 0.25, 1.6), n.kind === 'shield' && !n.down ? 'metal' : 'flesh');
-    if (first) { this.g.glow.burst(at, 5 + Math.round(k * 4), 3 + k * 4, 0.12 + k * 0.05, 0.16, 0xffffff, powers.def.glow); if (big) { fx.ring(at, 0.8 + strength * 0.9, 0.16); p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); } }
+    if (first) { this.g.glow.burst(at, 4 + Math.round(k * 4), 3 + k * 4, (0.014 + k * 0.008) * s.rigScale, 0.2, 0xffe9c8, powers.def.glow); // specks, never a flash: this happens an arm's length from the eyes, many times a minute
+      if (big) { fx.ring(at, 0.4 + strength * 0.5, 0.16); p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); } }
     if (alive) this.streak(n, at, v, k); this.spend(i, at, dir, hay, n);
   }
   /** What a full charge does on top of the blow. It is used up by the hit it was meant for, not by the air before it. */
@@ -191,7 +192,7 @@ export class CombatSystem {
   glance(dir: Vector3, amount: number) {
     const { player: p, bus, haptics } = this.g; if (this.guard < 0.5 || dir.x * p.gaze.x + dir.z * p.gaze.z > 0.2) return amount; const early = this.guardT < 0.4, at = p.hands[0].world.clone().add(p.hands[1].world).multiplyScalar(0.5);
     haptics.pulse('both', early ? 1 : 0.6, early ? 160 : 60); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), early ? 8 : 3, 0.03, 'metal'); bus.emit('power', { kind: 'parry', p: at, k: 1 }); if (!early) return amount * 0.18;
-    this.g.fx.ring(at, 3, 0.25); this.g.glow.burst(at, 12, 7, 0.16, 0.22, 0xffffff, this.g.powers.def.glow); this.guardT = 1; for (const n of this.npcs) if (n.hostile && !n.down && n.pos.distanceTo(p.pos) < 3.2 + this.g.scaling.radius * 2) this.struck(n, n.pos.clone().sub(p.pos).setY(0.4).normalize(), 6 + this.g.scaling.power * 3, n.pose.p[1].clone(), true, { zone: 'body', k: 1.2, side: 0, hold: 0.11 }); return 0;
+    this.g.fx.ring(at, 3, 0.25); this.g.glow.burst(at, 12, 7, 0.03 * this.g.scaling.rigScale, 0.25, 0xffe9c8, this.g.powers.def.glow); this.guardT = 1; for (const n of this.npcs) if (n.hostile && !n.down && n.pos.distanceTo(p.pos) < 3.2 + this.g.scaling.radius * 2) this.struck(n, n.pos.clone().sub(p.pos).setY(0.4).normalize(), 6 + this.g.scaling.power * 3, n.pose.p[1].clone(), true, { zone: 'body', k: 1.2, side: 0, hold: 0.11 }); return 0;
   }
   /** A giant's fist pushes a wall of air ahead of it: what stands just out of reach is hit as well. */
   private airPunch(hand: number, from: Vector3, dir: Vector3, k: number, skip: Set<unknown>) {
@@ -237,7 +238,7 @@ export class CombatSystem {
   private release(n: Npc) {
     const L = n.r.launch; n.r.launch = null; n.r.hold = 0; if (!L) return; this.knock(n, L.vel, L.at); if (n.ragdoll && Math.abs(L.spin) > 1) n.ragdoll.spin(L.spin);
   }
-  knock(n: Npc, vel: Vector3, at?: Vector3) { n.met = null; n.rush.set(0, 0, 0); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
+  knock(n: Npc, vel: Vector3, at?: Vector3) { n.met = null; n.rush.set(0, 0, 0); if (!n.down) this.gear.drop(n, vel); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
   blast(c: Vector3, r: number, dv: number) {
     for (const n of this.npcs) { const d = n.pos.clone().setY(n.pos.y + 0.9).sub(c), l = d.length(); if (l > r) continue; d.divideScalar(l || 1); d.y = Math.max(0.3, d.y); this.struck(n, d.normalize(), dv * (1 - l / r) + 1, c, true); }
   }
@@ -298,7 +299,7 @@ export class CombatSystem {
     const b = a.clone().addScaledVector(d, Math.min(end, l + 20)); this.tracers.push({ a, b, t: 0.06 }); if (end > l - s.radius && miss < s.radius + s.height * 0.3) p.hurt(dmg, d); else if (h) { this.g.fx.chips(b, V(0, 3, 0), 5, 0.07, 'concrete'); this.g.fx.dust(b, 1, 0.6, V(0, 1, 0), 'concrete'); if (h.owner?.type === 'structure') this.g.destruct.strike(b, d, 900, false); }
   }
   aimLine(n: Npc, k: number) { const a = this.muzzle(n), b = this.g.player.pos.clone().setY(this.g.player.pos.y + this.g.scaling.height * 0.6); if (Math.random() < 0.5 + k * 0.5) this.linePts.push(a.x, a.y, a.z, ...a.clone().lerp(b, 0.15 + k * 0.85).toArray()); }
-  private muzzle(n: Npc) { return V(0.42 * n.scale, 0, 0).applyQuaternion(n.pose.q[PART.foreR]).add(n.pose.p[PART.foreR]); }
+  private muzzle(n: Npc) { return this.gear.muzzle(n); }
   shoot(n: Npc) {
     const { player: p, scaling: s, phys } = this.g, a = this.muzzle(n), t = p.pos.clone().setY(p.pos.y + s.height * 0.6).add(V((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.7).multiplyScalar(1 + p.vel.length() * 0.12)), d = t.clone().sub(a), l = d.length(); d.divideScalar(l);
     if (n.kind === 'trooper') { this.g.military.fire(a, d.multiplyScalar(30), 3.2, KINDS.trooper.damage, true); return; }
@@ -338,7 +339,7 @@ export class CombatSystem {
       else if (n.state === 'getup') {
         n.t += dt; 
 poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
-        if (n.t > n.blend) { n.from = null; if (n.hostile) { n.go('chase'); n.cool = 1; n.dazed = n.hp < KINDS[n.kind].hp * 0.6 ? 1.6 : 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
+        if (n.t > n.blend) { n.from = null; this.gear.take(n); if (n.hostile) { n.go('chase'); n.cool = 1; n.dazed = n.hp < KINDS[n.kind].hp * 0.6 ? 1.6 : 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
       } else { if (n.hostile) this.g.ai.update(n, dt); else this.g.people.think(n, dt, d); poseNpc(n, dt); n.r.apply(n, dt); }
       this.bodyOf(n, d);
       if (n.gone || (n.hostile && d > 240)) { ragdolls.stop(n); if (n.body) this.g.phys.removeBody(n.body); this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
@@ -353,17 +354,13 @@ poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
     this.crowd.begin(); this.order.length = 0;
     const f = p.gaze; for (const q of this.npcs) { const dx = q.pos.x - p.eye.x, dz = q.pos.z - p.eye.z; if (dx * f.x + dz * f.z < -8 && !p.thirdPerson) continue; this.order.push([Math.hypot(dx, dz), q]); }
     this.order.sort((a, b) => a[0] - b[0]); for (const [d, q] of this.order) this.crowd.push(q.pose, q.scale, q.look, d);
-    this.crowd.end(); let sh = 0, tu = 0, pk = 0;
-    for (const [, q] of this.order) if (!q.down && q.kind === 'shield' && sh < 10) { const o = V(0, 0, -0.42 * q.scale).applyAxisAngle(V(0, 1, 0), q.yaw); this.shields.setMatrixAt(sh++, this.mt.compose(q.pose.p[1].clone().add(o).setY(q.pos.y + 0.95 * q.scale), this.tq.setFromAxisAngle(V(0, 1, 0), q.yaw), this.ts.setScalar(q.scale))); } else if (!q.down && q.kind === 'trooper' && tu < 10) { const o = V(0.24, 0.42, -0.1).multiplyScalar(q.scale).applyAxisAngle(V(0, 1, 0), q.yaw); this.tubes.setMatrixAt(tu++, this.mt.compose(q.pose.p[1].clone().add(o), this.tq.setFromAxisAngle(V(0, 1, 0), q.yaw), this.ts.setScalar(q.scale))); }
-    for (const [, q] of this.order) if (q.kind === 'leaper' && pk < 10) { const c = q.pose.q[1]; this.packs.setMatrixAt(pk++, this.mt.compose(V(0, 0.18, 0.2).multiplyScalar(q.scale).applyQuaternion(c).add(q.pose.p[1]), c, this.ts.setScalar(q.scale))); } this.packs.count = pk; this.packs.instanceMatrix.needsUpdate = true;
-    this.shields.count = sh; this.tubes.count = tu; this.shields.instanceMatrix.needsUpdate = this.tubes.instanceMatrix.needsUpdate = true;
+    this.crowd.end(); this.gear.update(dt, this.order);
   }
   /** Someone knocked out whose body had to be given up in mid air still comes down. */
   private sag(n: Npc, dt: number) {
     const y = this.g.ground.heightAt(n.pose.p[0].x, n.pose.p[0].z); let low = 9; for (const p of n.pose.p) low = Math.min(low, p.y - y); if (low < 0.14) { for (let i = 0; i < n.pose.p.length; i++) { const p = n.pose.p[i], top = y + 0.16; if (p.y > top) p.y += (top - p.y) * Math.min(1, dt * 5); } return; }
     n.vy = Math.max(-12, Math.min(0, n.vy) - 14 * dt); const f = Math.max(-low + 0.13, n.vy * dt); for (const p of n.pose.p) p.y += f;
   }
-  private mt = new Matrix4(); private tq = new Quaternion(); private ts = V();
   /** Flames eat at whoever is on fire. Civilians beat them out and only get a fright. */
   private scorch(n: Npc, dt: number) {
     n.burn -= dt; if (Math.random() < dt * 14) this.g.fx.flame(n.pose.p[1].clone().add(V((Math.random() - 0.5) * 0.4, Math.random() * 0.5, (Math.random() - 0.5) * 0.4)), 0.5);

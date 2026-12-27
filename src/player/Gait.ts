@@ -15,7 +15,7 @@ export class Gait {
   /** x, z: the middle of the hips. vx, vz: ground speed. size: body scale. wide: half the distance between the feet. */
   update(dt: number, x: number, z: number, yaw: number, vx: number, vz: number, size: number, wide: number) {
     const v = Math.hypot(vx, vz), q = v / size; this.late = Math.max(v, this.late - this.late * Math.min(1, dt * 3)); // braking takes quick short steps, or the feet stay behind
-    const T = clamp((v + 0.5) / (this.late + 0.5), 0.4, 1) * (q < 2.5 ? lerp(1.18, 0.84, clamp(q / 2.5, 0, 1)) : lerp(0.84, 0.6, clamp((q - 2.5) / 6, 0, 1))) * Math.sqrt(size), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const T = clamp((v + 0.5) / (this.late + 0.5), 0.4, 1) * (q < 2.5 ? lerp(1.18, 0.84, clamp(q / 2.5, 0, 1)) : lerp(0.84, 0.6, clamp((q - 2.5) / 6, 0, 1))) * Math.sqrt(size) * (1 - 0.5 * smooth(0.5, 0.95, Math.abs(vx * Math.cos(yaw) - vz * Math.sin(yaw)) / (v + 0.1))), rx = Math.cos(yaw), rz = -Math.sin(yaw); // sideways goes in short quick steps, not in splits
     this.pace = q; this.run += (smooth(1.9, 3.6, q) - this.run) * Math.min(1, dt * 8); this.duty = Math.min(0.62, 0.74 / Math.max(0.01, (v * T) / size)); const moving = q > 0.22, w = wide * lerp(1, 0.55, this.run) * (moving ? 0.85 : 1);
     if (this.fresh || Math.hypot(this.foot[0].x - x, this.foot[0].z - z) > 2.2 * size + v * T) { this.fresh = false; for (let i = 0; i < 2; i++) { const s = i ? 1 : -1; this.foot[i].set(x + rx * s * wide, 0, z + rz * s * wide); this.step[i] = -1; this.up[i] = 0; this.yaw[i] = yaw; } }
     if (moving && !this.going) { // the foot that trails furthest goes first

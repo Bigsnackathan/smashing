@@ -59,14 +59,14 @@ export class EnemyAI {
           if (gun && d < (n.kind === 'trooper' ? 65 : 32) && n.seen) { n.burst = 0; n.go('aim'); }
           else if (n.kind === 'runner' && d < 15 && d > 3 && n.seen) n.go('throw');
           else if (n.kind === 'brute' && d > 6 && d < 18 && n.seen) { n.target.copy(p.pos).addScaledVector(dir, 5); n.go('charge'); this.g.bus.emit('enemyShout', { p: n.pos.clone(), pitch: 0.6 }); }
-          else if (d < reach + 0.25 && this.open(n)) { n.side = Math.random() < 0.5 ? 1 : -1; n.go('attack'); n.burst = 0; n.aim.set(0, 0, 0); this.g.combat.busy++; this.g.bus.emit('windup', { p: n.pose.p[PART.chest].clone(), kind: n.kind, wait: wind(n.kind) + 0.12 }); if (n.kind === 'brute') this.g.bus.emit('enemyShout', { p: n.pos.clone(), pitch: 0.7 }); }
+          else if (d < reach + 0.25 && this.open(n)) { n.side = n.kind === 'shield' || Math.random() < 0.5 ? 1 : -1; n.go('attack'); n.burst = 0; n.aim.set(0, 0, 0); this.g.combat.busy++; this.g.bus.emit('windup', { p: n.pose.p[PART.chest].clone(), kind: n.kind, wait: wind(n.kind) + 0.12 }); if (n.kind === 'brute') this.g.bus.emit('enemyShout', { p: n.pos.clone(), pitch: 0.7 }); }
         } else if (n.cool <= 0 && dy > 3 && !gun && d < 25 && n.seen) n.go('throw'); // you cannot just stand on a roof
         break;
       }
       case 'dodge': { want.set(-dir.z * n.side, 0, dir.x * n.side).addScaledVector(dir, -0.3); speed = 8; if (n.t > 0.36) { n.cool = Math.min(n.cool, 0.4); n.go('chase'); } break; }
       case 'attack': {
         // Drawn back they still follow you; once the arm comes it goes where it was aimed, so a step to the side is a real answer
-        if (n.t < 0.22) { n.aim.copy(dir); this.tell(n, dt); } else { if (n.aim.lengthSq() < 0.1) n.aim.copy(dir); face = Math.atan2(-n.aim.x, -n.aim.z); }
+        if (n.t < 0.22) { n.aim.copy(dir); n.rise = clamp((dy + s.height * 0.74 - 1.37 * n.scale) / Math.max(0.5, d), -0.7, 0.9); this.tell(n, dt); } else { if (n.aim.lengthSq() < 0.1) n.aim.copy(dir); face = Math.atan2(-n.aim.x, -n.aim.z); }
         want.copy(n.aim); speed = d < s.radius + 0.55 * n.scale ? 0 : n.t < 0.2 ? (d < reach - 0.15 ? 0 : 0.8) : n.kind === 'brute' ? 5 : 2.6; // step into the swing
         if (n.t > 0.25 && n.t < 0.5 && !n.hitDone) { // the fist has to arrive
           const i = n.side > 0 ? PART.foreR : PART.foreL, f = V(n.side * 0.32, 0, 0).multiplyScalar(n.scale).applyQuaternion(n.pose.q[i]).add(n.pose.p[i]);
@@ -106,7 +106,7 @@ n.cool = 2; }
   /** The fist that is about to come catches the light. */
   private tell(n: Npc, dt: number) {
     const i = n.side > 0 ? PART.foreR : PART.foreL, f = V(n.side * 0.32, 0, 0).multiplyScalar(n.scale).applyQuaternion(n.pose.q[i]).add(n.pose.p[i]), k = n.t / 0.25, big = n.kind === 'brute' ? 1.7 : 1;
-    if (Math.random() < dt * 40) this.g.glow.mote(f, V(), (0.03 + 0.05 * k) * big, 0.01, 0.07, 0xffe2b0, 0xff3a12, 0, 0); if (k > 0.8 && !n.hitDone && n.burst !== -1) { n.burst = -1; this.g.glow.mote(f, V(), 0.16 * big, 0.03, 0.14, 0xffe8c8, 0xff3a10, 0, 0); }
+    if (Math.random() < dt * 40) this.g.glow.mote(f, V(), (0.03 + 0.05 * k) * big, 0.01, 0.07, 0xffe2b0, 0xff3a12, 0, 0); if (k > 0.8 && !n.hitDone && n.burst !== -1) { n.burst = -1; this.g.glow.mote(f, V(), 0.07 * big, 0.03, 0.14, 0xffd8a8, 0xff3a10, 0, 0); }
   }
   /**
    * Out of sight of the hero, people take the streets: from crossing to crossing, each time the one that brings them closest and that
@@ -157,7 +157,7 @@ g.combat.shove(v.clone().multiplyScalar(7 / (1 + g.scaling.power * 1.4)));
     if (want.lengthSq() > 1) want.normalize();
     // Keep out of each other
     for (const o of this.g.combat.npcs) { if (o === n || o.down) continue; const dx = n.pos.x - o.pos.x, dz = n.pos.z - o.pos.z, q = dx * dx + dz * dz, m = 0.8 * n.scale; if (q < m * m && q > 1e-5) { const l = Math.sqrt(q); want.x += (dx / l) * 0.8; want.z += (dz / l) * 0.8; } }
-    const { player: p, scaling: S } = this.g, bx = n.pos.x - p.pos.x, bz = n.pos.z - p.pos.z, bl = Math.hypot(bx, bz), room = S.radius + 0.3 * n.scale, close = p.downed <= 0 && Math.abs(p.pos.y - n.pos.y) < Math.max(S.height, 1.8 * n.scale) && bl < room + 0.15;
+    const { player: p, scaling: S } = this.g, bx = n.pos.x - p.pos.x, bz = n.pos.z - p.pos.z, bl = Math.hypot(bx, bz), room = S.radius + 0.38 * n.scale, close = p.downed <= 0 && Math.abs(p.pos.y - n.pos.y) < Math.max(S.height, 1.8 * n.scale) && bl < room + 0.15;
     if (close && bl > 1e-3) { const into = want.x * bx + want.z * bz; if (into < 0) { want.x -= (bx * into) / (bl * bl); want.z -= (bz * into) / (bl * bl); } }
     const k = damp(7, dt); n.vel.x += (want.x * speed - n.vel.x) * k; n.vel.z += (want.z * speed - n.vel.z) * k;
     const st = Math.hypot(n.vel.x, n.vel.z);

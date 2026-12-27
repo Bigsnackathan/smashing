@@ -270,10 +270,10 @@ export class PowerSystem {
   /** What a fist does besides hitting. Every fifth blow in a row sets off something bigger. */
   landed(n: Npc, at: Vector3, dir: Vector3, k: number, combo: number) {
     const { g } = this, big = combo > 0 && combo % 5 === 0;
-    if (this.type === 'red') { this.fire.burn(n, 3); g.glow.burst(at, 9, 8, 0.4, 0.3, 0xffe6a0, 0xc02606, 2); }
+    if (this.type === 'red') { this.fire.burn(n, 3); g.glow.burst(at, 9, 8, 0.09 * g.scaling.rigScale, 0.3, 0xffc870, 0xc02606, 2); }
     else if (this.type === 'blue') { let from = at.clone(), left = big ? 7 : 2; this.jolt(n, dir, 3); for (const q of g.combat.npcs) if (q !== n && q.hostile && q.state !== 'ko' && q.pose.p[1].distanceTo(at) < (big ? 16 : 7) && left-- > 0) { g.glow.bolt(from, q.pose.p[1], 0.06, 0x7ec8ff, 0.16, 0.15); this.jolt(q, q.pos.clone().sub(at).normalize(), big ? 6 : 2.5); from = q.pose.p[1].clone(); } }
     else if (this.type === 'purple') this.echoes.push({ n, d: dir.clone(), t: 0.22, k }); // the blow lands a second time by itself
-    if (!big) return; for (const i of [0, 1]) g.haptics.blow(i, 1.7, 'concrete'); g.combat.pause(n, 0.13); g.glow.burst(at, 24, 11, 0.3, 0.35, 0xffffff, this.def.glow); g.fx.ring(at, 5 + g.scaling.power * 2, 0.3);
+    if (!big) return; for (const i of [0, 1]) g.haptics.blow(i, 1.7, 'concrete'); g.combat.pause(n, 0.13); g.glow.burst(at, 24, 11, 0.05 * g.scaling.rigScale, 0.4, 0xffe9c8, this.def.glow); g.fx.ring(at, 5 + g.scaling.power * 2, 0.3);
     if (this.type === 'green') { g.shock(n.pos.clone(), 9, 3 + g.scaling.power, 'slam', true); for (const q of g.combat.npcs) { const l = q.pos.distanceTo(n.pos); if (q.hostile && q.state !== 'ko' && l < 7) g.combat.knock(q, q.pos.clone().sub(g.player.pos).setY(0).normalize().multiplyScalar(11 - l).setY(6)); } g.ground.crater(n.pos.clone(), 2, 0.4); for (let i = 0; i < 3; i++) g.ground.fissure(n.pos.clone(), V(Math.cos(i * 2.1), 0, Math.sin(i * 2.1)), 6, 0.6); }
     else if (this.type === 'red') { g.fx.explosion(at, 3); g.bus.emit('power', { kind: 'fwoosh', p: at.clone(), k: 1 }); this.fire.heat(at, 5, 4); g.combat.blast(at, 5.5, 10); g.props.blast(at, 5, 8, true); }
     else if (this.type === 'blue') { g.glow.bolt(at.clone().add(V(0, 60, 0)), at, 0.3, 0x7ec8ff, 0.25, 0.4); g.bus.emit('power', { kind: 'thunder', p: at.clone(), k: 1 }); }
