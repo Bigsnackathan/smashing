@@ -4,6 +4,7 @@ import { UP, V, clamp, damp } from '../core/util';
 import { blast, count, prepare, say, vitals, type Vitals } from './art';
 import { CAPTION, INK, PAPER, display, shape, shard, text } from './ink';
 import { THEME, plain } from './theme';
+import { Vision } from './Vision';
 
 const STAGE = ['Normal', 'Grown', 'Maximum'];
 /** Wrist display and floating messages in VR, a light overlay on desktop, and the comfort vignette. */
@@ -11,17 +12,16 @@ export class Hud {
   private wrist: Mesh; private wc = document.createElement('canvas'); private wt: CanvasTexture;
   private toastM: Mesh; private tt = new CanvasTexture(document.createElement('canvas')); private toastT = 0; private queue: { text: string; sub?: string }[] = [];
   private tipM: Mesh; private pc = document.createElement('canvas'); private pt: CanvasTexture; private tip = ''; private tipP = V(); private tipK = 0; private grow = 0;
-  private vig: Mesh; private pulse = 0; private dark = 0; private redraw = 0; private toastP = V(); private dom: Record<string, HTMLElement> = {}; private pings: { m: Mesh; t: number; p: Vector3 }[] = [];
+  /** Soft comfort edges, the sting of a blow and passing out. */
+  readonly vision: Vision; private redraw = 0; private toastP = V(); private dom: Record<string, HTMLElement> = {}; private pings: { m: Mesh; t: number; p: Vector3 }[] = [];
   constructor(private g: Game) {
-    const { scene, camera } = g.render;
+    const { scene } = g.render;
     this.wc.width = 512; this.wc.height = 320; this.wt = new CanvasTexture(this.wc); this.pc.width = 1024; this.pc.height = 200; this.pt = new CanvasTexture(this.pc); for (const t of [this.wt, this.tt, this.pt]) t.colorSpace = SRGBColorSpace;
     const mk = (t: CanvasTexture, w: number, h: number) => { const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: DoubleSide, fog: false, toneMapped: false })); m.frustumCulled = false; m.renderOrder = 20; scene.add(m); return m; };
     this.wrist = mk(this.wt, 0.13, 0.081); this.toastM = mk(this.tt, 1.6, 0.625); this.toastM.visible = false; (this.toastM.material as MeshBasicMaterial).depthTest = false;
     this.tipM = mk(this.pt, 1.12, 0.219); this.tipM.visible = false; (this.tipM.material as MeshBasicMaterial).depthTest = false;
-    // Drawn from the view direction, so both eyes agree and nothing moves the camera
-    this.vig = new Mesh(new PlaneGeometry(6, 6), new ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { k: { value: 0 }, hurt: { value: 0 }, dark: { value: 0 }, surge: { value: 0 } }, vertexShader: 'varying vec3 v; void main(){ vec4 p = modelViewMatrix*vec4(position,1.0); v = p.xyz; gl_Position = projectionMatrix*p; }', fragmentShader: 'varying vec3 v; uniform float k,hurt,dark,surge; void main(){ float a = length(v.xy)/-v.z; float t = smoothstep(mix(1.5,0.42,k), mix(1.9,0.95,k), a)*step(0.01,k); float h = smoothstep(0.35,1.2,a); vec3 c = vec3(0.0); float o = t*0.96; c = mix(c, vec3(0.55,0.02,0.0), hurt*h); o = max(o, hurt*h*0.42); c = mix(c, vec3(1.0,0.55,0.2), surge*h*(1.0-hurt)*(1.0-t)); o = max(o, surge*h*0.34); o = max(o, dark); if (o < 0.004) discard; gl_FragColor = vec4(mix(c, vec3(0.0), dark), o); }' }));
-    this.vig.position.z = -0.6; this.vig.renderOrder = 50; this.vig.frustumCulled = false; camera.add(this.vig);
-    g.bus.on('toast', (e) => { if (this.queue.length < 3) { this.queue.push(e); prepare(plain(e.text), this.theme); this.toastT = Math.max(this.toastT, 0.03); } }); g.bus.on('transformPulse', (e) => (this.pulse = Math.min(1, 0.45 + e.strength * 0.3)));
+    this.vision = new Vision(g);
+    g.bus.on('toast', (e) => { if (this.queue.length < 3) { this.queue.push(e); prepare(plain(e.text), this.theme); this.toastT = Math.max(this.toastT, 0.03); } });
     for (const id of ['hud', 'h-vitals', 'h-info', 'h-toast', 'h-say', 'h-charge', 'h-tip', 'cross']) { const e = document.getElementById(id); if (e) this.dom[id] = e; }
   }
   /** Light column that marks something worth walking to. */
@@ -47,9 +47,7 @@ export class Hud {
     this.toastT -= raw; if (this.toastT <= 0) { const n = this.queue.shift(); if (n) { this.toastT = 3.2; this.grow = 0; this.write(n); } else this.toastM.visible = false; }
     if (this.toastT > 0 && vr.active) { const f = p.gaze.clone().setY(0).normalize(), w = p.eye.clone().addScaledVector(f, 2.3 * S).add(V(0, 0.4 * S, 0)); this.grow = Math.min(1, this.grow + raw * 4.5); const pop = this.grow < 0.55 ? 0.3 + 1.6 * this.grow : 1 + 0.18 * (1 - this.grow) / 0.45; if (!this.toastM.visible) this.toastP.copy(w); this.toastM.visible = true; this.toastP.lerp(w, damp(3.5, raw)); this.toastM.position.copy(this.toastP); this.toastM.scale.setScalar(S * pop * Math.min(1, this.toastT * 8)); this.toastM.quaternion.setFromAxisAngle(UP, Math.atan2(p.eye.x - this.toastP.x, p.eye.z - this.toastP.z)); }
     this.showTip(raw, S);
-    const u = (this.vig.material as ShaderMaterial).uniforms, v = p.vel.length();
-    const want = vr.active && this.g.settings.v.comfort === 'on' ? clamp((v - 3.5) / 20, 0, 1) * 0.92 : 0; u.k.value += (want - u.k.value) * damp(6, raw); u.hurt.value = p.hurtFlash; this.pulse = Math.max(0, this.pulse - raw * 2.4); u.surge.value = this.pulse;
-    this.dark += ((p.downed > 0 ? clamp(1.4 - Math.abs(p.downed - 0.7) * 0.7, 0, 1) : 0) - this.dark) * damp(7, raw); u.dark.value = this.dark; this.vig.visible = u.k.value > 0.01 || p.hurtFlash > 0 || this.pulse > 0 || this.dark > 0.005;
+    this.vision.update(raw);
     for (let i = this.pings.length - 1; i >= 0; i--) { const q = this.pings[i]; q.t -= raw; q.m.position.copy(q.p).setY(0); if (q.t <= 0) { render.scene.remove(q.m); this.pings.splice(i, 1); } }
   }
   /** A hit message bursts out of a comic star. The words are also spoken to screen readers. */

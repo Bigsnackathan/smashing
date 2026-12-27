@@ -1,7 +1,9 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { RAPIER, GROUPS, G, query, type Body, type Collider } from '../physics/PhysicsSystem';
-import { UP, V, damp, wrapAngle } from '../core/util';
+import { UP, V, damp } from '../core/util';
+import { Gait, Knees, weight } from './Gait';
+import { HandTrack, Lean } from './Tracking';
 import { SEA, WRAP } from '../world/Atlas';
 
 export interface Hand {
@@ -27,6 +29,11 @@ export class PlayerController {
   private stepDist = 0;
   /** Set by collisions with walls this frame: how much speed was lost. */
   bumped = V();
+  /** Counts how often the body was put somewhere else, so nothing mistakes that for speed. */
+  warps = 0;
+  /** Smooth artificial turning of this frame, in radians per second. */
+  turnRate = 0;
+  private lean = new Lean(); private gait = new Gait(); private knees = new Knees(); private tracks = [new HandTrack(), new HandTrack()]; private wasVr = false; private follow = { x: 0, z: 0 }; private heading = 0;
 
   constructor(private g: Game) {}
 
@@ -57,7 +64,7 @@ export class PlayerController {
   }
 
   teleport(x: number, y: number, z: number) { this.g.combat?.hush();
-    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null;
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null; this.warps++; this.lean.clear(); this.knees.clear();
     this.body.setTranslation({ x, y: y + this.capsH / 2, z }, true);
   }
 
@@ -67,41 +74,45 @@ export class PlayerController {
   update(dt: number, raw: number) {
     const { input: inp, scaling: s, phys } = this.g, vr = this.g.vr.active, cam = this.g.render.camera, rig = this.g.render.rig;
     this.rebuildCapsule();
-    if (inp.recalibrate && vr) { s.calibrate(cam.position.y); this.g.bus.emit('toast', { text: 'Height calibrated' }); }
+    if (inp.recalibrate && vr && cam.position.y >= 0.4) { s.calibrate(cam.position.y); this.g.bus.emit('toast', { text: 'Height calibrated' }); }
     if (inp.thirdPerson && !vr) this.thirdPerson = !this.thirdPerson;
     if (this.downed > 0) { this.downed -= raw; if (this.downed <= 0) this.wake(); }
 
-    // Turning
-    if (vr) { this.yaw -= inp.snap * (Math.PI / 6) + inp.turn * 2.2 * raw; } else this.yaw = this.g.desktop.yaw;
+    // Putting the headset on or taking it off keeps the way you face
+    if (vr !== this.wasVr) { this.wasVr = vr; const e = this.eu.setFromQuaternion(cam.quaternion).y; if (vr) this.yaw -= e; else { this.yaw += this.heading; this.g.desktop.yaw = this.yaw; } this.prevHead = null; this.lean.clear(); this.turnRate = 0; for (const h of inp.hands) h.fresh = true; }
+    // Turning. The rig hangs from the head, so the head is what it turns around
+    if (vr) { this.turnRate += (inp.turn * 2.2 - this.turnRate) * damp(inp.turn ? 12 : 18, raw); if (!inp.turn && Math.abs(this.turnRate) < 0.02) this.turnRate = 0; this.yaw -= inp.snap * (Math.PI / 6) + this.turnRate * raw; } else { this.yaw = this.g.desktop.yaw; this.turnRate = 0; }
     this.yq.setFromAxisAngle(UP, this.yaw);
 
     // Head in tracking space
     if (vr) this.headLocal.copy(cam.position); else this.headLocal.set(0, 1.585, 0);
     const S = s.rigScale;
-    // Physical steps move the capsule too, so walls stop the real player
+    // Physical steps take the feet along. A leap of the tracking itself, such as a recentre, is not a step
     const step = this.tmp.set(0, 0, 0);
-    if (this.prevHead) { step.copy(this.headLocal).sub(this.prevHead); step.y = 0; if (step.length() > 0.5) step.set(0, 0, 0); step.multiplyScalar(S).applyQuaternion(this.yq); }
+    if (this.prevHead) { step.copy(this.headLocal).sub(this.prevHead); step.y = 0; if (inp.recentred || step.length() > (inp.resumed ? 3 : Math.max(0.15, inp.poseDt * 8))) step.set(0, 0, 0); step.multiplyScalar(S).applyQuaternion(this.yq); }
     this.prevHead = (this.prevHead ?? V()).copy(this.headLocal);
 
-    // Wanted velocity relative to the view
-    this.eu.setFromQuaternion(cam.quaternion);
-    const heading = this.yaw + (vr ? this.eu.y : 0);
+    // Wanted velocity relative to the view. Straight up or down the view has no heading, so the last one stays
+    this.eu.setFromQuaternion(cam.quaternion); if (Math.abs(this.eu.x) < 1.35) this.heading = this.eu.y;
+    const heading = this.yaw + (vr ? this.heading : 0);
     const cos = Math.cos(heading), sin = Math.sin(heading);
     const mx = this.downed > 0 ? 0 : inp.move.x, my = this.downed > 0 ? 0 : inp.move.y;
     this.wish.set(mx * cos - my * sin, 0, -mx * sin - my * cos);
     const own = this.g.powers.drive(dt, raw, this.wish);
     const target = this.g.speed.targetSpeed(this.wish.length());
-    const acc = this.grounded ? this.g.speed.accel : 1.1;
-    if (!own && (this.grounded || this.wish.lengthSq() > 0.01)) {
-      const k = damp(acc, dt), keep = !this.grounded && Math.hypot(this.vel.x, this.vel.z) > target;
+    if (own || !this.grounded || dt <= 0) this.gait.follow(this.vel);
+    else this.gait.step(this.vel, this.wish.x * target, this.wish.z * target, weight(s.power, this.g.speed.on), dt);
+    if (!own && !this.grounded && this.wish.lengthSq() > 0.01) {
+      const k = damp(1.1, dt), keep = Math.hypot(this.vel.x, this.vel.z) > target;
       if (!keep) { this.vel.x += (this.wish.x * target - this.vel.x) * k; this.vel.z += (this.wish.z * target - this.vel.z) * k; }
       else { this.vel.x += this.wish.x * 32 * dt; this.vel.z += this.wish.z * 32 * dt; }
     }
-    if (this.climbing) this.vel.set(0, 0, 0); else if (!own) this.vel.y = Math.max(-190, this.vel.y - this.g.jump.gravity * dt);
+    const vy0 = this.vel.y; if (this.climbing) this.vel.set(0, 0, 0); else if (!own) this.vel.y = Math.max(-190, this.vel.y - this.g.jump.gravity * dt);
 
     // Collide and slide
     this.g.speed.smashThrough(dt);
-    const want = V(this.vel.x * dt + step.x, this.vel.y * dt, this.vel.z * dt + step.z).add(this.g.interact.climbDelta);
+    const f = this.follow; this.lean.ask(step.x, step.z, vr ? s.radius * 0.45 : 0, Math.hypot(this.vel.x, this.vel.z) > 0.3, raw, f);
+    const want = V(this.vel.x * dt + f.x, (this.climbing ? 0 : vy0 + this.vel.y) * 0.5 * dt, this.vel.z * dt + f.z).add(this.g.interact.climbDelta); // half way between old and new speed, so a leap is as high at 72 frames as at 120
     const solid = G.STATIC | G.BLOCK | (s.power < 1.5 ? G.PROP : 0);
     this.kcc.computeColliderMovement(this.col, want, undefined, query(solid), (c) => !this.g.interact.isHeld(c));
     const got = V().copy(this.kcc.computedMovement() as Vector3), was = this.grounded, vy = this.vel.y;
@@ -117,11 +128,12 @@ export class PlayerController {
         const y = this.g.ground.heightAt(this.pos.x + got.x, this.pos.z + got.z) + 0.03; if (this.pos.y + got.y < y && this.pos.y > y - 1) got.y = y - this.pos.y;
       }
     }
-    this.pos.x += got.x; this.pos.y += got.y; this.pos.z += got.z;
-    if (dt > 0 && !this.climbing) {
+    const y0 = this.pos.y, w0 = this.warps; this.pos.x += got.x; this.pos.y += got.y; this.pos.z += got.z;
+    const back = this.lean.settle(f.x, f.z, want.x - got.x, want.z - got.z, s.radius * 0.8), fx = f.x * (1 - back), fz = f.z * (1 - back);
+    if (dt > 0 && !this.climbing) { // what stopped the stick slows you down, what stopped your own step does not
       const lx = Math.abs(want.x - got.x), lz = Math.abs(want.z - got.z);
-      if (lx > Math.abs(want.x) * 0.5 + 1e-4) this.vel.x = (got.x / dt) * 0.8;
-      if (lz > Math.abs(want.z) * 0.5 + 1e-4) this.vel.z = (got.z / dt) * 0.8;
+      if (lx > Math.abs(want.x) * 0.5 + 1e-4 && Math.abs(this.vel.x) > 1e-3) this.vel.x = ((got.x - fx) / dt) * 0.8;
+      if (lz > Math.abs(want.z) * 0.5 + 1e-4 && Math.abs(this.vel.z) > 1e-3) this.vel.z = ((got.z - fz) / dt) * 0.8;
       if (want.y > 0 && got.y < want.y * 0.4) this.vel.y = Math.min(this.vel.y, 0);
     }
     if (this.grounded && !(own && this.vel.y > 0)) {
@@ -155,7 +167,8 @@ export class PlayerController {
     // Rig: the head stays above the capsule, scale grows from the feet
     rig.scale.setScalar(S); rig.quaternion.copy(this.yq);
     this.tmp.set(this.headLocal.x, 0, this.headLocal.z).multiplyScalar(S).applyQuaternion(this.yq);
-    rig.position.set(this.pos.x - this.tmp.x, this.pos.y + s.lift * S, this.pos.z - this.tmp.z);
+    const knee = vr ? this.knees.update(this.pos.y - y0, was && this.grounded && !own && this.warps === w0, 0.3 * S, raw) : 0;
+    rig.position.set(this.pos.x + this.lean.x - this.tmp.x, this.pos.y + s.lift * S + knee, this.pos.z + this.lean.z - this.tmp.z);
     if (!vr) {
       this.g.desktop.quat(cam.quaternion);
       cam.position.set(0, 1.585, 0);
@@ -175,22 +188,20 @@ export class PlayerController {
       this.shake *= Math.exp(-6 * raw);
     }
 
-    // Hands
+    // Hands. Their speed is measured in the room, so nothing the game does to the body can pass for a swing
+    const pose = vr ? inp.poseDt || raw : raw, cut = inp.snap !== 0 || this.warps !== this.handWarps || inp.recentred; this.handWarps = this.warps;
     for (let i = 0; i < 2; i++) {
-      const h = this.hands[i], hi = inp.hands[i];
-      h.prev.copy(h.world); h.tracked = hi.tracked;
-      if (hi.tracked) { h.world.copy(hi.pos).applyMatrix4(rig.matrixWorld); h.quat.copy(this.yq).multiply(hi.quat); h.aim.copy(hi.aim).applyQuaternion(this.yq); }
-      if (raw > 0) {
-        this.tmp.copy(h.world).sub(h.prev).divideScalar(Math.max(raw, 1e-3));
-        if (this.tmp.lengthSq() > 120 * 120) this.tmp.set(0, 0, 0);
-        h.vel.lerp(this.tmp, 0.65);
-        const bv = raw > 0 ? dt / raw : 1;
-        h.relVel.copy(h.vel).addScaledVector(this.vel, -bv); if (this.grounded) h.relVel.y += Math.min(0, this.vel.y) * bv; // the pull that keeps feet on the ground is not a swing
-      }
+      const h = this.hands[i], hi = inp.hands[i], t = this.tracks[i]; t.update(hi.pos, hi.tracked, hi.fresh, pose, vr ? undefined : 120); hi.holding = !!this.g.interact.held(i) || this.climbing;
+      h.prev.copy(h.world); h.tracked = t.tracked; h.world.copy(t.pos).applyMatrix4(rig.matrixWorld);
+      if (hi.tracked) { h.quat.copy(this.yq).multiply(hi.quat); h.aim.copy(hi.aim).applyQuaternion(this.yq); }
+      if (raw > 0) { h.relVel.copy(t.vel).multiplyScalar(S).applyQuaternion(this.yq); h.vel.copy(h.relVel).addScaledVector(this.vel, dt / raw); }
+      if (cut || t.jumped || !hi.tracked) { h.prev.copy(h.world).addScaledVector(h.relVel, -raw); h.body.setTranslation(h.world, true); } // put there, not swept there
       h.body.setNextKinematicTranslation(h.world);
     }
-    void wrapAngle;
   }
+  private handWarps = 0;
+  /** A blow that would throw the body back. It never moves a tracked head: there the hands feel it instead. */
+  knock(v: Vector3) { if (this.g.vr.active) this.g.haptics.pulse('both', Math.min(1, 0.3 + v.length() * 0.08), 120); else this.vel.add(v); }
 
   hurt(amount: number, dir: Vector3) {
     if (this.downed > 0 || this.g.powers.guards(dir, amount)) return;

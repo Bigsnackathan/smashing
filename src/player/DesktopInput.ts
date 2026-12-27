@@ -22,7 +22,7 @@ export class DesktopInput {
   relaxed = false;
   /** Extra pitch for punches so they land on whoever stands in front, however tall you are. */
   aim = 0;
-  private edges = new Set<string>();
+  private edges = new Set<string>(); private lost = false;
 
   constructor(el: HTMLElement) {
     addEventListener('keydown', (e) => {
@@ -32,7 +32,7 @@ export class DesktopInput {
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); this.edges.add('-' + e.code); });
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => { this.lost = this.keys.has('Space'); this.keys.clear(); this.edges.clear(); this.grab = [false, false]; this.wind = 0; });
     el.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
       if (document.pointerLockElement !== el) { el.requestPointerLock?.(); return; }
@@ -56,7 +56,7 @@ export class DesktopInput {
     s.move.x = (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0);
     s.move.y = (k('KeyW') ? 1 : 0) - (k('KeyS') ? 1 : 0);
     s.turn = 0;
-    s.jump = k('Space'); s.jumpUp ||= hit('-Space');
+    if (this.lost) { this.lost = false; s.cancel = true; } s.jump = k('Space'); s.jumpUp ||= hit('-Space');
     s.sprint ||= hit('ShiftLeft'); s.slowmo ||= hit('KeyF'); s.menu ||= hit('KeyM'); s.recalibrate ||= hit('KeyR'); s.thirdPerson ||= hit('KeyV');
     s.bothTriggers = k('KeyT'); s.lift = k('KeyX') ? -1 : 0; s.block = k('KeyB');
     if (k('KeyC')) this.wind = Math.min(1, this.wind + dt / 0.9); else if (hit('-KeyC') || this.wind > 0) { this.doClap(3 + this.wind * 6.5); this.wind = 0; } // hold to pull the arms wider and slap faster
