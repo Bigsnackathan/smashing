@@ -5,12 +5,12 @@ import { GROUPS, RAPIER, type Body } from '../physics/PhysicsSystem';
 import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L, WINDOWS } from '../render/TextureLab';
-import { MATERIALS, breachRadius, breakPoly, breakup, floating, fracture, ragged, inside, prismVerts, type Shard } from 'physx-1';
+import { MATERIALS, breachRadius, breakPoly, breakup, floating, fracture, ragged, inside, prismVerts, LooseField, type LoosePiece, type Shard } from 'physx-1';
 import { SIDES, Structure, Y, type Panel, type Slab } from './Structure';
 
 export interface Debris { body: Body; slot: number; range: Range; age: number; area: number; mass: number; mat: Mat; size: number; held: boolean; p: Panel; s: Shard; gen: number }
 
-const ID = new Quaternion();
+const ID = new Quaternion(), UP = V(0, 1, 0);
 
 /**
  * Turns impacts into persistent, material-aware damage. Structures are cheap textured shells until touched,
@@ -19,7 +19,9 @@ const ID = new Quaternion();
 export class DestructionSystem {
   readonly rng = new Rng(99);
   readonly debris: Debris[] = [];
-  private rubble: Range[] = [];
+  private rubble: Rubble[] = [];
+  /** Every piece the solver has no room for. Nothing that breaks off is thrown away. */
+  loose!: LooseField<LooseRef>;
   readonly active: Structure[] = [];
   maxDebris = 120;
   private dirtyCols = new Set<Panel>();
@@ -28,6 +30,7 @@ export class DestructionSystem {
   constructor(private g: Game) {}
 
   init() {
+    const L = (this.loose = new LooseField<LooseRef>(this.g.phys, 1)); L.look = this.g.perf.tier ? 5 : 8; L.onRest = (o) => this.rest(o); L.onLost = (o) => { this.g.shards.free(o.ref.range); this.g.shards.freeSlot(o.ref.slot); };
     for (const s of this.g.city.structures) {
       s.solid = this.g.phys.staticBox(s.spec.x, s.spec.y + s.height / 2, s.spec.z, s.w / 2, s.height / 2, s.d / 2, { type: 'structure', ref: s });
       if (s.spec.kind === 'highway') { // open underneath: deck and pillars only
@@ -126,6 +129,7 @@ export class DestructionSystem {
   private rebuildCols(p: Panel) {
     for (const c of p.cols) this.g.phys.removeCollider(c);
     p.cols.length = 0;
+    if (p.kind === 'slab' && p.frac < 0.75) { const a = p.o, b = p.o.clone().addScaledVector(p.u, p.w).addScaledVector(p.v, p.h); this.unsettle(p.s, Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z), a.y - 0.4, a.y + 2.8); }
     if (p.state === 'gone' || !p.shards) return;
     const nx = Math.max(2, Math.round(p.w / 0.9)), ny = Math.max(2, Math.round(p.h / 0.9)), dx = p.w / nx, dy = p.h / ny;
     for (let j = 0; j < ny; j++) {
@@ -294,10 +298,10 @@ export class DestructionSystem {
     if (s.area < 0.1) { this.g.fx.chips(c, vel, 3, 0.09, mat); return null; }
     // Spread the cost: in a frame that already made many bodies, small pieces become chips and only slabs stay solid
     const cap = this.g.perf.tier ? 44 : 18;
-    if (this.born > cap * (s.area > 1.2 ? 1.7 : s.area > 0.5 ? 1 : 0.5)) { this.g.fx.chips(c, vel, 4, 0.14, mat); return null; }
+    if (this.born > cap * (s.area > 1.2 ? 1.7 : s.area > 0.5 ? 1 : 0.5)) { this.fling(p, s, c, vel, glass); return null; }
     this.born++;
     if (this.debris.length >= this.maxDebris) this.recycle();
-    if (this.debris.length >= this.maxDebris) { this.g.fx.chips(c, vel, 5, 0.16, mat); return null; }
+    if (this.debris.length >= this.maxDebris) { this.fling(p, s, c, vel, glass); return null; }
     const slot = this.g.shards.takeSlot();
     if (slot < 0) return null;
     const count = prismVerts(s.pts.length / 2);
@@ -321,6 +325,28 @@ export class DestructionSystem {
     this.debris.push(d);
     return d;
   }
+  private flung = 0; private waiting: [Panel, Shard, Vector3, Vector3, boolean][] = [];
+  /** Debris beyond what the solver can carry: flies, lands and piles up all the same. */
+  private fling(p: Panel, s: Shard, c: Vector3, vel: Vector3, glass: boolean) {
+    const { g } = this, sm = g.shards, mat = p.s.spec.material as Mat; if (this.flung++ >= (g.perf.tier ? 260 : 90)) { if (this.waiting.length < 6000) this.waiting.push([p, s, c, vel, glass]); else g.fx.chips(c, vel, 4, 0.14, mat); return; }
+    const count = prismVerts(s.pts.length / 2), slot = sm.slotsLeft > 200 ? sm.takeSlot() : 0; this.makeRoom(count); const range = sm.begin(count); if (!range) { sm.freeSlot(slot); return; }
+    this.writePrism(p, s, slot, c, glass ? 1 : 0); const r = this.rng, o = this.loose.add(c, vel.clone().add(V(r.range(-0.8, 0.8), r.range(-0.3, 0.6), r.range(-0.8, 0.8))), V(r.range(-4, 4), r.range(-3, 3), r.range(-4, 4)), p.n, p.t / 2, s.area, { range, slot });
+    if (slot) { sm.setBody(slot, c, ID); return; }
+    this.loose.pieces.pop(); if (this.loose.drop(o)) this.rest(o); else sm.free(range);
+  }
+  private rest(o: LoosePiece<LooseRef>) {
+    this.g.shards.bake(o.ref.range, o.p, new Quaternion(o.q.x, o.q.y, o.q.z, o.q.w)); this.g.shards.freeSlot(o.ref.slot);
+    this.rubble.push({ r: o.ref.range, x: o.p.x, y: o.p.y, z: o.p.z, on: o.on?.type === 'structure' ? o.on.ref : null, area: o.size * o.size, half: o.half });
+  }
+  /** Rubble lying on a floor that has just gone falls with it. */
+  unsettle(s: Structure, x0: number, x1: number, z0: number, z1: number, y0: number, y1 = 1e9) {
+    const sm = this.g.shards;
+    for (let i = this.rubble.length - 1; i >= 0; i--) {
+      const u = this.rubble[i]; if (u.on !== s || u.x < x0 || u.x > x1 || u.z < z0 || u.z > z1 || u.y < y0 || u.y > y1 || !u.r.count) continue;
+      const slot = sm.slotsLeft > 200 ? sm.takeSlot() : -1; this.rubble[i] = this.rubble[this.rubble.length - 1]; this.rubble.pop(); if (slot < 0) { sm.free(u.r); continue; }
+      sm.loosen(u.r, slot, u); this.loose.add(u, V(0, -1, 0), V(this.rng.range(-2, 2), 0, this.rng.range(-2, 2)), UP, u.half, u.area, { range: u.r, slot }); sm.setBody(slot, u, ID);
+    }
+  }
   private recycle() {
     let best = -1, score = Infinity;
     for (let i = 0; i < this.debris.length; i++) {
@@ -338,16 +364,17 @@ export class DestructionSystem {
   private settle(i: number) {
     const d = this.debris[i], t = d.body.translation(), r = d.body.rotation();
     this.g.shards.bake(d.range, t, new Quaternion(r.x, r.y, r.z, r.w));
-    this.rubble.push(d.range);
+    const on = this.g.phys.ray(t, DOWN, d.size + 0.5, 1, d.body)?.owner; this.rubble.push({ r: d.range, x: t.x, y: t.y, z: t.z, on: on?.type === 'structure' ? on.ref : null, area: d.area, half: d.p.t / 2 });
     this.g.shards.freeSlot(d.slot); this.g.phys.removeBody(d.body);
     this.debris.splice(i, 1);
   }
-  addRubble(r: Range | null) { if (r) this.rubble.push(r); }
-  /** Keeps the vertex pool below its limit by forgetting the oldest settled rubble first. */
+  addRubble(r: Range | null, x: number, z: number) { if (r) this.rubble.push({ r, x, y: 0, z, on: null, area: 1e3, half: 0 }); }
+  /** Keeps the vertex pool below its limit by forgetting the rubble that is furthest away, never what lies around the player. */
   makeRoom(count: number) {
     const a = this.g.shards.alloc;
-    let guard = 0;
-    while ((a.used + count > a.capacity * 0.93 || !a.fits(count)) && this.rubble.length && guard++ < 3000) this.g.shards.free(this.rubble.shift()!);
+    if (a.used + count <= a.capacity * 0.95 && a.fits(count)) return;
+    const c = this.g.player.pos, far = (u: Rubble) => (u.x - c.x) ** 2 + (u.z - c.z) ** 2; this.rubble.sort((p, q) => far(p) - far(q));
+    let left = a.capacity * 0.05; while ((left > 0 || a.used + count > a.capacity * 0.95 || !a.fits(count)) && this.rubble.length) { const r = this.rubble.pop()!.r; left -= r.count; this.g.shards.free(r); }
   }
 
   // ------------------------------------------------------------------ impacts
@@ -449,7 +476,7 @@ export class DestructionSystem {
   }
 
   update(dt: number) {
-    this.born = 0; { let n = this.g.perf.tier ? 5 : 2; for (const d of this.toSplit) { if (n-- <= 0) break; this.toSplit.delete(d); this.splitDebris(d); } if (this.toSplit.size > 30) this.toSplit.clear(); }
+    this.born = this.flung = 0; for (const w of this.waiting.splice(0, this.g.perf.tier ? 200 : 70)) this.fling(...w); if (dt > 0) { this.loose.step(dt, this.g.phys.gravity); for (const o of this.loose.pieces) this.g.shards.setBody(o.ref.slot, o.p, o.q); } { let n = this.g.perf.tier ? 5 : 2; for (const d of this.toSplit) { if (n-- <= 0) break; this.toSplit.delete(d); this.splitDebris(d); } if (this.toSplit.size > 30) this.toSplit.clear(); }
     let k = 0;
     for (const p of this.dirtyCols) { this.rebuildCols(p); this.dirtyCols.delete(p); if (++k > 24) break; }
     for (let i = this.debris.length - 1; i >= 0; i--) {
@@ -462,6 +489,8 @@ export class DestructionSystem {
   }
 }
 
+interface Rubble { r: Range; x: number; y: number; z: number; on: Structure | null; area: number; half: number }
+interface LooseRef { range: Range; slot: number }
 const DOWN = { x: 0, y: -1, z: 0 };
 export function panelDist(q: Panel, p: Vector3) {
   const rx = p.x - q.o.x, ry = p.y - q.o.y, rz = p.z - q.o.z;

@@ -60,6 +60,19 @@ const { broken, islands, worst } = g.relax();          // call every few frames 
 
 `islands` are the parts that lost every path to the ground: turn those into falling bodies.
 
+### Debris by the thousand
+
+```ts
+import { LooseField } from './physx-1';
+
+const f = new LooseField<MyMesh>(world, FLOOR);
+f.add(position, velocity, spin, flatSide, halfThickness, area, mesh);
+f.onRest = (o) => freeze(o.ref, o.p, o.q);             // lying flat, on top of what already landed there
+// every physics step:  f.step(dt, 9.81);  then draw f.pieces
+```
+
+A solver can carry a hundred or two loose bodies. This carries thousands: they bounce off the world, land on their flat side and heap up, but do not push on each other. Use real bodies for the few largest pieces and this for the rest.
+
 ### Fracture and materials
 
 `fracture(w, h, holes, x, y, radius, rng)` cuts a panel into pieces that are small near the hit and large further away. `breachRadius(material, energy)` gives the size of a hole, and `breakup(material, mass, energy)` says whether a falling piece breaks again. `MATERIALS` holds density, friction, bounce and toughness for concrete, brick, asphalt, wood, metal, glass, dirt and flesh.

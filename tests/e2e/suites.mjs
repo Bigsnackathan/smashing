@@ -20,6 +20,15 @@ const suites = {
     check('the slowest clap still rattles something', res[0].glass > 0 || res[0].t > 0);
     return g;
   },
+  /** What the headset runs: the low quality level, seen up close. */
+  async quest() {
+    const g = await setup({ width: 480, height: 270, query: '&quality=low' });
+    await g.ev(() => { go(2); game.combat.maxEnemies = 0; const S = game.city.structures.filter((s) => s.spec.kind === 'building' && s.spec.ny === 7 && s.spec.y === 0 && Math.abs(s.spec.x) < 300)[3]; window.S = S; game.player.teleport(S.spec.x, 0.1, S.spec.z + S.d / 2 + 2.6); game.desktop.yaw = 0; run(30); window.T0 = game.destruct.tonnes; window.R0 = game.destruct.rubble.length; });
+    await g.ev(() => { game.desktop.doPunch(); run(60); }); check('a punch breaks a wall that is just out of reach', await g.ev(() => game.destruct.tonnes > T0), await g.ev(() => +(game.destruct.tonnes - T0).toFixed(1)));
+    await g.ev(() => { game.player.teleport(S.spec.x, 0.1, S.spec.z + S.d / 2 + 9); game.desktop.doClap(9.5); run(300); }); await g.ev(() => run(350));
+    const r = await g.ev(() => ({ lying: game.destruct.rubble.length - R0, flying: game.destruct.loose.pieces.length, load: +game.shards.load.toFixed(2) })); check('the rubble stays', r.lying > 1500, r); check('nothing hangs in the air', r.flying < 20, r.flying);
+    return g;
+  },
   async world() {
     const g = await setup({ width: 900, height: 506 });
     const spots = { hill: [-500, 14], base: [745, 40], forest: [40, -1150], bridge: [2, -640] };
@@ -69,7 +78,11 @@ const suites = {
   },
   async abilities() {
     const g = await setup({ width: 480, height: 270 });
-    for (const [s, lo, hi] of [[0, 0.4, 1.2], [1, 8, 25], [2, 25, 60]]) { await g.ev((s) => { go(s); const c = game.blockCenter(5, 6); game.player.teleport(c.x + 10, 0.1, c.z + 8); game.desktop.yaw = 2.6; game.desktop.pitch = 0.5; }, s); await g.run(20); let m = 0; await g.ev(() => key('Space', 1)); for (let i = 0; i < 9; i++) { await g.run(8); if (!s) m = Math.max(m, await g.ev(() => game.player.pos.y)); } await g.ev(() => key('Space', 0)); for (let i = 0; i < 45; i++) { await g.run(8); const [y, gr] = await g.ev(() => [game.player.pos.y, game.player.grounded]); m = Math.max(m, y); if (gr && i > 3) break; } check(`stage ${s} jump height`, m >= lo && m <= hi, +m.toFixed(1)); }
+    for (const [s, lo, hi] of [[0, 0.4, 1.2], [1, 55, 110], [2, 200, 420]]) { await g.ev((s) => { go(s); const c = game.blockCenter(5, 6); game.player.teleport(c.x + 10, 0.1, c.z + 8); game.desktop.yaw = 2.6; game.desktop.pitch = 0.5; }, s); await g.run(20); let m = 0; await g.ev(() => key('Space', 1)); for (let i = 0; i < 9; i++) { await g.run(8); if (!s) m = Math.max(m, await g.ev(() => game.player.pos.y)); } await g.ev(() => key('Space', 0)); for (let i = 0; i < 130; i++) { await g.run(8); const [y, gr] = await g.ev(() => [game.player.pos.y, game.player.grounded]); m = Math.max(m, y); if (gr && i > 3) break; } check(`stage ${s} jump height`, m >= lo && m <= hi, +m.toFixed(1)); }
+    const isle = await g.ev(() => { go(2); game.player.teleport(200, 0.2, -372); game.desktop.yaw = Math.atan2(-130, 268); game.desktop.pitch = 0; run(10); key('Space', 1); run(38); key('Space', 0); let n = 0; do run(4); while ((!game.player.grounded || ++n < 5) && n < 400); const p = game.player.pos; return { ground: +game.terrain.base(p.x, p.z).toFixed(1), at: [p.x, p.z].map(Math.round) }; });
+    check('a leap from the city lands on an island', isle.ground > 0 && isle.at[1] < -480, isle);
+    const roof = await g.ev(() => { const S = game.city.structures.find((s) => s.spec.kind === 'building' && s.spec.ny === 7 && s.spec.y === 0 && Math.abs(s.spec.x) < 300); const y = S.height; game.player.teleport(S.spec.x + 1, y + 90, S.spec.z + 1); run(400); return { roof: y, y: +game.player.pos.y.toFixed(1) }; });
+    check('a fall from height goes through the roof and the floors', roof.y < roof.roof * 0.5, roof);
     check('a stage 2 landing leaves a crater', (await g.ev(() => game.ground.heightAt(game.player.pos.x, game.player.pos.z))) !== 0 || (await g.ev(() => log.land > 0)));
     for (const [s, v] of [[1, 24], [2, 38]]) { await g.ev((s) => { go(s); game.player.teleport(2.4, 0.1, s === 1 ? 100 : 250); game.desktop.yaw = 0; game.desktop.pitch = 0; tap('ShiftLeft'); key('KeyW', 1); }, s); await g.run(170); const q = await g.ev(() => game.player.vel.length()); check(`stage ${s} super speed`, q > v * 0.7, +q.toFixed(1)); await g.ev(() => key('KeyW', 0)); await g.run(100); }
     await g.ev(() => tap('KeyF')); await g.run(60); const w = await g.ev(() => [game.slowmo.world, game.slowmo.player]); check('slow motion slows the world more than you', w[0] < 0.25 && w[1] > w[0] * 1.8, w); await g.ev(() => tap('KeyF')); await g.run(60); check('and switches off', (await g.ev(() => game.slowmo.world)) > 0.98);

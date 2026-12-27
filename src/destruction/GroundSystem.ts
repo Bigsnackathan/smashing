@@ -125,7 +125,7 @@ export class GroundSystem {
       const S = (a: Vector3, u: number, v: number) => sm.vert(a.x, a.y, a.z, m.x, m.y, m.z, u, v, L.RUBBLE, [1, 0.98, 0.95], 0, 0);
       S(pts[i], 0, 0); S(top[i], 0, 0.2); S(top[j], 0.4, 0.2); S(pts[i], 0, 0); S(top[j], 0.4, 0.2); S(pts[j], 0.4, 0);
     }
-    this.slabs.push(r); this.g.destruct.addRubble(r);
+    this.slabs.push(r); this.g.destruct.addRubble(r, p.x, p.z);
   }
 
   /** A jagged crack that tears away from p: a chain of shallow, narrow trenches. */

@@ -52,12 +52,12 @@ export class CombatSystem {
       if (under?.owner?.type === 'ground') { this.slamCool[0] = this.slamCool[1] = 0.6; this.cool[0] = this.cool[1] = 0.4; this.slam(at, clamp(-(hl.relVel.y + hr.relVel.y) / 2 / s.rigScale / 6, 0.5, 1.4)); return; }
     }
     for (let i = 0; i < 2; i++) {
-      this.cool[i] -= raw; this.slamCool[i] -= raw;
+      this.cool[i] -= raw; this.slamCool[i] -= raw; this.gust[i] -= raw;
       const h = p.hands[i]; if (!h.tracked || p.downed > 0 || interact.held(i)) continue;
       const v = h.relVel, sp = v.length() / s.rigScale; // speed of the real arm
       if (this.cool[i] > 0 || sp < 1.7) continue;
       const total = h.world.clone().sub(h.prev), len = total.length(); if (len < 1e-4) continue;
-      const dir = v.clone().normalize(), r = h.radius * 1.15;
+      const dir = v.clone().normalize(), r = h.radius * 1.15; if (s.power > 0.5 && sp > 3 && this.gust[i] <= 0 && dir.dot(p.gaze) > 0.35) { this.gust[i] = 0.32; this.airPunch(h.world, dir, clamp(sp / 6, 0.5, 1.5)); }
       const hit = phys.sweep(h.prev, total.clone().divideScalar(len), r, len + 0.03 * s.scale, G.STATIC | G.PROP | G.NPC | G.RAGDOLL | G.DEBRIS);
       if (!hit?.owner || hit.owner.type === 'player') continue;
       const at = h.prev.clone().addScaledVector(total, Math.min(1, hit.t / len)).addScaledVector(dir, r), k = clamp(sp / 6, 0.3, 1.6);
@@ -84,6 +84,17 @@ export class CombatSystem {
       haptics.pulse(i, clamp(0.35 + s.power * 0.3 * k, 0, 1), 60 + 60 * s.power);
       if (s.power > 0.5) { p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); }
     }
+  }
+  private gust = [0, 0];
+  /** A giant's fist pushes a wall of air ahead of it: what stands just out of reach is hit as well. */
+  private airPunch(from: Vector3, dir: Vector3, k: number) {
+    const { g } = this, s = g.scaling.power, reach = (2.5 + s * 3.5) * (0.6 + k * 0.5), d = dir.clone().lerp(g.player.gaze, 0.6).normalize(), E = g.scaling.punchEnergy * k * k * g.transform.rageBoost;
+    const h = g.phys.ray(from, d, reach, G.STATIC), end = h ? h.t : reach, tip = from.clone().addScaledVector(d, end);
+    if (h && (h.owner?.type === 'structure' || h.owner?.type === 'landmark')) { g.destruct.strike(tip, d, E * 0.55, true); g.bus.emit('impact', { p: tip, energy: E * 0.5, material: h.owner.type === 'structure' ? h.owner.ref.spec.material : h.owner.ref.mat, byPlayer: true }); g.player.shake = Math.min(1, g.player.shake + 0.2 * s); g.haptics.pulse('both', 0.7, 90); }
+    const inside = (q: Vector3) => { const v = q.clone().sub(from), l = v.length(); return l < end + 1.2 && v.dot(d) > l * 0.72 ? l : -1; };
+    for (const n of this.npcs) { const l = inside(n.pose.p[1]); if (l > 0.9) this.struck(n, d.clone().setY(Math.max(0.2, d.y)).normalize(), (7 + s * 7) * k * (1 - 0.5 * l / (end + 1.2)), n.pose.p[1], true); }
+    for (const q of g.props.near(from, reach + 2)) { if (q.held) continue; const l = inside(q.pos); if (l > 0.9) g.props.hit(q, q.pos.clone(), d, E * 0.18, true); }
+    g.fx.dust(from.clone().addScaledVector(d, 0.8), 2, 0.7 + s * 0.4, d.clone().multiplyScalar(4), 'glass', 0xc4c9cc, 0.2); g.fx.ring(tip, 1 + s, 0.25);
   }
   private punchSpeed(k: number) { const s = this.g.scaling.power; return (s < 1 ? lerp(2.9, 15, s) : lerp(15, 30, s - 1)) * clamp(k, 0.5, 1.3); }
   slam(at: Vector3, k: number) {

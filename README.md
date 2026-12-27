@@ -11,11 +11,11 @@ A single-player WebXR superhuman destruction sandbox. An ordinary teenager, a ci
 | Transform | Hold **both triggers**, release, hold again | Hold `T` |
 | Move | Left stick | `W A S D` |
 | Look, turn | Head, right stick (30° steps) | Mouse |
-| Punch | Swing your fist | Left click |
+| Punch | Swing your fist; a giant's punch also hits what is just out of reach | Left click |
 | Grab, lift, throw, climb | Grip; swing and let go to throw | Hold right mouse or `E` |
 | Ground slam | Swing both fists down | `G` |
 | Thunder clap | Slap your hands together: the faster the slap, the bigger the blast | Hold `C` to wind up, let go to clap |
-| Super jump | Hold and release **A**, look where you want to go | `Space` |
+| Leap | Hold and release **A**: look level for distance, up for height. A light marks where you land. Hold it in the air to leap again on landing | `Space` |
 | Super speed | Click left stick | `Shift` |
 | Slow motion | **B** | `F` |
 | Recalibrate height | **X** | |
@@ -28,7 +28,7 @@ Coloured light columns start optional challenges: stand in one. Twenty orange sh
 
 ## The map
 
-Downtown sits on a flat plate in the middle. A suspension bridge crosses the water to a redwood headland with a cabin in the north, steep streets of Victorian houses and cable cars climb the west side, and a desert town, rock arches and an army base lie to the east. The layout is inspired by the kinds of places [the 2003 film was shot in](https://movie-locations.com/movies/h/Hulk.php). It is not a copy, and the character is original. Bridge sections and rock arches break and fall. Walk into the base, or cause enough trouble in town, and tanks and helicopters come for you; a clap can turn their shells around.
+Downtown sits on a flat plate in the middle. A suspension bridge crosses the water to a redwood headland with a cabin in the north, steep streets of Victorian houses and cable cars climb the west side, and a desert town, rock arches and an army base lie to the east. Five islands lie in the bay, each a leap from the last. The layout is inspired by the kinds of places [the 2003 film was shot in](https://movie-locations.com/movies/h/Hulk.php). It is not a copy, and the character is original. Bridge sections and rock arches break and fall. Walk into the base, or cause enough trouble in town, and tanks and helicopters come for you; a clap can turn their shells around.
 
 ## Run it
 
@@ -82,7 +82,7 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | AudioSystem, Recordings, HapticsSystem | `audio/`, `haptics/` | Recorded sounds with a synthesised fallback, propagation, rumble |
 | PerformanceManager | `perf/` | Device budgets and adaptive quality |
 
-**How destruction works.** An intact building is a few quads per floor. The first strong hit activates it: walls and slabs become panels with their own colliders. A broken panel is cut into Voronoi pieces crowded around the impact, window openings are left out, and long fracture lines are kinked. Pieces with no path to the frame fall as convex rigid bodies, then settle into static rubble. Weight flows to the ground through whatever is still connected. Neighbours of a missing wall carry more, a storey that lost one side bends toward it, and joints past their limit break and pass their load on. The building groans, then the parts with no path to the ground fall as rigid sections that crush floors below, hit neighbours, and break into plates and a mound. Damage stays for the whole session.
+**How destruction works.** An intact building is a few quads per floor. The first strong hit activates it: walls and slabs become panels with their own colliders. A broken panel is cut into Voronoi pieces crowded around the impact, window openings are left out, and long fracture lines are kinked. Pieces with no path to the frame fall as convex rigid bodies, up to the limit the device can solve. All the others still fly, land on their flat side and heap up (`LooseField` in Physx-1), so nothing that breaks off disappears. When memory runs out, the rubble furthest from you goes first. Weight flows to the ground through whatever is still connected. Neighbours of a missing wall carry more, a storey that lost one side bends toward it, and joints past their limit break and pass their load on. The building groans, then the parts with no path to the ground fall as rigid sections that crush floors below, hit neighbours, and break into plates and a mound. Damage stays for the whole session.
 
 **How it stays fast.** All debris, rubble and falling sections share one draw call, with body transforms read from a texture. City blocks are merged meshes using one texture array. People are drawn once per outfit, with light versions at distance. Cars and trees swap to simple shapes at distance, only nearby objects have physics bodies, debris has a hard limit, and quality adapts to frame time.
 

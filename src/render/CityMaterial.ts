@@ -64,7 +64,7 @@ export function terrainMaterial(tex: Texture): MeshStandardMaterial {
 
 /**
  * One material for every city surface: intact facades, ground, roofs, fractured shards and debris.
- * aData = (layer, random, body slot, -). Bodies are looked up in a texture so all debris is one draw call.
+ * aData = (layer, random, body slot low byte, high byte). Bodies are looked up in a texture so all debris is one draw call.
  */
 export function cityMaterial(tex: Texture, bodies: DataTexture | null, detail = true): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ roughness: 0.92, metalness: 0, side: DoubleSide, envMapIntensity: 0.85 });
@@ -78,7 +78,7 @@ export function cityMaterial(tex: Texture, bodies: DataTexture | null, detail = 
         ${bodies ? BODY_GLSL : ''}`)
       .replace('#include <beginnormal_vertex>', `
         vec3 objectNormal = normal;
-        ${bodies ? 'loadBody(aData.z); objectNormal = qrot(bodyQ, objectNormal);' : ''}
+        ${bodies ? 'loadBody(aData.z + aData.w * 256.0); objectNormal = qrot(bodyQ, objectNormal);' : ''}
         vWN = objectNormal;`)
       .replace('#include <begin_vertex>', `
         vec3 transformed = position;
@@ -132,7 +132,7 @@ export function bodyDepthMaterial(bodies: DataTexture): Material {
     s.uniforms.uBodies = { value: bodies };
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n attribute vec4 aData; ${BODY_GLSL}`)
-      .replace('#include <begin_vertex>', 'loadBody(aData.z); vec3 transformed = qrot(bodyQ, position) + bodyP;');
+      .replace('#include <begin_vertex>', 'loadBody(aData.z + aData.w * 256.0); vec3 transformed = qrot(bodyQ, position) + bodyP;');
   };
   m.customProgramCacheKey = () => 'city-depth';
   return m;

@@ -32,9 +32,10 @@ export class CharacterScalingSystem {
   /** Heaviest thing that can be carried, in kg. */
   get liftLimit() { return this.by(30, 2600, 24000); }
   /** Joules delivered by a 6 m/s fist. */
-  get punchEnergy() { return this.by(160, 70000, 420000); }
+  get punchEnergy() { return this.by(160, 160000, 1100000); }
   get throwBoost() { return this.by(1, 1.9, 2.9); }
   get walk() { return this.by(2.3, 5, 6.5); }
   get run() { return this.by(4.6, 24, 38); }
-  get jumpSpeed() { return this.by(4.6, 24, 40); }
+  /** Launch speed of a fully charged leap: at stage 2 it clears the bay. */
+  get jumpSpeed() { return this.by(4.6, 62, 128); }
 }

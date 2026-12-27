@@ -11,7 +11,7 @@ export class PerformanceManager {
     const quest = /Quest|OculusBrowser/i.test(navigator.userAgent) || (navigator as any).userAgentData?.platform === 'Android' || /Android|iPhone|iPad/i.test(navigator.userAgent);
     this.tier = forced === 'low' ? 0 : forced === 'high' ? 1 : quest ? 0 : 1;
     const lo = this.tier === 0;
-    this.shardVerts = lo ? 230000 : 460000; this.fractureDetail = lo ? 0.75 : 1; this.people = lo ? 34 : 60; this.cars = lo ? 22 : 38;
+    this.shardVerts = lo ? 400000 : 900000; this.fractureDetail = lo ? 0.75 : 1; this.people = lo ? 34 : 60; this.cars = lo ? 22 : 38;
     this.shadowSize = lo ? 1024 : 4096; this.particleScale = lo ? 0.6 : 1;
   }
   apply() {

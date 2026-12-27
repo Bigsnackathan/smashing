@@ -92,9 +92,9 @@ export class PlayerController {
     if (this.grounded || this.wish.lengthSq() > 0.01) {
       const k = damp(acc, dt), keep = !this.grounded && Math.hypot(this.vel.x, this.vel.z) > target;
       if (!keep) { this.vel.x += (this.wish.x * target - this.vel.x) * k; this.vel.z += (this.wish.z * target - this.vel.z) * k; }
-      else { this.vel.x += this.wish.x * 14 * dt; this.vel.z += this.wish.z * 14 * dt; }
+      else { this.vel.x += this.wish.x * 32 * dt; this.vel.z += this.wish.z * 32 * dt; }
     }
-    if (this.climbing) this.vel.set(0, 0, 0); else this.vel.y = Math.max(-75, this.vel.y - this.g.jump.gravity * dt);
+    if (this.climbing) this.vel.set(0, 0, 0); else this.vel.y = Math.max(-190, this.vel.y - this.g.jump.gravity * dt);
 
     // Collide and slide
     this.g.speed.smashThrough(dt);
@@ -122,8 +122,8 @@ export class PlayerController {
       if (want.y > 0 && got.y < want.y * 0.4) this.vel.y = Math.min(this.vel.y, 0);
     }
     if (this.grounded) {
-      if (!was && vy < -3) this.g.jump.landed(-vy);
-      this.vel.y = Math.max(this.vel.y, -2); this.airTime = 0;
+      const through = !was && vy < -3 ? this.g.jump.landed(-vy) : 0;
+      if (through) { this.vel.y = -through; this.grounded = false; } else this.vel.y = Math.max(this.vel.y, -2); this.airTime = 0;
     } else this.airTime += dt;
     // World limits, water you can wade and sprint across, and no way to fall out
     this.pos.x = clamp(this.pos.x, BOUNDS.x0, BOUNDS.x1); this.pos.z = clamp(this.pos.z, BOUNDS.z0, BOUNDS.z1);
@@ -181,7 +181,7 @@ export class PlayerController {
         if (this.tmp.lengthSq() > 120 * 120) this.tmp.set(0, 0, 0);
         h.vel.lerp(this.tmp, 0.65);
         const bv = raw > 0 ? dt / raw : 1;
-        h.relVel.copy(h.vel).addScaledVector(this.vel, -bv);
+        h.relVel.copy(h.vel).addScaledVector(this.vel, -bv); if (this.grounded) h.relVel.y += Math.min(0, this.vel.y) * bv; // the pull that keeps feet on the ground is not a swing
       }
       h.body.setNextKinematicTranslation(h.world);
     }

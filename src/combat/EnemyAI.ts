@@ -42,10 +42,12 @@ export class EnemyAI {
         break;
       }
       case 'attack': {
-        want.copy(dir); speed = n.t < 0.25 ? 0.6 : 2;
+        want.copy(dir); speed = n.t < 0.2 ? 0.8 : n.kind === 'brute' ? 5 : 2.6; // step into the swing
         if (n.t > 0.25 && n.t < 0.5 && !n.hitDone) { // the fist has to arrive
           const i = n.side > 0 ? PART.foreR : PART.foreL, f = V(n.side * 0.32, 0, 0).multiplyScalar(n.scale).applyQuaternion(n.pose.q[i]).add(n.pose.p[i]);
-          if (Math.hypot(f.x - p.pos.x, f.z - p.pos.z) < s.radius + 0.24 * n.scale && f.y > p.pos.y && f.y < p.pos.y + s.height + 0.2) {
+          // anywhere along the arm: a big man's fist ends up behind someone standing right in front of him
+          const c = n.pose.p[1], ax = f.x - c.x, az = f.z - c.z, u = clamp(((p.pos.x - c.x) * ax + (p.pos.z - c.z) * az) / (ax * ax + az * az || 1), 0, 1);
+          if (Math.hypot(c.x + ax * u - p.pos.x, c.z + az * u - p.pos.z) < s.radius + 0.24 * n.scale && f.y > p.pos.y && f.y < p.pos.y + s.height + 0.3 * n.scale) {
             n.hitDone = true; p.hurt(K.damage, dir.clone()); const kb = (n.kind === 'brute' ? 9 : 2.4) / (1 + s.power * 1.6); p.vel.addScaledVector(dir, kb); if (n.kind === 'brute' && s.power < 1) p.vel.y += 3;
           }
         }

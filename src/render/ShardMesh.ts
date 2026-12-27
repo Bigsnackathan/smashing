@@ -43,7 +43,7 @@ export class RangeAllocator {
   }
 }
 
-export const MAX_BODIES = 256;
+export const MAX_BODIES = 2048;
 
 /**
  * Every fractured wall, loose shard, rubble chunk and falling building section in the city.
@@ -102,7 +102,7 @@ export class ShardMesh {
     this.nor[i * 4] = nx * 127; this.nor[i * 4 + 1] = ny * 127; this.nor[i * 4 + 2] = nz * 127;
     this.uv[i * 2] = u; this.uv[i * 2 + 1] = v;
     this.tint[i * 4] = Math.min(255, c[0] * 127); this.tint[i * 4 + 1] = Math.min(255, c[1] * 127); this.tint[i * 4 + 2] = Math.min(255, c[2] * 127); this.tint[i * 4 + 3] = glass * 255;
-    this.data[i * 4] = layer; this.data[i * 4 + 1] = rnd * 255; this.data[i * 4 + 2] = body;
+    this.data[i * 4] = layer; this.data[i * 4 + 1] = rnd * 255; this.data[i * 4 + 2] = body & 255; this.data[i * 4 + 3] = body >> 8;
   }
   /** Two triangles, origin o with edges a and b, normal n. */
   quad(o: Vector3, a: Vector3, b: Vector3, n: Vector3, uv: [number, number, number, number], layer: number, c: RGB, rnd: number, body: number, glass = 0) {
@@ -134,7 +134,7 @@ export class ShardMesh {
     this.data.copyWithin(s * 4, src * 4, (src + count) * 4);
     for (let i = s; i < s + count; i++) {
       this.pos[i * 3] -= origin.x; this.pos[i * 3 + 1] -= origin.y; this.pos[i * 3 + 2] -= origin.z;
-      this.data[i * 4 + 2] = body;
+      this.data[i * 4 + 2] = body & 255; this.data[i * 4 + 3] = body >> 8;
     }
     this.dirty.push({ start: s, count });
     return { start: s, count };
@@ -147,10 +147,16 @@ export class ShardMesh {
       this.pos[i * 3] = v.x + p.x; this.pos[i * 3 + 1] = v.y + p.y; this.pos[i * 3 + 2] = v.z + p.z;
       v.set(this.nor[i * 4], this.nor[i * 4 + 1], this.nor[i * 4 + 2]).applyQuaternion(q);
       this.nor[i * 4] = v.x; this.nor[i * 4 + 1] = v.y; this.nor[i * 4 + 2] = v.z;
-      this.data[i * 4 + 2] = 0;
+      this.data[i * 4 + 2] = this.data[i * 4 + 3] = 0;
     }
     this.dirty.push({ start: r.start, count: r.count });
   }
+  /** Turns a frozen piece back into one that moves, around the given point. */
+  loosen(r: Range, slot: number, p: { x: number; y: number; z: number }) {
+    for (let i = r.start; i < r.start + r.count; i++) { this.pos[i * 3] -= p.x; this.pos[i * 3 + 1] -= p.y; this.pos[i * 3 + 2] -= p.z; this.data[i * 4 + 2] = slot & 255; this.data[i * 4 + 3] = slot >> 8; }
+    this.dirty.push({ start: r.start, count: r.count });
+  }
+  get slotsLeft() { return this.freeSlots.length; }
 
   /** Merges this frame's writes into a few GPU uploads. */
   flush() {

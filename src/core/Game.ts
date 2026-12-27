@@ -90,7 +90,7 @@ export class Game {
     this.fx.dust(at, 1, 1, V(), 'concrete'); this.fx.ring(at, 1, 0.1);
     for (let i = 0; i < 70; i++) { this.update(1 / 72); this.destruct.update(0); }
     for (const d of slabs) { this.shards.free(d.range); this.shards.freeSlot(d.slot); this.phys.removeBody(d.body); }
-    slabs.length = 0; this.shards.flush(); this.time = 0; this.player.teleport(p.x, p.y, p.z);
+    slabs.length = 0; for (const o of this.destruct.loose.pieces.splice(0)) this.destruct.loose.onLost(o); this.shards.flush(); this.time = 0; this.player.teleport(p.x, p.y, p.z);
     const { renderer, scene, camera } = this.render, hidden: Object3D[] = []; scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     renderer.compile(scene, camera); for (const o of hidden) o.visible = false;
     this.render.follow(this.player.pos);

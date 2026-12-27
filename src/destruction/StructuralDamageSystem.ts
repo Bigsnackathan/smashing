@@ -136,10 +136,9 @@ export class StructuralDamageSystem {
   }
   /** It lands and comes apart along its own panels. */
   private scatter(b: Block) {
-    const { g } = this, t = b.body.translation(), r = b.body.rotation(), q = new Quaternion(r.x, r.y, r.z, r.w), c = V(t.x, t.y, t.z), lv = b.body.linvel(), w = b.body.angvel(), W = V(w.x, w.y, w.z), sp = b.s.spec; let n = g.perf.tier ? 26 : 14;
+    const { g } = this, t = b.body.translation(), r = b.body.rotation(), q = new Quaternion(r.x, r.y, r.z, r.w), c = V(t.x, t.y, t.z), lv = b.body.linvel(), w = b.body.angvel(), W = V(w.x, w.y, w.z), sp = b.s.spec; 
     for (const { p, o } of b.parts!.sort((x, y) => y.p.w * y.p.h * y.p.frac - x.p.w * x.p.h * x.p.frac)) {
       const O = o.clone().applyQuaternion(q), u = p.u.clone().applyQuaternion(q), v = p.v.clone().applyQuaternion(q), N = p.n.clone().applyQuaternion(q), vel = W.clone().cross(O).add(V(lv.x, lv.y * 0.3, lv.z)).multiplyScalar(0.6).clampLength(0, 9), at = O.add(c);
-      if (n-- <= 0) { g.fx.chips(at, vel, 6, 0.2, sp.material, 1.5); continue; }
       if (p.shards) { const f: Panel = { ...p, o: at, u, v, n: N, quad: -1, range: null, rebar: null, cols: [], state: 'fractured' }; for (const x of p.shards) g.destruct.spawnDebris(f, x, vel); }
       else g.destruct.loosePlate(at, u, v, N, p.w, p.h, p.t, p.layer, p.inner, p.kind === 'slab' && sp.material !== 'wood' ? 'concrete' : sp.material, sp.tint, 4, vel, p.uvw, p.uvh);
     }
@@ -192,7 +191,7 @@ export class StructuralDamageSystem {
   /** Removes floors f and up from the standing structure. */
   private dropFloors(s: Structure, f: number) {
     const { g } = this, m = g.chunks[s.chunk];
-    g.destruct.dropRoof(s);
+    g.destruct.dropRoof(s); g.destruct.unsettle(s, -1e9, 1e9, -1e9, 1e9, s.spec.y + f * s.spec.fh + 1.6);
     for (let l = f; l < s.top; l++) for (let side = 0; side < 4; side++) {
       g.phys.removeCollider(s.strips[l][side]); s.strips[l][side] = null;
       for (const p of s.walls[l][side]) { if (p.quad >= 0) m.hide(p.quad); g.shards.free(p.range); p.range = null; g.shards.free(p.rebar); p.rebar = null; const t = s.trims.get(l * 1000 + side * 100 + p.bay); if (t) for (let i = 0; i < t.n; i++) m.hide(t.q + i); for (const c of p.cols) g.phys.removeCollider(c); p.cols.length = 0; p.shards = null; p.state = 'gone'; p.frac = 0; }

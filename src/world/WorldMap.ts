@@ -4,7 +4,7 @@ import type { CityLayout } from '../city/CityGenerator';
 import type { StructureSpec, Structure } from '../destruction/Structure';
 import { QuadMesh, type RGB } from '../render/GeoWriter';
 import { L } from '../render/TextureLab';
-import { BASE, HEAD_Y, HILL_STREETS, PLATE, trailX } from './Terrain';
+import { BASE, HEAD_Y, HILL_STREETS, ISLES, PLATE, trailX } from './Terrain';
 import { LandmarkSystem, type Part, type Piece } from './Landmarks';
 
 export interface Pad { x: number; y0: number; y1: number; z: number; hx: number; hz: number }
@@ -49,6 +49,17 @@ export function extendWorld({ out, add, prop, chunkAt }: Ctx) {
   const tw = build({ kind: 'building', x: -684, z: 0, nx: 4, nz: 4, ny: 14, bw: 3.2, bd: 3.2, fh: 3.8, ground: L.DECO, body: L.DECO, side: L.DECO, tint: [1.12, 1.08, 1], material: 'concrete', roof: 'flat', core: true, name: 'tower' }); out.rooftops.push(V(-684, tw.spec.y + tw.height + 0.1, 0));
   for (let i = 0; i < 46; i++) { const x = r.range(-715, -640), z = r.range(-215, 215); if (Math.abs(x + 684) + Math.abs(z) < 26 || HILL_STREETS.some((q) => Math.abs(z - q) < 13)) continue; put('tree', x, z, r.range(0, 6)); }
   for (let i = 0; i < 60; i++) { const x = r.range(-630, -400), z = r.pick([-60, 60]) + r.range(-22, 22); put('tree', x, z, r.range(0, 6)); }
+
+  // ---- Islands in the bay: somewhere to leap to, and something to land on ---------------------
+  {
+    const c: [number, number, number] = [0.95, 0.92, 0.86], blk = (x: number, z: number, nx: number, nz: number, ny: number, body: number, side: number, tint: RGB, material: 'brick' | 'concrete', bw = 4, core = false) => { const s = build({ kind: 'building', x, z, nx, nz, ny, bw, bd: bw, fh: 3.6, ground: body, body, side, tint, material, roof: 'flat', core, name: 'block' }); out.rooftops.push(V(x, s.spec.y + s.height + 0.1, z)); };
+    const [a, f, t2, l, m] = ISLES;
+    blk(a[0], a[1], 4, 3, 4, L.STONE_WIN, L.STONE_WIN, c, 'concrete'); blk(a[0] + 34, a[1] + 22, 3, 3, 2, L.BRICK_WIN, L.BRICK, [1, 1, 1], 'brick'); blk(a[0] - 32, a[1] + 14, 3, 2, 3, L.BRICK_TWIN, L.BRICK_TWIN, [1.05, 0.95, 0.9], 'brick');
+    blk(f[0], f[1], 9, 3, 4, L.BUNKER, L.BUNKER, [1, 0.97, 0.9], 'concrete'); blk(f[0] + 4, f[1] - 26, 3, 3, 7, L.STONE_WIN, L.STONE_WIN, c, 'concrete', 3.4, true); blk(f[0] - 34, f[1] + 24, 3, 3, 2, L.OFFICE, L.OFFICE, c, 'concrete'); // the old island prison
+    for (const [dx, dz, n] of [[0, 0, 15], [-36, 18, 9], [34, -20, 11]]) blk(t2[0] + dx, t2[1] + dz, 4, 4, n, L.CURTAIN, L.CURTAIN, [1, 1, 1], 'concrete', 4, true); blk(t2[0] + 4, t2[1] + 40, 4, 3, 5, L.BRICK_WIN, L.BRICK_WIN, [1, 1, 1], 'brick'); // a cluster of towers on their own island
+    blk(l[0], l[1], 2, 2, 7, L.STUCCO_WIN, L.STUCCO, [1.2, 1.18, 1.12], 'concrete', 3.2, true); blk(m[0], m[1], 5, 4, 3, L.STONE_WIN, L.STONE_WIN, c, 'concrete');
+    ISLES.forEach(([ix, iz, r0], n) => { for (let i = 0; i < 26; i++) { const an = r.range(0, 6.283), d = r.range(0.3, 0.68) * r0, x = ix + Math.cos(an) * d, z = iz + Math.sin(an) * d; if (H(x, z) < 3 || out.structures.some((s) => Math.abs(x - s.spec.x) < s.w / 2 + 4 && Math.abs(z - s.spec.z) < s.d / 2 + 4)) continue; put(n % 2 ? r.pick(['tree', 'shrub', 'boulder']) : 'tree', x, z, r.range(0, 6)); } for (let i = 0; i < 5; i++) { const x = ix + (i - 2) * 6, z = iz + 0.42 * r0; if (H(x, z) > 3) put(r.pick(['pickup', 'van', 'barrel', 'crate']), x, z, r.range(0, 6), 0, 0.2); } });
+  }
 
   // ---- The bridge ---------------------------------------------------------------------------
   const pieces = out.landmarks, mesh = () => { out.chunks.push(new QuadMesh()); return out.chunks.length - 1; };
