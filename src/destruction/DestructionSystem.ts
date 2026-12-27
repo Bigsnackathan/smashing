@@ -328,10 +328,12 @@ export class DestructionSystem {
       if (d.held) continue;
       const v = d.body.linvel(), sp = d.body.isSleeping() ? 0 : Math.hypot(v.x, v.y, v.z);
       const k = sp * 3 - d.age * 0.2;
-      if (sp < 1.2 && k < score) { score = k; best = i; }
+      if (sp < 1.2 && k < score && (sp === 0 || this.resting(d))) { score = k; best = i; }
     }
     if (best >= 0) this.settle(best);
   }
+  /** Slow is not the same as at rest: a piece at the top of its arc is slow too, and must not freeze there. */
+  private resting(d: Debris) { return !!this.g.phys.ray(d.body.translation(), DOWN, d.size * 0.6 + 0.35, 0xffff, d.body); }
   /** A resting piece becomes part of the static world: same look, no simulation cost. */
   private settle(i: number) {
     const d = this.debris[i], t = d.body.translation(), r = d.body.rotation();
@@ -460,6 +462,7 @@ export class DestructionSystem {
   }
 }
 
+const DOWN = { x: 0, y: -1, z: 0 };
 export function panelDist(q: Panel, p: Vector3) {
   const rx = p.x - q.o.x, ry = p.y - q.o.y, rz = p.z - q.o.z;
   const a = rx * q.u.x + ry * q.u.y + rz * q.u.z, b = rx * q.v.x + ry * q.v.y + rz * q.v.z, c = rx * q.n.x + ry * q.n.y + rz * q.n.z;
