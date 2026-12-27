@@ -67,7 +67,7 @@ export class EnemyAI {
       case 'attack': {
         // Drawn back they still follow you; once the arm comes it goes where it was aimed, so a step to the side is a real answer
         if (n.t < 0.22) { n.aim.copy(dir); this.tell(n, dt); } else { if (n.aim.lengthSq() < 0.1) n.aim.copy(dir); face = Math.atan2(-n.aim.x, -n.aim.z); }
-        want.copy(n.aim); speed = n.t < 0.2 ? (d < reach - 0.15 ? 0 : 0.8) : n.kind === 'brute' ? 5 : 2.6; // step into the swing
+        want.copy(n.aim); speed = d < s.radius + 0.55 * n.scale ? 0 : n.t < 0.2 ? (d < reach - 0.15 ? 0 : 0.8) : n.kind === 'brute' ? 5 : 2.6; // step into the swing
         if (n.t > 0.25 && n.t < 0.5 && !n.hitDone) { // the fist has to arrive
           const i = n.side > 0 ? PART.foreR : PART.foreL, f = V(n.side * 0.32, 0, 0).multiplyScalar(n.scale).applyQuaternion(n.pose.q[i]).add(n.pose.p[i]);
           // anywhere along the arm: a big man's fist ends up behind someone standing right in front of him
@@ -157,10 +157,17 @@ g.combat.shove(v.clone().multiplyScalar(7 / (1 + g.scaling.power * 1.4)));
     if (want.lengthSq() > 1) want.normalize();
     // Keep out of each other
     for (const o of this.g.combat.npcs) { if (o === n || o.down) continue; const dx = n.pos.x - o.pos.x, dz = n.pos.z - o.pos.z, q = dx * dx + dz * dz, m = 0.8 * n.scale; if (q < m * m && q > 1e-5) { const l = Math.sqrt(q); want.x += (dx / l) * 0.8; want.z += (dz / l) * 0.8; } }
+    const { player: p, scaling: S } = this.g, bx = n.pos.x - p.pos.x, bz = n.pos.z - p.pos.z, bl = Math.hypot(bx, bz), room = S.radius + 0.3 * n.scale, close = p.downed <= 0 && Math.abs(p.pos.y - n.pos.y) < Math.max(S.height, 1.8 * n.scale) && bl < room + 0.15;
+    if (close && bl > 1e-3) { const into = want.x * bx + want.z * bz; if (into < 0) { want.x -= (bx * into) / (bl * bl); want.z -= (bz * into) / (bl * bl); } }
     const k = damp(7, dt); n.vel.x += (want.x * speed - n.vel.x) * k; n.vel.z += (want.z * speed - n.vel.z) * k;
     const st = Math.hypot(n.vel.x, n.vel.z);
     if (st > 0.2 && (!n.far || n.hostile)) { const c = n.pos.clone().setY(n.pos.y + 0.9), v = V(n.vel.x / st, 0, n.vel.z / st), h = this.g.phys.ray(c, v, 0.45 * n.scale + st * dt, G.STATIC | (n.state === 'charge' ? 0 : G.PROP), n.body ?? undefined); if (h) { if (n.state === 'charge') { this.g.destruct.strike(c.addScaledVector(v, h.t), v, 60000, false); this.g.combat.knock(n, v.clone().multiplyScalar(-3).setY(2)); } const into = n.vel.x * h.n.x + n.vel.z * h.n.z; if (into < 0) { n.vel.x -= h.n.x * into; n.vel.z -= h.n.z * into; } } }
-    n.pos.x += n.vel.x * dt; n.pos.z += n.vel.z * dt; n.pos.y = this.g.ragdolls.footing(n, dt);
+    n.pos.x += n.vel.x * dt; n.pos.z += n.vel.z * dt;
+    if (close) { // nobody walks into the hero's chest: seen from inside his head, that is a face with nothing behind it
+      const x = n.pos.x - p.pos.x, z = n.pos.z - p.pos.z, l = Math.hypot(x, z), miss = room - l, ux = l > 1e-3 ? x / l : -Math.sin(p.yaw), uz = l > 1e-3 ? z / l : -Math.cos(p.yaw);
+      if (miss > 0) { const go = Math.min(miss, 5 * dt); if (!this.g.phys.ray(n.pos.clone().setY(n.pos.y + 0.9), V(ux, 0, uz), 0.3 * n.scale + go, G.STATIC)) { n.pos.x += ux * go; n.pos.z += uz * go; } const into = n.vel.x * ux + n.vel.z * uz; if (into < 0) { n.vel.x -= ux * into; n.vel.z -= uz * into; } }
+    }
+    n.pos.y = this.g.ragdolls.footing(n, dt);
     n.yaw += wrapAngle(face - n.yaw) * damp(9, dt);
   }
 
