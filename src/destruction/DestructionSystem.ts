@@ -5,7 +5,7 @@ import { GROUPS, RAPIER, type Body, type Collider } from '../physics/PhysicsSyst
 import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L, WINDOWS } from '../render/TextureLab';
-import { MATERIALS, breachRadius, breakPoly, breakup, floating, fracture, ragged, inside, prismVerts, LooseField, type LoosePiece, type Shard } from 'physx-1';
+import { MATERIALS, breachRadius, breakPoly, breakup, floating, fracture, ragged, inside, prismVerts, hull, LooseField, type LoosePiece, type Shard } from 'physx-1';
 import { SIDES, Structure, Y, type Panel, type Slab } from './Structure';
 
 export interface Debris { body: Body; slot: number; range: Range; age: number; area: number; mass: number; mat: Mat; size: number; held: boolean; p: Panel; s: Shard; gen: number }
@@ -331,7 +331,7 @@ export class DestructionSystem {
     const m = MATERIALS[mat], density = m.density;
     const { world } = this.g.phys;
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(c.x, c.y, c.z).setLinvel(vel.x, vel.y, vel.z).setAngvel({ x: this.rng.range(-3, 3), y: this.rng.range(-3, 3), z: this.rng.range(-3, 3) }).setLinearDamping(0.05).setAngularDamping(0.25));
-    const desc = (RAPIER.ColliderDesc.convexHull(pts) ?? RAPIER.ColliderDesc.ball(Math.sqrt(s.area) * 0.4)).setDensity(density).setFriction(m.friction).setRestitution(m.restitution).setCollisionGroups(GROUPS.debris);
+    const desc = (hull(pts) ?? RAPIER.ColliderDesc.ball(Math.sqrt(s.area) * 0.4)).setDensity(density).setFriction(m.friction).setRestitution(m.restitution).setCollisionGroups(GROUPS.debris);
     const d: Debris = { body, slot, range, age: 0, area: s.area, mass: s.area * p.t * density, mat, size: Math.sqrt(s.area), held: false, p, s, gen: this.gen };
     this.g.phys.own(world.createCollider(desc, body), { type: 'shard', ref: d });
     if (s.area > 0.35) this.g.phys.track(body, p.t / 2);
@@ -373,7 +373,8 @@ export class DestructionSystem {
     if (best >= 0) this.settle(best);
   }
   /** Slow is not the same as at rest: a piece at the top of its arc is slow too, and must not freeze there. */
-  private resting(d: Debris) { return !!this.g.phys.ray(d.body.translation(), DOWN, d.size * 0.6 + 0.35, 0xffff, d.body); }
+  private watch = 0;
+  private resting(d: Debris) { return !!this.g.phys.ray(d.body.translation(), DOWN, d.size * 0.6 + 0.35, 5, d.body); } // on the ground or on other rubble; a car it lies on may drive off
   /** A resting piece becomes part of the static world: same look, no simulation cost. */
   private settle(i: number) {
     const d = this.debris[i], t = d.body.translation(), r = d.body.rotation();
@@ -512,13 +513,14 @@ export class DestructionSystem {
   update(dt: number) {
     this.born = this.flung = 0; for (const w of this.waiting.splice(0, this.g.perf.tier ? 200 : 70)) this.fling(...w); if (dt > 0) { this.loose.step(dt, this.g.phys.gravity); for (const o of this.loose.pieces) this.g.shards.setBody(o.ref.slot, o.p, o.q); } { let n = this.g.perf.tier ? 5 : 2; for (const d of this.toSplit) { if (n-- <= 0) break; this.toSplit.delete(d); this.splitDebris(d); } if (this.toSplit.size > 30) this.toSplit.clear(); }
     for (let i = this.lifted.length - 1; i >= 0; i--) { const q = this.lifted[i]; q.t -= dt; const on = this.debris.includes(q.d); if (on && Math.random() < dt * 6) { const t = q.d.body.translation(); this.g.glow.mote(V(t.x, t.y, t.z), V(0, 0.4, 0), 0.5, 0.05, 0.4, 0xe2c2ff, 0x5a1fc0, 0, 0); } if (q.t <= 0 || !on) { if (on) q.d.body.setGravityScale(1, true); this.lifted.splice(i, 1); } }
+    { const d = this.debris[(this.watch = (this.watch + 1) % (this.debris.length || 1))]; if (d && !d.held && this.g.phys.hangs(d.body, d.size * 0.6 + 0.35)) d.body.wakeUp(); }
     let k = 0;
     for (const p of this.dirtyCols) { this.rebuildCols(p); this.dirtyCols.delete(p); if (++k > 24) break; }
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i], t = d.body.translation();
       d.age += dt;
-      if (d.body.isSleeping()) { if (d.age > 25 && !d.held) this.settle(i); continue; }
-      if (t.y < -6) { this.g.shards.free(d.range); this.g.shards.freeSlot(d.slot); this.g.phys.removeBody(d.body); this.debris.splice(i, 1); continue; }
+      if (d.body.isSleeping()) { if (d.age > 25 && !d.held && (d.age > 60 || this.resting(d))) this.settle(i); continue; }
+      if (!(t.y > -6)) { this.g.shards.free(d.range); this.g.shards.freeSlot(d.slot); this.g.phys.removeBody(d.body); this.debris.splice(i, 1); continue; }
       this.g.shards.setBody(d.slot, t, d.body.rotation() as any);
     }
   }
