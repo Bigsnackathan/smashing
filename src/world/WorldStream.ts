@@ -2,6 +2,7 @@ import { BoxGeometry, ConeGeometry, IcosahedronGeometry, InstancedMesh, Matrix4,
 import type { Game } from '../core/Game';
 import { UP, V, clamp } from '../core/util';
 import { Structure } from '../destruction/Structure';
+import type { Snapshot } from '../destruction/DestructionSystem';
 import type { Prop } from '../city/PropSystem';
 import type { GroundQuad, PropSpawn } from '../city/Blocks';
 import { cityMaterial, terrainMaterial } from '../render/CityMaterial';
@@ -24,6 +25,8 @@ export class WorldStream {
   private far: Far[] = []; private roads: { q: QuadMesh; at: Float32Array }[] = []; private free: number[] = [];
   /** Buildings you brought down stay down, even after you have been to the other end of the map. */
   private fallen = new Map<string, Set<number>>();
+  /** The holes, cracks and missing floors of buildings that still stand, oldest first. Key: sector#index. */
+  readonly scars = new Map<string, Snapshot>(); readonly maxScars = 80;
   private city: Material; private ground: Material; private near = { value: 150 }; private eye = { value: V() }; private leaves!: MeshStandardMaterial; private shapes: BufferGeometry[];
   private tick = 0; private t = 0; place: Place | null = null; readonly found = new Set<string>(); private bay: { full: Mesh[]; far: Mesh } | null = null;
   /** How far away city blocks and wild props are kept in full. */
@@ -83,13 +86,17 @@ export class WorldStream {
     const s: Sector = { key, chunk, mesh, structures: [], ground: d.ground, props: [], x: d.x, z: d.z, r: d.r }; this.sectors.set(key, s); list.forEach((st, i) => { (st as { home?: [string, number] }).home = [key, i]; if (gone?.has(i)) { q.toggle(st.quad0, st.quad1 - st.quad0, false); st.top = 0; } else s.structures.push(st); });
     const alive = (f: () => void) => () => { if (this.sectors.get(key) === s) f(); }, jobs: (() => void)[] = [];
     jobs.push(() => { for (const x of s.ground) x.chunk = chunk; g.ground.add(s.ground); }); for (let i = 0; i < s.structures.length; i += 8) { const part = s.structures.slice(i, i + 8); jobs.push(() => { for (const x of part) { g.city.structures.push(x); g.destruct.raise(x); } }); }
+    for (const x of s.structures) { const id = this.idOf(x), m = this.scars.get(id); if (m) jobs.push(() => { g.destruct.restore(x, m, id); this.scars.delete(id); }); }
     for (let i = 0; i < d.props.length; i += 90) { const part = d.props.slice(i, i + 90); jobs.push(() => this.plant(part, s.props)); }
     for (const j of jobs) now ? j() : this.steps.push(alive(j));
   }
   private plant(list: PropSpawn[], into: Prop[]) { for (const p of list) into.push(this.g.props.spawn(p.type, p.x, p.y, p.z, p.ry, p.tint)); }
+  private idOf(x: Structure) { const [k, i] = (x as unknown as { home: [string, number] }).home; return `${k}#${i}`; }
   private close(s: Sector) {
-    const { g } = this; const down = s.structures.filter((x) => x.top <= 1 && x.top < x.spec.ny); if (down.length) { let f = this.fallen.get(s.key); if (!f) this.fallen.set(s.key, (f = new Set())); for (const x of down) f.add((x as unknown as { home: [string, number] }).home[1]); }
-    const mine = new Set(s.structures); for (const x of s.structures) g.destruct.release(x); g.city.structures = g.city.structures.filter((x) => !mine.has(x)); g.ground.take(s.ground); for (const p of s.props) if (!p.gone && !p.held) g.props.remove(p);
+    const { g } = this, scars = new Set<Structure>(); for (const x of s.structures) if (x.active && x.top > 0) { const m = g.destruct.snapshot(x); if (x.top < x.spec.ny || m.panels.some((q) => q[3] !== 'intact')) { this.scars.set(this.idOf(x), m); scars.add(x); } }
+    while (this.scars.size > this.maxScars) this.scars.delete(this.scars.keys().next().value!);
+    const down = s.structures.filter((x) => x.top === 0); if (down.length) { let f = this.fallen.get(s.key); if (!f) this.fallen.set(s.key, (f = new Set())); for (const x of down) f.add((x as unknown as { home: [string, number] }).home[1]); }
+    const mine = new Set(s.structures); for (const x of s.structures) g.destruct.release(x, scars.has(x) ? this.idOf(x) : undefined); g.city.structures = g.city.structures.filter((x) => !mine.has(x)); g.ground.take(s.ground); for (const p of s.props) if (!p.gone && !p.held) g.props.remove(p);
     g.render.scene.remove(s.mesh); s.mesh.geometry.dispose(); this.free.push(s.chunk); this.sectors.delete(s.key); this.skyline(s.key, true);
   }
   private touched(s: Sector) { return s.structures.some((x) => x.active && !x.spec.skeleton); }

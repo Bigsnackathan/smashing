@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { Rng, V, hash2, type Mat } from '../core/util';
+import { Rng, V, clamp, hash2, type Mat } from '../core/util';
 import type { QuadMesh, RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import type { Collider } from '../physics/PhysicsSystem';
@@ -21,8 +21,16 @@ export interface StructureSpec {
 }
 
 /** A structure as sent from the worker; its geometry is already in the sector's mesh. */
-export interface StructureData { id: number; spec: StructureSpec; quad0: number; quad1: number; roofQuad0: number; extras: [number, number][]; pillars: [number, number][]; trims: [number, { q: number; n: number; kind: string }][]; above: number }
+export interface StructureData { id: number; spec: StructureSpec; quad0: number; quad1: number; roofQuad0: number; extras: Extra[]; pillars: [number, number][]; trims: [number, { q: number; n: number; kind: string }][]; above: number }
 
+/** Something built onto the outside of a structure: it stands as long as the wall or floor plate beneath it does. */
+export interface Extra {
+  q: number; n: number; kind: 'parapet' | 'belt' | 'unit' | 'rail' | 'soffit' | 'gable' | 'stack';
+  /** Centre of the foot, and size. */
+  box: [number, number, number, number, number, number]; layer: number; tint: RGB; side: number;
+  /** Segments that have already fallen, once the first has. */
+  lost?: boolean[]; range?: Range | null; gone?: boolean;
+}
 export type PanelState = 'intact' | 'glassless' | 'fractured' | 'gone';
 
 /** A flat structural element (wall bay, floor plate, roof plate) that can be fractured. */
@@ -34,6 +42,8 @@ export interface Panel {
   shards: Shard[] | null; range: Range | null; rebar?: Range | null; cols: Collider[];
   /** Painted damage: cracks (bits 0-1), soot (2-3), lights out (4). */
   wound: number;
+  /** Its window is about to go. */
+  due?: boolean;
 }
 
 export interface Slab { y: number; panels: Panel[]; split: boolean; whole: Range | null; col: Collider | null }
@@ -47,20 +57,21 @@ export class Structure {
   readonly w: number; readonly d: number; readonly height: number;
   above: Structure | null = null; below: Structure | null = null;
   /** First facade quad in the chunk mesh; facade quads are ordered floor, side, bay. */
-  quad0 = 0; roofQuad0 = 0; extras: [number, number][] = []; pillars: [number, number][] = [];
+  quad0 = 0; roofQuad0 = 0; extras: Extra[] = []; pillars: [number, number][] = [];
   /** Things bolted to a wall bay (floor * 1000 + side * 100 + bay): they leave with it. */
   trims = new Map<number, { q: number; n: number; kind: string }>();
   gx = 1; gz = 1;                                 // floor-plate grid
   active = false;
   walls: Panel[][][] = [];                        // [floor][side][bay]
   slabs: Slab[] = [];                             // index = level, ny = roof
+  gables: Collider[] = [];
   strips: (Collider | null)[][] = [];             // [floor][side]
   solid: Collider | null = null;                  // one box while untouched
   coreCol: Collider | null = null; coreRange: Range | null = null; core: number[] = [];
   innerRanges: (Range | null)[] = [];
   top: number;                                    // standing floors
-  failing = 0; failFloor = -1; lean = new Vector3();
-  damageTonnes = 0; byPlayer = false; roofGone = false; furnished = new Set<number>();
+  failing = 0; /** How long the failure was going to take. */ failFor = 0; failFloor = -1; lean = new Vector3();
+  damageTonnes = 0; byPlayer = false; roofGone = false; dark = false; furnished = new Set<number>();
   readonly gableH: number;
 
   constructor(readonly id: number, readonly spec: StructureSpec, readonly chunk: number) {
@@ -77,6 +88,17 @@ export class Structure {
   /** Outward distance from the centre to a side. */
   reach(side: number) { return side % 2 ? this.w / 2 : this.d / 2; }
   get tonnes() { return (this.w * this.d * this.height * 0.16) | 0; }
+  /** How many pieces an extra can lose one by one. */
+  segments(e: Extra) { return e.kind === 'parapet' || e.kind === 'belt' ? this.bays(e.side) : e.kind === 'rail' ? this.gx : 1; }
+  /** How much of what carries segment i (counted along the positive axis) is still there. */
+  support(e: Extra, i: number): number {
+    const top = this.spec.ny - 1, roof = this.slabs[this.spec.ny], cell = (x: number, z: number) => { if (this.top < this.spec.ny) return 0; if (!roof?.split) return 1; return roof.panels[clamp(Math.floor((this.d / 2 - (z - this.spec.z)) / (this.d / this.gz)), 0, this.gz - 1) * this.gx + clamp(Math.floor((x - this.spec.x + this.w / 2) / (this.w / this.gx)), 0, this.gx - 1)].frac; };
+    if (e.kind === 'rail') return this.top < this.spec.ny ? 0 : roof?.split ? roof.panels[(e.side === 0 ? 0 : this.gz - 1) * this.gx + i].frac : 1;
+    if (e.kind === 'unit') return cell(e.box[0], e.box[2]); if (e.kind !== 'parapet' && e.kind !== 'belt') return this.top < this.spec.ny ? 0 : 1;
+    const n = this.bays(e.side), b = e.side === 0 || e.side === 3 ? i : n - 1 - i, f = (l: number) => (l < this.top ? this.walls[l]?.[e.side]?.[b]?.frac ?? 1 : 0); return e.kind === 'belt' ? Math.min(f(0), f(1)) : f(top);
+  }
+  /** Foot centre and size of a run of segments. */
+  stretch(e: Extra, a: number, b: number): Extra['box'] { const n = this.segments(e), [x, y, z, sx, sy, sz] = e.box; if (n === 1) return e.box; const alongX = sx > sz, len = alongX ? sx : sz, m = (a + b) / 2 / n - 0.5, l = (len * (b - a)) / n; return alongX ? [x + m * len, y, z, l, sy, sz] : [x, y, z + m * len, sx, sy, l]; }
   contains(p: Vector3, m = 0) {
     const s = this.spec;
     return Math.abs(p.x - s.x) < this.w / 2 + m && Math.abs(p.z - s.z) < this.d / 2 + m && p.y > s.y - m && p.y < s.y + this.top * s.fh + this.gableH + m;
@@ -125,25 +147,25 @@ export class Structure {
     this.roofQuad0 = m.quads;
     for (let iz = 0; iz < this.gz; iz++) for (let ix = 0; ix < this.gx; ix++) {
       const p = this.slabPanel(s.ny, ix, iz);
-      if (s.roof === 'deck') m.quad(p.o.clone().add(V(0, 0, -this.d)), V(0, 0, 1), V(1, 0, 0), Y, this.d, this.w, [0, 0, 1, 2], L.ROAD, [1.1, 1.1, 1.1]);
+      if (s.roof === 'deck') { const v0 = 1 - (iz + 1) / this.gz; m.quad(p.o.clone().add(V(0, 0, -p.h)), V(0, 0, 1), V(1, 0, 0), Y, p.h, p.w, [v0, (2 * ix) / this.gx, v0 + 1 / this.gz, (2 * (ix + 1)) / this.gx], L.ROAD, [1.1, 1.1, 1.1]); }
       else m.quad(p.o, p.u, p.v, p.n, p.w, p.h, [0, 0, p.uvw, p.uvh], p.layer, [1, 1, 1]);
     }
-    const H = s.y + this.height, box = (...a: Parameters<QuadMesh['box']>) => this.extras.push(m.box(...a));
+    const H = s.y + this.height, box = (kind: Extra['kind'], side: number, ...a: Parameters<QuadMesh['box']>) => { const [q, n] = m.box(...a); this.extras.push({ q, n, kind, side, box: [a[0], a[1], a[2], a[3], a[4], a[5]], layer: a[6], tint: a[7] }); };
     if (s.roof === 'flat' && !s.skeleton) {
       const c: RGB = s.material === 'glass' ? [0.7, 0.75, 0.8] : [0.95, 0.92, 0.86], t = 0.35, ph = s.ny > 8 ? 1.1 : 0.8;
-      box(s.x, H, s.z + this.d / 2 - t / 2 + 0.08, this.w + 0.3, ph, t, L.CONCRETE, c); box(s.x, H, s.z - this.d / 2 + t / 2 - 0.08, this.w + 0.3, ph, t, L.CONCRETE, c);
-      box(s.x + this.w / 2 - t / 2 + 0.08, H, s.z, t, ph, this.d - 0.4, L.CONCRETE, c); box(s.x - this.w / 2 + t / 2 - 0.08, H, s.z, t, ph, this.d - 0.4, L.CONCRETE, c);
+      box('parapet', 0, s.x, H, s.z + this.d / 2 - t / 2 + 0.08, this.w + 0.3, ph, t, L.CONCRETE, c); box('parapet', 2, s.x, H, s.z - this.d / 2 + t / 2 - 0.08, this.w + 0.3, ph, t, L.CONCRETE, c);
+      box('parapet', 1, s.x + this.w / 2 - t / 2 + 0.08, H, s.z, t, ph, this.d - 0.4, L.CONCRETE, c); box('parapet', 3, s.x - this.w / 2 + t / 2 - 0.08, H, s.z, t, ph, this.d - 0.4, L.CONCRETE, c);
       // Belt course above the ground floor
       if (s.y === 0 && s.ny > 2 && s.material !== 'glass') for (const side of [0, 1, 2, 3]) {
         const { n } = SIDES[side], r = this.reach(side) + 0.09, len = side % 2 ? this.d : this.w;
-        box(s.x + n.x * r, s.fh - 0.1, s.z + n.z * r, side % 2 ? 0.28 : len + 0.4, 0.3, side % 2 ? len + 0.4 : 0.28, L.CONCRETE, c);
+        box('belt', side, s.x + n.x * r, s.fh - 0.1, s.z + n.z * r, side % 2 ? 0.28 : len + 0.4, 0.3, side % 2 ? len + 0.4 : 0.28, L.CONCRETE, c);
       }
       const k = Math.max(1, Math.round((this.w * this.d) / 140));
       for (let i = 0; i < k; i++) {
         const sx = rng.range(1.6, 3.2), sz = rng.range(1.4, 2.6);
-        box(s.x + rng.range(-0.36, 0.36) * this.w, H, s.z + rng.range(-0.36, 0.36) * this.d, sx, rng.range(1, 2.2), sz, L.METAL, [0.95, 0.97, 1], 0.4);
+        box('unit', -1, s.x + rng.range(-0.36, 0.36) * this.w, H, s.z + rng.range(-0.36, 0.36) * this.d, sx, rng.range(1, 2.2), sz, L.METAL, [0.95, 0.97, 1], 0.4);
       }
-      if (s.core && !this.above) box(s.x, H, s.z, this.w * 0.3, 3.2, this.d * 0.3, L.CONCRETE, [0.9, 0.9, 0.9]);
+      if (s.core && !this.above) box('unit', -1, s.x, H, s.z, this.w * 0.3, 3.2, this.d * 0.3, L.CONCRETE, [0.9, 0.9, 0.9]);
     } else if (s.roof === 'gable') {
       const hw = this.w / 2 + 0.45, hd = this.d / 2 + 0.5, len = Math.hypot(hd, this.gableH), q0 = m.quads;
       for (const k of [1, -1]) {
@@ -155,14 +177,14 @@ export class Structure {
         const i = m.pos.length - 6;
         m.pos[i + 1] = m.pos[i + 4] = H + this.gableH * 0.93; m.pos[i + 2] = m.pos[i + 5] = s.z;
       }
-      this.extras.push([q0, m.quads - q0]);
-      box(s.x + this.w * 0.25, H + this.gableH * 0.3, s.z + this.d * 0.2, 0.8, this.gableH, 0.8, L.BRICK, [1, 1, 1]);
+      this.extras.push({ q: q0, n: m.quads - q0, kind: 'gable', side: -1, box: [s.x, H, s.z, this.w, this.gableH, this.d], layer: L.SHINGLE, tint: [1, 1, 1] });
+      box('stack', -1, s.x + this.w * 0.25, H + this.gableH * 0.3, s.z + this.d * 0.2, 0.8, this.gableH, 0.8, L.BRICK, [1, 1, 1]);
     } else if (s.roof === 'deck') {
-      for (const k of [1, -1]) box(s.x, H, s.z + k * (this.d / 2 - 0.2), this.w, 0.95, 0.32, L.CONCRETE, [1, 1, 1]);
-      for (const k of [1, -1]) box(s.x, H - 0.8, s.z + k * (this.d / 2 - 0.4), this.w, 0.8, 0.8, L.CONCRETE, [0.85, 0.85, 0.85]);
+      for (const k of [1, -1]) box('rail', k > 0 ? 0 : 2, s.x, H, s.z + k * (this.d / 2 - 0.2), this.w, 0.95, 0.32, L.CONCRETE, [1, 1, 1]);
+      for (const k of [1, -1]) box('rail', k > 0 ? 0 : 2, s.x, H - 0.8, s.z + k * (this.d / 2 - 0.4), this.w, 0.8, 0.8, L.CONCRETE, [0.85, 0.85, 0.85]);
       for (const a of [1, -1]) for (const k of [1, -1]) this.pillars.push(m.box(s.x + a * (this.w / 2 - 0.8), 0, s.z + k * (this.d / 2 - 0.7), 1.3, H - 0.8, 1.3, L.CONCRETE, [0.92, 0.92, 0.92]));
       const q = m.quad(V(s.x - this.w / 2, H - 0.4, s.z - this.d / 2), V(1, 0, 0), V(0, 0, 1), V(0, -1, 0), this.w, this.d, [0, 0, this.w / 5, this.d / 5], L.CONCRETE, [0.7, 0.7, 0.7]);
-      this.extras.push([q, 1]);
+      this.extras.push({ q, n: 1, kind: 'soffit', side: -1, box: [s.x, H - 0.4, s.z, this.w, 0, this.d], layer: L.CONCRETE, tint: [0.7, 0.7, 0.7] });
     }
   }
   /** Depth on the facades: bay windows, balconies, fire escapes, piers, awnings and air conditioners. */

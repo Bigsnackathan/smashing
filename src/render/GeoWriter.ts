@@ -71,6 +71,12 @@ export class QuadMesh {
     if (q < 0 || !this.geo) return; const a = this.geo.attributes.aData as BufferAttribute, d = a.array as Uint8Array;
     for (let i = q * 16 + 3; i < q * 16 + 16; i += 4) d[i] = w << 3; a.addUpdateRange(q * 16, 16); a.needsUpdate = true;
   }
+  /** Moves the four corners of a quad: a wall that buckles. off gives how far the lower and the upper edge leave the given place. */
+  bend(q: number, o: Vector3, u: Vector3, v: Vector3, n: Vector3, w: number, h: number, low: number, high: number) {
+    if (q < 0 || !this.geo) return; const a = this.geo.attributes.position as BufferAttribute;
+    for (let i = 0; i < 4; i++) { const x = i === 1 || i === 2 ? w : 0, y = i > 1 ? h : 0, d = i > 1 ? high : low; a.setXYZ(q * 4 + i, o.x + u.x * x + v.x * y + n.x * d, o.y + u.y * x + v.y * y + n.y * d, o.z + u.z * x + v.z * y + n.z * d); }
+    a.addUpdateRange(q * 12, 12); a.needsUpdate = true;
+  }
   hide(q: number) {
     if (q < 0 || !this.geo) return;
     const i = q * 6;

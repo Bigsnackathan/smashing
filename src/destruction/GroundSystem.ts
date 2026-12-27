@@ -11,7 +11,9 @@ import { SEA, plateAt } from '../world/Atlas';
 
 interface Crater { x: number; z: number; r: number; d: number }
 /** A heap of rubble you can climb: y is the ground it lies on. */
-interface Mound { x: number; y: number; z: number; r: number; h: number; c: Collider }
+export interface Mound { x: number; y: number; z: number; r: number; h: number; c: Collider }
+/** One pile of rubble while it is being cleared: pieces left, pieces at the start, and the solid hill they make up. */
+export interface Heap { n: number; of: number; mound: Mound | null }
 /** Even noise between 0 and 1. It has no steps, so the drawn hole, its collision and the feet standing in it all agree. */
 const bumps = (x: number, z: number) => { const a = Math.floor(x), b = Math.floor(z), u = x - a, v = z - b, p = hash2(a, b), q = hash2(a, b + 1); return (p + (hash2(a + 1, b) - p) * u) * (1 - v) + (q + (hash2(a + 1, b + 1) - q) * u) * v; };
 const TILE = 30;
@@ -154,7 +156,7 @@ export class GroundSystem {
       const S = (a: Vector3, u: number, v: number) => sm.vert(a.x, a.y, a.z, m.x, m.y, m.z, u, v, L.RUBBLE, [1, 0.98, 0.95], 0, 0);
       S(pts[i], 0, 0); S(top[i], 0, 0.2); S(top[j], 0.4, 0.2); S(pts[i], 0, 0); S(top[j], 0.4, 0.2); S(pts[j], 0.4, 0);
     }
-    this.slabs.push(r); this.g.destruct.addRubble(r, p.x, p.z);
+    this.slabs.push(r); this.g.destruct.addRubble(r, p.x, p.z, this.heap);
   }
 
   /** A jagged crack that tears away from p: a chain of shallow, narrow trenches. */
@@ -169,24 +171,31 @@ export class GroundSystem {
     if (!this.g.perf.tier && (this.skip = !this.skip)) return;
     const c = this.later.shift(); if (c) { this.crater(c.p, c.r, c.d); this.g.fx.dust(c.p, 1, 0.8, V(0, 1.4, 0), 'asphalt'); }
   }
+  /** The heap being piled up. Its collision goes when most of its rubble has been cleared away. */
+  private heap?: Heap;
   /** Lasting heap left by a collapsed section, with matching collision. */
   mound(c: Vector3, r: number, h: number, mat: Mat, tint: RGB, only?: number) {
-    c = V(c.x, this.cut(c.x, c.z), c.z); const n = Math.round(clamp(r * 2.6, 10, this.g.perf.tier > 0 ? 44 : 28)); // later sections heap onto the same spot, not onto each other's tops
+    const pile: Heap = (this.heap = { n: 0, of: 0, mound: null }); c = V(c.x, this.cut(c.x, c.z), c.z); const n = Math.round(clamp(r * 2.6, 10, this.g.perf.tier > 0 ? 44 : 28)); // later sections heap onto the same spot, not onto each other's tops
     for (let i = 0; i < n; i++) {
       const d = Math.sqrt(this.rng.next()), a = this.rng.range(0, 6.283), y = h * (1 - d) * this.rng.range(0.5, 1.05);
       const q = new Quaternion().setFromAxisAngle(V(this.rng.range(-1, 1), 0.2, this.rng.range(-1, 1)).normalize(), this.rng.range(-0.8, 0.8));
       const wood = mat === 'wood';
       this.rock(V(c.x + Math.cos(a) * d * r, c.y + y, c.z + Math.sin(a) * d * r), q, this.rng.range(0.9, 2.6) * clamp(r / 9, 0.6, 1.3), this.rng.range(0.15, 0.7), only !== undefined ? only : wood ? L.WOOD : this.rng.chance(0.4) ? L.CONCRETE : L.RUBBLE, wood ? [1, 1, 1] : [tint[0] * 0.95, tint[1] * 0.95, tint[2] * 0.95]);
     }
-    const seg = 12, pts: number[] = [];
+    this.heap = undefined; pile.of = pile.n; if (!pile.n) return; const seg = 12, pts: number[] = [];
     for (let i = 0; i < seg; i++) { const a = (i / seg) * 6.283; pts.push(c.x + Math.cos(a) * r, c.y - 0.1, c.z + Math.sin(a) * r); pts.push(c.x + Math.cos(a) * r * 0.45, c.y + h * 0.55, c.z + Math.sin(a) * r * 0.45); }
     const heap = hull(new Float32Array(pts));
     if (!heap) return;
     const m: Mound = { x: c.x, y: c.y, z: c.z, r, h, c: this.g.phys.own(this.g.phys.world.createCollider(heap.setCollisionGroups(GROUPS.static).setFriction(0.9)), { type: 'ground', ref: 'mound' }) };
-    this.mounds.push(m); this.heapCells(m, (k) => { const l = this.heaps.get(k); if (l) l.push(m); else this.heaps.set(k, [m]); });
+    pile.mound = m; this.mounds.push(m); this.heapCells(m, (k) => { const l = this.heaps.get(k); if (l) l.push(m); else this.heaps.set(k, [m]); });
     if (this.mounds.length > 40) { // the furthest one stops being solid
       const p = this.g.player.pos; let far = 0, best = -1; this.mounds.forEach((q, i) => { const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (d > best) { best = d; far = i; } });
-      const o = this.mounds.splice(far, 1)[0]; this.g.phys.removeCollider(o.c); this.heapCells(o, (k) => { const l = this.heaps.get(k)!.filter((q) => q !== o); if (l.length) this.heaps.set(k, l); else this.heaps.delete(k); });
+      this.flatten(this.mounds[far]);
     }
+  }
+  /** A heap stops being solid, for the feet and for the physics alike. */
+  flatten(o: Mound) {
+    const i = this.mounds.indexOf(o); if (i < 0) return; this.mounds.splice(i, 1); this.g.phys.removeCollider(o.c);
+    this.heapCells(o, (k) => { const l = this.heaps.get(k)!.filter((q) => q !== o); if (l.length) this.heaps.set(k, l); else this.heaps.delete(k); });
   }
 }

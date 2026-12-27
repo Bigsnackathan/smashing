@@ -38,6 +38,18 @@ export interface GameEvents {
   impact: { p: Vector3; energy: number; material: Mat; byPlayer: boolean };
   glass: { p: Vector3; size: number };
   crack: { p: Vector3 };
+  /** A big sheet of glass broke on the ground. */
+  glassLand: { p: Vector3; size: number };
+  /** A building that is still standing is overloaded: k is the worst share of its strength in use, 0.55 to 1. */
+  strain: { p: Vector3; k: number; size: number };
+  /** One storey of a falling building was crushed. left: storeys still to come in this section. */
+  floorCrush: { p: Vector3; size: number; left: number; speed: number };
+  /** Something heavy from above hit a wall or a floor and marked it. */
+  chipped: { p: Vector3; energy: number; material: Mat };
+  /** Something fixed to the ground (tree, lamp, sign) was broken off its footing. dir is the way it falls. */
+  snap: { p: Vector3; name: string; dir: Vector3; energy: number };
+  /** The pavement cracked under a weight. */
+  pave: { p: Vector3; r: number; energy: number };
   failing: { p: Vector3; size: number };
   collapse: { p: Vector3; size: number; byPlayer: boolean };
   blockHit: { p: Vector3; speed: number; size: number };

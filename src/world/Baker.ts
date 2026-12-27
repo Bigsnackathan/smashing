@@ -31,7 +31,7 @@ export function bakeNode(level: number, a: number, b: number): NodeData {
   const edge: number[][] = [[], [], [], []]; for (let i = 0; i < w; i++) { edge[0].push(i); edge[1].push(n * w + i); edge[2].push(i * w); edge[3].push(i * w + n); }
   let v = w * w; const index = new Uint32Array(n * n * 6 + n * 24); let q = 0;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * w + i; if (inPlate[k] + inPlate[k + 1] + inPlate[k + w] + inPlate[k + w + 1] < 4) index.set([k, k + w, k + 1, k + 1, k + w, k + w + 1], q); q += 6; }
-  edge.forEach((e, side) => { for (let i = 0; i < w; i++) { const k = e[i], m = v + i; pos.set([pos[k * 3], pos[k * 3 + 1] - cell * 0.9, pos[k * 3 + 2]], m * 3); for (const A of [nor, tint, splat, mix]) A.set(A.subarray(k * 4, k * 4 + 4) as never, m * 4); if (i < n) { const o = e[i + 1]; index.set(side === 0 || side === 3 ? [k, o, m, o, m + 1, m] : [k, m, o, o, m, m + 1], q); q += 6; } } v += w; });
+  edge.forEach((e, side) => { for (let i = 0; i < w; i++) { const k = e[i], m = v + i; pos.set([pos[k * 3], pos[k * 3 + 1] - cell * 0.9, pos[k * 3 + 2]], m * 3); for (const A of [nor, tint, splat, mix]) A.set(A.subarray(k * 4, k * 4 + 4) as never, m * 4); if (i < n) { const o = e[i + 1]; if (!(inPlate[k] && inPlate[o])) /* under a city it would stand as a wall inside every crater */ index.set(side === 0 || side === 3 ? [k, o, m, o, m + 1, m] : [k, m, o, o, m, m + 1], q); q += 6; } } v += w; });
   const tiles = level ? null : [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => tileHeights(a * 2 + i, b * 2 + j).slice());
   return { pos, nor, tint, splat, mix, index, lo, hi, tiles };
 }

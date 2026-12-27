@@ -35,6 +35,8 @@ export class CitySystem {
     const spots = [g.blockCenter(6, 7), g.blockCenter(5, 6), g.blockCenter(2, 4), g.blockCenter(9, 10)];
     for (let i = 0; i < 40; i++) { const s = spots[i % 4]; const h = V(s.x + r.range(-14, 14), 0, s.z + r.range(-14, 14)); this.flock.push({ p: h.clone(), v: V(), home: h, scared: 0, ph: r.range(0, 6) }); }
     g.bus.on('shock', (e) => { for (const b of this.flock) if (b.p.distanceTo(e.p) < 60) b.scared = 9; });
+    const flush = (p: Vector3, r: number) => { for (const b of this.flock) if (b.scared < 5 && b.p.distanceTo(p) < r) b.scared = 6 + Math.random() * 3; };
+    g.bus.on('collapse', (e) => flush(e.p, 130)); g.bus.on('explosion', (e) => flush(e.p, 90)); g.bus.on('strain', (e) => flush(e.p, 45)); g.bus.on('impact', (e) => { if (e.energy > 20000) flush(e.p, 40); }); g.bus.on('footstep', (e) => { if (e.stage > 1.2) flush(e.p, 6 + e.speed * 0.6); });
   }
   private m = new Matrix4(); private q = new Quaternion(); private one = V(1, 1, 1);
   update(dt: number) {
