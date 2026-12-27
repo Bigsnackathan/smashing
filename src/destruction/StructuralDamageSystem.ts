@@ -10,7 +10,7 @@ import { SIDES, Structure, type Extra, type Panel } from './Structure';
 /** A falling section of building: one rigid body carrying the facade that was standing a moment ago. */
 interface Block { body: Body; slot: number; range: Range; s: Structure; w: number; h: number; d: number; hp: number; age: number; byPlayer: boolean; broken: boolean;
   /** Its storeys from the bottom up. They are crushed one at a time: lo is the lowest still whole, hi is one past the highest. */
-  floors: (Range | null)[]; lo: number; hi: number; col: Collider | null; /** The speed it arrived with, while a storey is waiting to be crushed. */ hit: Vector3 | null; next: number; /** Its velocity a frame ago. */ was: Vector3; still: number; /** On its side: every storey lands at once. */ flat: boolean; crushed: number; top: Extra['box'][];
+  floors: (Range | null)[]; /** How much of each side of each storey is there to burst. */ sides: number[][]; lo: number; hi: number; col: Collider | null; /** The speed it arrived with, while a storey is waiting to be crushed. */ hit: Vector3 | null; next: number; /** Its velocity a frame ago. */ was: Vector3; still: number; /** On its side: every storey lands at once. */ flat: boolean; crushed: number; top: Extra['box'][];
   /** Set when only part of a floor tore off: its panels, relative to the body's starting point. */ parts?: Part[] }
 interface Part { p: Panel; o: Vector3 }
 /** The load-bearing model of one building: which parts exist and what holds what. */
@@ -48,7 +48,8 @@ export class StructuralDamageSystem {
   private fail(s: Structure, f: number) {
     s.failFloor = f; s.lean.set(0, 0, 0); const sup = supportOf(s, f);
     for (let k = 0; k < 4; k++) s.lean.addScaledVector(SIDES[k].n, 1 - sup.side[k]);
-    s.failing = (s.top - f) * s.spec.fh > 9 ? clamp(1 + s.height * 0.022, 1.3, 2.4) : 0.5; s.failFor = s.failing; this.failing.push(s);
+    s.failing = (s.top - f) * s.spec.fh > 9 ? clamp(1 + s.height * 0.022, 1.3, 2.4) * clamp(sup.cap * 4, 0.1, 1) : 0.5; // floors with nothing left under them do not wait
+    s.failFor = s.failing; this.failing.push(s);
     this.g.destruct.unzip(s, f, sup.weakest); this.g.bus.emit('strain', { p: V(s.spec.x, s.spec.y + (f + 0.5) * s.spec.fh, s.spec.z), k: 0.5, size: Math.max(s.w, s.d) });
     this.g.bus.emit('failing', { p: V(s.spec.x, s.spec.y + f * s.spec.fh, s.spec.z), size: Math.max(s.w, s.height * 0.5) });
   }
@@ -134,7 +135,7 @@ export class StructuralDamageSystem {
     }
     // Tips towards the side it hangs over, away from what is still standing
     const off = V(c.x - sp.x, 0, c.z - sp.z); if (off.lengthSq() > 1) off.normalize(); const body = g.phys.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(c.x, c.y, c.z).setLinvel(off.x * 0.7, -0.5, off.z * 0.7).setAngvel({ x: off.z * 0.22, y: 0, z: -off.x * 0.22 }).setAngularDamping(0.05));
-    const bl: Block = { body, slot, range, s, w: hi.x - lo.x, h: hi.y - lo.y, d: hi.z - lo.z, hp: 1, age: 0, byPlayer: s.byPlayer, broken: false, floors: [], lo: 0, hi: 0, col: null, hit: null, next: 0, was: V(), still: 0, flat: false, crushed: 0, top: [], parts: panels.map((p) => ({ p: { ...p, shards: p.shards && p.shards.filter((q) => q.alive).map((q) => ({ ...q })) }, o: p.o.clone().sub(c) })) };
+    const bl: Block = { body, slot, range, s, w: hi.x - lo.x, h: hi.y - lo.y, d: hi.z - lo.z, hp: 1, age: 0, byPlayer: s.byPlayer, broken: false, floors: [], sides: [], lo: 0, hi: 0, col: null, hit: null, next: 0, was: V(), still: 0, flat: false, crushed: 0, top: [], parts: panels.map((p) => ({ p: { ...p, shards: p.shards && p.shards.filter((q) => q.alive).map((q) => ({ ...q })) }, o: p.o.clone().sub(c) })) };
     // Neighbouring panels share one box, a little smaller than they look so the piece starts free of its surroundings
     const boxes: { p: Panel; x0: number; x1: number; y0: number; y1: number }[] = [], m = 0.12, rho = MATERIALS[sp.material].density;
     for (const p of [...panels].sort((a, b) => a.floor - b.floor || a.side - b.side || a.bay - b.bay)) { const q = boxes[boxes.length - 1], d = q && p.o.clone().sub(q.p.o); if (d && q.p.kind === p.kind && q.p.floor === p.floor && q.p.side === p.side && Math.abs(d.dot(p.u) - q.x1) < 0.05 && Math.abs(d.dot(p.v)) < 0.05) q.x1 += p.w; else boxes.push({ p, x0: 0, x1: p.w, y0: 0, y1: p.h }); }
@@ -249,7 +250,7 @@ export class StructuralDamageSystem {
     const lean = s.lean.clone(); lean.y = 0;
     const k = Math.min(1, lean.length()) * (0.1 + index * 0.05); if (lean.lengthSq() > 1e-4) lean.normalize();
     const body = g.phys.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(c.x, c.y, c.z).setAngvel({ x: lean.z * k, y: 0, z: -lean.x * k }).setLinvel(lean.x * k * 6, -1, lean.z * k * 6).setAngularDamping(0.05));
-    const bl: Block = { body, slot, range: { start: 0, count: 0 }, s, w: s.w, h, d: s.d, hp: 1, age: 0, byPlayer: s.byPlayer, broken: false, floors, lo: 0, hi: b - a, col: null, hit: null, next: 0, was: V(), still: 0, flat: false, crushed: 0, top };
+    const bl: Block = { body, slot, range: { start: 0, count: 0 }, s, w: s.w, h, d: s.d, hp: 1, age: 0, byPlayer: s.byPlayer, broken: false, floors, sides: s.walls.slice(a, b).map((f) => f.map((row) => row.reduce((m, p) => m + (p.state === 'gone' ? 0 : p.frac), 0) / row.length)), lo: 0, hi: b - a, col: null, hit: null, next: 0, was: V(), still: 0, flat: false, crushed: 0, top };
     this.hull(bl); g.phys.track(body); sm.setBody(slot, c, new Quaternion()); this.blocks.push(bl);
     return bl;
   }
@@ -263,6 +264,7 @@ export class StructuralDamageSystem {
     const { g } = this, sp = b.s.spec, fh = sp.fh, hi = g.perf.tier > 0, t = b.body.translation(), r = b.body.rotation(), q = new Quaternion(r.x, r.y, r.z, r.w), c = V(t.x, t.y, t.z), up = V(0, 1, 0).applyQuaternion(q), v = b.hit ?? V(0, -5, 0), speed = v.length();
     const i = up.y < -0.2 ? --b.hi : b.lo++, y = i * fh - b.h / 2, at = (x: number, Y: number, z: number) => V(x, Y, z).applyQuaternion(q).add(c), mat = sp.material === 'glass' ? 'concrete' : sp.material; g.shards.free(b.floors[i]); b.floors[i] = null; b.crushed++;
     for (let k = 0; k < 4; k++) {
+      if ((b.sides[i]?.[k] ?? 0) < 0.3) continue; // that wall was gone before it fell
       const n = SIDES[k].n, u = SIDES[k].u, w = k % 2 ? b.d : b.w, reach = k % 2 ? b.w / 2 : b.d / 2, N = n.clone().applyQuaternion(q), o = at(n.x * reach - (u.x * w) / 2, y, n.z * reach - (u.z * w) / 2);
       g.destruct.loosePlate(o, u.clone().applyQuaternion(q), up.clone(), N, w, fh, 0.4, sp.skeleton ? L.CONCRETE : sp.body, L.PLASTER, mat, sp.tint, hi ? 7 : 3, N.clone().multiplyScalar(2.2 + speed * 0.22).add(V(v.x * 0.4, 0.5, v.z * 0.4)), b.s.bays(k), 1);
       if (hi || (k + i) % 2 === 0) g.fx.jetOut(at(n.x * reach, y + fh * 0.4, n.z * reach).addScaledVector(u, (Math.random() - 0.5) * w * 0.6), N, 4, 7 + speed * 0.7, 3, mat);
@@ -333,7 +335,7 @@ export class StructuralDamageSystem {
       const fr = this.frame(s); fr.t -= dt; fr.groan -= dt; if (fr.t <= 0 && busy < (this.g.perf.tier ? 2 : 1)) { busy++; fr.t = 0.11; this.think(s); } }
     for (let i = this.failing.length - 1; i >= 0; i--) {
       const s = this.failing[i];
-      s.failing -= dt;
+      s.failing -= dt; if (s.failing > 0.12 && s.spec.kind !== 'highway' && s.top > s.failFloor && supportOf(s, s.failFloor).cap < 0.08) s.failing = 0.12; // nothing hangs in the air once its last wall has gone
       if (Math.random() < dt * 16) { const side = Math.floor(Math.random() * 4), row = s.walls[Math.min(s.top - 1, s.failFloor + Math.floor(Math.random() * 2))]?.[side], q = row?.[Math.floor(Math.random() * row.length)]; if (q) this.joint(q); }
       this.crumble(s, dt);
       if (s.failing <= 0) { this.failing.splice(i, 1); s.failing = 0; if (s.top > s.failFloor) { this.collapse(s, s.failFloor); this.check(s); if (s.below) this.check(s.below); } }
@@ -351,7 +353,7 @@ export class StructuralDamageSystem {
         room--; this.crushFloor(b, !b.flat); if (b.hi <= b.lo) { this.blocks.splice(i, 1); continue; }
       }
       const now = b.body.linvel(); b.was.set(now.x, now.y, now.z); this.g.shards.setBody(b.slot, t, b.body.rotation() as any);
-      if (Math.random() < dt * 5) this.g.fx.dust(V(t.x + (Math.random() - 0.5) * b.w, t.y + b.h / 2, t.z + (Math.random() - 0.5) * b.d), 1, 2.2, UP, b.s.spec.material, undefined, 0.3);
+      if (Math.random() < dt * 5) this.g.fx.dust(V(t.x + (Math.random() - 0.5) * b.w, t.y + (b.lo * b.s.spec.fh) - b.h / 2, t.z + (Math.random() - 0.5) * b.d), 1, 2.2, UP, b.s.spec.material, undefined, 0.3);
     }
   }
 }

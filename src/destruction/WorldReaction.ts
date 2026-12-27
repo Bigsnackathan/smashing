@@ -95,6 +95,7 @@ export class WorldReaction {
     for (let i = 0; i < this.cracks.count; i++) if (inner === 0 && this.cAge[i] < 60 && Math.hypot(this.cPos.getX(i) - p.x, this.cPos.getZ(i) - p.z) < this.cPos.getW(i) * 0.5 && this.cPos.getW(i) >= r * 0.8) { this.cSpec.setY(i, Math.min(1, this.cSpec.getY(i) + 0.15)); this.cSpec.needsUpdate = true; return r; }
     const i = this.nextCrack; this.nextCrack = (i + 1) % this.maxCracks; this.cracks.count = Math.max(this.cracks.count, i + 1); this.cAge[i] = 0; this.paved++;
     this.cPos.setXYZW(i, p.x, this.g.ground.heightAt(p.x + (inner ? r * 0.8 : 0), p.z) + 0.025, p.z, r); this.cSpec.setXYZW(i, Math.random() * 6.283, clamp(0.55 + r * 0.12, 0, 0.95), inner, 0); this.cPos.needsUpdate = this.cSpec.needsUpdate = true;
+    for (const c of this.g.ground.craters) this.fit(i, c);
     if (E > 2500) this.g.bus.emit('pave', { p: p.clone(), r, energy: E }); return r;
   }
 
@@ -168,10 +169,15 @@ export class WorldReaction {
     }
     this.undermine(); this.air(dt); if (dt > 0) for (let i = 0; i < this.cracks.count; i++) this.cAge[i] += dt;
   }
+  /** Painted cracks lie flat, so they give way to a hole: one around it keeps only its outer part, one beside it goes. */
+  private fit(i: number, c: { x: number; z: number; r: number }) {
+    const w = this.cPos.getW(i), d = Math.hypot(this.cPos.getX(i) - c.x, this.cPos.getZ(i) - c.z), R = c.r * 1.35; if (d > w * 0.85 + R || !this.cSpec.getY(i)) return;
+    const k = (d + R) / w; if (d < w * 0.4 && k < 0.8) this.cSpec.setZ(i, Math.max(this.cSpec.getZ(i), k)); else this.cSpec.setY(i, 0); this.cSpec.needsUpdate = true;
+  }
   /** What stood where a crater has just opened has nothing under it any more. */
   private undermine() {
     const c = this.g.ground.craters; if (c.length <= this.seen) { this.seen = c.length; return; }
-    for (let n = 3; this.seen < c.length && n > 0; n--) { const k = c[this.seen++], y = this.g.ground.heightAt(k.x, k.z); for (const q of this.g.props.near(k, k.r)) { if (q.held || q.driven || q.pos.y - q.type.half[1] > y + 3) continue; if (q.anchored) { if (k.d > 0.3 && Math.hypot(q.pos.x - k.x, q.pos.z - k.z) < k.r * 0.72) { const d = V(q.pos.x - k.x, 0, q.pos.z - k.z).normalize(); this.g.props.loosen(q).applyTorqueImpulse({ x: -d.z * q.type.mass, y: 0, z: d.x * q.type.mass }, true); } } else this.g.props.wake(q).wakeUp(); } }
+    for (let n = 3; this.seen < c.length && n > 0; n--) { const k = c[this.seen++]; for (let i = 0; i < this.cracks.count; i++) this.fit(i, k); const y = this.g.ground.heightAt(k.x, k.z); for (const q of this.g.props.near(k, k.r)) { if (q.held || q.driven || q.pos.y - q.type.half[1] > y + 3) continue; if (q.anchored) { if (k.d > 0.3 && Math.hypot(q.pos.x - k.x, q.pos.z - k.z) < k.r * 0.72) { const d = V(q.pos.x - k.x, 0, q.pos.z - k.z).normalize(); this.g.props.loosen(q).applyTorqueImpulse({ x: -d.z * q.type.mass, y: 0, z: d.x * q.type.mass }, true); } } else this.g.props.wake(q).wakeUp(); } }
   }
 }
 const FLAT = new Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2), SIDE = V(1, 0, 0), TURN = new Quaternion();

@@ -91,11 +91,12 @@ export class Effects {
   }
 
   // ------------------------------------------------------------------ dust
-  /** Takes a puff from the pool. When it is empty, the one closest to its end gives way. */
+  /** Takes a puff from the pool. When it is empty, whichever matters least from where the player stands gives way, even if that is the new one. */
   private puff(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, r0: number, r1: number, hex: number, a: number) {
-    const f = this.pf; let i = this.free.pop();
-    if (i === undefined) { let best = -1; for (let k = 0; k < this.live; k++) { const o = this.order[k] * N, q = f[o + AGE] / f[o + LIFE]; if (q > best) { best = q; i = this.order[k]; } } f[i! * N + VIS] = 0; }
+    const f = this.pf, e = this.g.player?.eye, d2 = e ? (x - e.x) ** 2 + (y - e.y) ** 2 + (z - e.z) ** 2 : 1; let i = this.free.pop();
+    if (i === undefined) { let least = (r1 * r1 * a) / (d2 + 9); for (let k = 0; k < this.live; k++) { const j = this.order[k], o = j * N, q = (f[o + R1] * f[o + R1] * f[o + A] * (1 - f[o + AGE] / f[o + LIFE])) / (this.dist[j] + 9); if (q < least) { least = q; i = j; } } if (i === undefined) return; f[i * N + VIS] = 0; }
     else { this.order[this.live++] = i; f[i * N + VIS] = 1; }
+    this.dist[i] = d2;
     const o = i! * N, c = this.col.setHex(hex); f[o] = x; f[o + 1] = y; f[o + 2] = z; f[o + VX] = vx; f[o + VX + 1] = vy; f[o + VX + 2] = vz; f[o + AGE] = 0; f[o + LIFE] = life; f[o + R0] = r0; f[o + R1] = r1;
     f[o + CR] = c.r; f[o + CR + 1] = c.g; f[o + CR + 2] = c.b; f[o + A] = a; f[o + KIND] = kind; f[o + SEED] = Math.random(); f[o + GND] = this.g.ground ? this.g.ground.heightAt(x, z) : 0;
   }

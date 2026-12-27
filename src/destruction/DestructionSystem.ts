@@ -514,7 +514,7 @@ export class DestructionSystem {
     this.settlePanel(q, dir); if (q.state === 'fractured') this.rebar(q);
   }
   private spreadOut() {
-    let n = (this.g.perf.tier ? 16 : 4) - this.broke; this.broke = 0; const cut = this.cut; while (n > 0 && this.spread.length) { const o = this.spread.shift()!, s = o.q.s; if (o.q.state === 'gone') continue; n--; cut.n = cut.area = 0; this.breach(o.q, o.p, o.dir, o.R); const t = cut.area * 0.8; s.damageTonnes += t; if (o.byPlayer) this.tonnes += t; if (t) this.g.bus.emit('destroyed', { tonnes: t, byPlayer: o.byPlayer }); this.edges.add(s); this.g.structural.check(s); }
+    let n = (this.g.perf.tier ? 16 : 4) - this.broke; this.broke = 0; const cut = this.cut; while (n > 0 && this.spread.length) { const o = this.spread.shift()!, s = o.q.s; if (o.q.state === 'gone') continue; n--; cut.n = cut.area = 0; this.breach(o.q, o.p, o.dir, o.R); const t = cut.area * 0.8; s.damageTonnes += t; if (cut.n) { const c = o.q.o.clone().addScaledVector(o.q.u, o.q.w / 2).addScaledVector(o.q.v, o.q.h / 2), m = s.spec.material; this.g.fx.jetOut(c, o.dir, 2, 7, 2.6, m); if (this.rng.chance(0.4)) this.g.fx.haze(c, 2.6, 1, m, 0.34); if (o.q.floor === 0 && o.q.kind === 'wall') this.g.fx.roll(c.setY(s.spec.y), 1, 4, 5, 2, m, 0.6); } if (o.byPlayer) this.tonnes += t; if (t) this.g.bus.emit('destroyed', { tonnes: t, byPlayer: o.byPlayer }); this.edges.add(s); this.g.structural.check(s); }
   }
   /** A piece at the edge of a hole that is only just holding on. It trickles dust, then lets go. */
   private hang(q: Panel, s: Shard, t: number) { if (this.hangers.length < (this.g.perf.tier ? 90 : 44)) this.hangers.push({ q, s, t }); }
