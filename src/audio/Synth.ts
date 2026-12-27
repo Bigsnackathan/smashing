@@ -28,6 +28,9 @@ export function makeSounds(ctx: BaseAudioContext): Record<string, AudioBuffer> {
   { const a = new LP(sr); make('taiko', 0.9, (t, n) => sat(Math.sin(TAU * (72 * t + 26 * (1 - exp(t, 22)) / 22)) * exp(t, 5.5) * 2 + a.f(n(), 1500 * exp(t, 20) + 90) * exp(t, 16) * 1.5)); }
   { const a = new BP(sr); make('rim', 0.12, (t, n) => a.f(n(), 2900, 2) * exp(t, 55), 0.6); }
   make('sub', 1.3, (t) => sat(Math.sin(TAU * (31 * t + 22 * (1 - exp(t, 9)) / 9)) * Math.min(1, t * 90) * exp(t, 3.4) * 1.6));
+  // Weight for small speakers: a falling tone driven so hard that its overtones carry it
+  { const a = new LP(sr); make('slug', 0.55, (t, n) => Math.tanh((Math.sin(TAU * (78 * t + 95 * (1 - exp(t, 26)) / 26)) + a.f(n(), 500) * 0.8 * exp(t, 30)) * exp(t, 9) * 5) * exp(t, 5)); }
+  { const a = new BP(sr), b = new BP(sr); make('riser', 2.4, (t, n) => (a.f(n(), 200 + 260 * t * t, 3) + b.f(n(), 900 + 700 * t, 4) * 0.4) * (t / 2.4) ** 2.2, 0.7); }
   { const a = new LP(sr), b = new BP(sr); make('rain', 4, (t, n) => { const w = n(); return (a.f(w, 6500) * 0.5 + b.f(Math.abs(n()) > 0.985 ? n() * 6 : 0, 3100, 1.4)) * Math.min(1, t * 6, (4 - t) * 6 + 0.25); }, 0.5); }
   { const a = new BP(sr); make('crickets', 3, (t, n) => Math.sin(TAU * 4350 * t) * Math.max(0, Math.sin(TAU * 27 * t)) * (t % 0.75 < 0.32 ? 1 : 0) * 0.6 + Math.sin(TAU * 3900 * t) * Math.max(0, Math.sin(TAU * 22 * t)) * (t % 1.5 > 0.95 ? 1 : 0) * 0.35 + a.f(n(), 5200, 1) * 0.06, 0.4); }
   { const a = new LP(sr), b = new BP(sr); make('boom', 1.8, (t, n) => sat(Math.sin(TAU * (46 * t - 7 * t * t)) * exp(t, 2.9) * 2.4 + a.f(n(), 420 * exp(t, 3) + 60) * exp(t, 3.4) * 3 + b.f(n(), 900, 1) * exp(t, 14))); }
@@ -62,13 +65,28 @@ export function makeSounds(ctx: BaseAudioContext): Record<string, AudioBuffer> {
   { const a = new LP(sr); loop('engine', 1, (t, n) => { const f = 46; return a.f(sat((((f * t) % 1) * 2 - 1) * 1.6 + (((f * 1.5 * t) % 1) * 2 - 1) * 0.6 + n() * 0.35), 420); }, 0.6); }
   { let ph = 0; loop('siren', 4, (t) => { ph += (TAU * (760 + 330 * Math.sin(TAU * 0.5 * t))) / sr; return sat(Math.sin(ph) * 1.6); }, 0.45); }
   { const a = new LP(sr); loop('rumble', 3, (t, n) => a.f(n(), 85) * (1 + 0.3 * Math.sin(t * 6)), 0.9); }
+  // Air past the ears at flying speed: hiss that flutters
+  { const a = new BP(sr), b = new LP(sr); loop('rush', 5, (t, n) => { const w = n(), e = 0.7 + 0.3 * Math.sin(TAU * 1.4 * t) * Math.sin(TAU * 0.6 * t); return (a.f(w, 1500 + 500 * Math.sin(TAU * 0.4 * t), 0.8) * 0.8 + b.f(w, 300) * 1.5) * e; }, 0.6); }
   { const a = new LP(sr), b = new BP(sr); loop('flame', 2, (t, n) => { const w = n(), c = 0.7 + 0.3 * Math.sin(t * 23) * Math.sin(t * 9.4); return a.f(w, 700) * 2.2 * c + b.f(w, 1900, 1.2) * 0.35 * c; }, 0.8); }
   { const a = new BP(sr); let g = 0; loop('arc', 1.5, (t, n) => { g *= 0.9985; if (Math.abs(n()) > 0.9985) g = 1; return sat((((118 * t) % 1) * 2 - 1) * 0.3 + a.f(n(), 4200, 1) * (0.5 + g * 3)); }, 0.6); }
   loop('hum', 2, (t) => Math.sin(TAU * 98 * t) * 0.6 + Math.sin(TAU * 147 * t + Math.sin(TAU * 4 * t)) * 0.4 + Math.sin(TAU * 294 * t) * 0.15 * (1 + Math.sin(TAU * 3 * t)), 0.5);
   return out;
 }
-export function makeImpulse(ctx: BaseAudioContext) {
-  const sr = ctx.sampleRate, b = ctx.createBuffer(2, sr * 2.2, sr);
-  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let y = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, slap = Math.abs(t - 0.11 - c * 0.013) < 0.004 || Math.abs(t - 0.23 + c * 0.017) < 0.004 ? 1.6 : 0; y += 0.35 * ((Math.random() * 2 - 1) * (Math.exp(-t * 3.2) * 0.4 + slap * 0.4) - y); d[i] = y; } }
+/** What surrounds the listener: walls that slap back, a small hard room, open land, or cliffs that answer late. */
+export type Room = 'street' | 'inside' | 'open' | 'canyon';
+const ROOMS: Record<Room, { dur: number; fall: number; dark: number; gain: number; taps: [number, number][] }> = {
+  street: { dur: 1.7, fall: 3.6, dark: 0.3, gain: 0.05, taps: [[0.052, 0.5], [0.087, 0.42], [0.131, 0.34], [0.21, 0.22], [0.33, 0.13]] },
+  inside: { dur: 0.9, fall: 7, dark: 0.45, gain: 0.09, taps: [[0.011, 0.6], [0.019, 0.5], [0.031, 0.4], [0.047, 0.3]] },
+  open: { dur: 1.1, fall: 4.5, dark: 0.12, gain: 0.022, taps: [[0.16, 0.12]] },
+  canyon: { dur: 2.2, fall: 2.2, dark: 0.16, gain: 0.03, taps: [[0.29, 0.4], [0.47, 0.3], [0.78, 0.22], [1.15, 0.14]] },
+};
+/** Room response, the same every time it is made. */
+export function makeImpulse(ctx: BaseAudioContext, room: Room = 'street', size = 1) {
+  const q = ROOMS[room], sr = ctx.sampleRate, n = Math.ceil(sr * q.dur * size), b = ctx.createBuffer(2, n, sr); let seed = 77; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 1073741823.5 - 1);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c); let y = 0; for (let i = 0; i < n; i++) { const t = i / sr; y += q.dark * (rnd() * Math.min(1, t * 60) - y); d[i] = y * q.gain * Math.exp(-t * q.fall) * Math.min(1, (n - i) / (0.05 * sr)) * 2.2; }
+    // Each wall answers a little differently in each ear
+    for (const [t, v] of q.taps) { const at = Math.floor((t + (c ? 0.0045 : 0) * (t * 40 % 2 > 1 ? 1 : -1)) * sr), w = Math.floor(sr * 0.0035); for (let i = 0; i < w && at + i < n; i++) d[at + i] += rnd() * v * 0.16 * (1 - i / w); }
+  }
   return b;
 }
