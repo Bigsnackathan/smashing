@@ -67,7 +67,7 @@ export function library(dir) {
     return (v, wts) => { const q = flip(v), o = V(); let sum = 0; for (const [b, w] of wts) { o.addScaledVector(of(b)(q), w); sum += w; } return o.divideScalar(sum); };
   }
   const vw = (v) => { const o = []; for (let i = wOff[v]; i < wOff[v + 1]; i++) o.push([wBone[i], wVal[i]]); return o; };
-  const VW = Array.from({ length: nv }, (_, v) => vw(v));
+  const VW = Array.from({ length: nv }, (_, v) => vw(v)), names = bones.map((b) => b.name);
   const toGame = (wts) => { const m = new Map(); for (const [b, w] of wts) { const g = BONES.indexOf(info[b].g); m.set(g, (m.get(g) ?? 0) + w); } return m; };
 
   /** The body itself, or a garment, hair or eye mesh fitted to it: points in each shape, bone weights and faces. */
@@ -81,9 +81,9 @@ export function library(dir) {
     });
     const faces = []; let o = 0; const cnt = pk ? a.faceSizes : null, nf = pk ? cnt.length : base.meta.faceCount;
     for (let f = 0; f < nf; f++) { const c = cnt ? cnt[f] : 4, vs = [], us = []; for (let k = 0; k < c; k++) { vs.push(a.faceVerts[o + k]); us.push(a.faceUVs[o + k]); } o += c; if (c === 4 && vs[2] === vs[3]) { vs.pop(); us.pop(); } faces.push({ v: vs, u: us }); }
-    return { pos, weights: wts.map(toGame), faces, uvs: a.uvs, main, hides: a.deleteVerts ? new Set(a.deleteVerts) : new Set(), material: pk?.meta.material };
+    return { pos, raw: wts, weights: wts.map(toGame), faces, uvs: a.uvs, main, hides: a.deleteVerts ? new Set(a.deleteVerts) : new Set(), material: pk?.meta.material };
   }
-  return { shape, reposer, piece, joint, targets: tg.meta.targets };
+  return { shape, reposer, piece, joint, names, weightsOf: VW, targets: tg.meta.targets };
 }
 
 /** Cuts a piece down to a triangle mesh with one vertex per position and texture corner. keep(v) and keepFace(f) drop hidden parts. */

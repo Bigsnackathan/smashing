@@ -1,10 +1,11 @@
-// Bakes the hero, the crowd and the enemies: node tools/bake-people.mjs <folder with the CC0 MakeHuman packs>
-// Writes public/people/people.bin and the texture jobs that tools/bake-textures.py turns into images.
+// Bakes the hero, the crowd and the enemies: node tools/bake-people.mjs <folder with the CC0 MakeHuman packs> <work folder> [skin size]
+// Writes public/people/people.bin, and the hero's baked skin relief into the work folder for tools/bake-textures.py.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { MeshoptSimplifier as MS } from 'meshoptimizer/simplifier';
+import { hero, islands } from './hero.mjs';
 import { BONES, library, mesh } from './people.mjs';
 await MS.ready;
-const dir = (process.argv[2] ?? '').replace(/\/?$/, '/'), L = library(dir), out = new URL('../public/people/', import.meta.url).pathname; mkdirSync(out, { recursive: true });
+const dir = (process.argv[2] ?? '').replace(/\/?$/, '/'), L = library(dir), out = new URL('../public/people/', import.meta.url).pathname; mkdirSync(out, { recursive: true }); const work = (process.argv[3] ?? '/tmp/people-bake').replace(/\/?$/, '/'); mkdirSync(work, { recursive: true });
 const chunks = [], head = { meshes: {} }; let size = 0;
 const put = (a) => { const at = size, b = Buffer.from(a.buffer, a.byteOffset, a.byteLength); chunks.push(b); size += b.length; const pad = (4 - (size % 4)) % 4; if (pad) { chunks.push(Buffer.alloc(pad)); size += pad; } return [at, a.length]; };
 const q16 = (a, k) => Int16Array.from(a, (v) => Math.max(-32767, Math.min(32767, Math.round(v * k)))), q8 = (a) => Int8Array.from(a, (v) => Math.round(Math.max(-1, Math.min(1, v)) * 127));
@@ -16,47 +17,24 @@ function simplify(m, tris, w = 0.6, flags = []) {
   let [idx] = MS.simplifyWithAttributes(m.idx, m.pos[0], 3, at, 5, [w, w, 0.12, 0.12, 0.12], null, tris * 3, 0.25, flags); if (idx.length > tris * 3.6) [idx] = MS.simplifySloppy(m.idx, m.pos[0], 3, null, tris * 3, 0.2);
   return pick(m, idx);
 }
-/** A coarser list of triangles over the same points, for the headset. */
-const light = (m, tris) => tris * 3 >= m.idx.length ? m.idx : MS.simplify(m.idx, m.pos[0], 3, tris * 3, 0.02, ['LockBorder'])[0];
 /** Keeps only the vertices a list of triangles uses. */
 function pick(m, idx) {
   const map = new Map(), vs = []; const ix = Uint32Array.from(idx, (i) => { let k = map.get(i); if (k === undefined) { k = vs.length; map.set(i, k); vs.push(i); } return k; }), t3 = (A) => { const o = new Float32Array(vs.length * 3); vs.forEach((v, i) => { for (let k = 0; k < 3; k++) o[i * 3 + k] = A[v * 3 + k]; }); return o; };
   return { ...m, pos: m.pos.map(t3), nor: m.nor.map(t3), uv: Float32Array.from(vs.flatMap((v) => [m.uv[v * 2], m.uv[v * 2 + 1]])), idx: ix, weights: vs.map((v) => m.weights[v]), src: vs.map((v) => m.src[v]), extra: m.extra && Float32Array.from(vs, (v) => m.extra[v]) };
 }
-/** Loose parts of a garment, so a shirt can be told from trousers whatever the texture layout. */
-function islands(pc) { const p = Array.from(pc.main, (_, i) => i), f = (i) => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; }; for (const q of pc.faces) for (const v of q.v) p[f(v)] = f(q.v[0]); const P = pc.pos[0], lo = new Map(); for (let i = 0; i < p.length; i++) { const r = f(i), y = P[i * 3 + 1]; const e = lo.get(r) ?? [9, -9]; e[0] = Math.min(e[0], y); e[1] = Math.max(e[1], y); lo.set(r, e); } return (v) => lo.get(f(v)); }
 
 /** Moves a part's texture into one quarter of a shared page: 0 and 1 on top, 2 and 3 below. */
 const quarter = (m, k) => { m.uv = m.uv.map((v, i) => Math.min(0.998, Math.max(0.002, v)) * 0.5 + (i % 2 ? (k > 1 ? 0 : 0.5) : (k % 2) * 0.5)); return m; };
-function join(l) { const cat = (f) => Float32Array.from(l.flatMap((m) => [...f(m)])), idx = []; let o = 0; for (const m of l) { for (const i of m.idx) idx.push(i + o); o += m.uv.length / 2; } return { pos: l[0].pos.map((_, k) => cat((m) => m.pos[k])), nor: l[0].nor.map((_, k) => cat((m) => m.nor[k])), uv: cat((m) => m.uv), idx: new Uint32Array(idx), weights: l.flatMap((m) => m.weights), src: l.flatMap((m) => m.src) }; }
 
 // ------------------------------------------------------------------ hero
 {
-  const id = { sex: 'male', race: { caucasian: 0.65, african: 0.15, asian: 0.2 }, ideal: 0.7 }, face = { 'eyes/*-eye-scale-incr': 0.25, 'eyes/*-eye-bag-decr': 0.7, 'nose/nose-scale-horiz-decr': 0.35 };
-  const lean = L.shape({ ...id, age: { child: 0.33, young: 0.67 }, muscle: 0.15, weight: -0.3, extra: face });
-  const strong = L.shape({ ...id, age: { child: 0.1, young: 0.9 }, muscle: 1.6, weight: 0.12, ideal: 1, extra: { ...face, 'torso/torso-vshape-incr': 1, 'torso/torso-muscle-pectoral-incr': 1.1, 'torso/torso-muscle-dorsi-incr': 1.3, 'armslegs/*-upperarm-shoulder-muscle-incr': 1.5, 'armslegs/*-upperarm-muscle-incr': 1.6, 'armslegs/*-lowerarm-muscle-incr': 1.4, 'armslegs/*-upperleg-muscle-incr': 0.5, 'armslegs/*-lowerleg-muscle-incr': 0.6, 'neck/neck-scale-horiz-incr': 1 } });
-  const S = [lean, strong].map((p) => ({ p, move: L.reposer(p) })), suit = L.piece('outfit_male_casualsuit04', S), shoes = L.piece('shoes_shoes05', S), body = L.piece(null, S), isl = islands(suit), top = (v) => isl(v)[1] > 1.2, H = BONES.indexOf('head'), N = BONES.indexOf('neck');
-  const isHead = (v) => (body.weights[v].get(H) ?? 0) + (body.weights[v].get(N) ?? 0) * 0.6 > 0.5, y0 = (v) => body.pos[0][v * 3 + 1];
-  // His trousers never come off, so nothing exists underneath them; feet stay inside the shoes until those burst.
-  const alive = (v) => v < 13380 && !(y0(v) > 0.7 && y0(v) < 0.94 && Math.abs(body.pos[0][v * 3]) < 0.3);
-  // Which garment lies over each bit of skin, so it can tuck itself in underneath: 1 shirt, 2 trousers, 3 shoes
-  const cover = (v) => (shoes.hides.has(v) ? 3 : !suit.hides.has(v) ? 0 : y0(v) > 0.985 ? 1 : 2);
-  const add = (name, m, tris, lite) => {
-    m = simplify(m, tris, 0.6, ['LockBorder']); const n = m.uv.length / 2, si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4);
+  const { out: parts, rig, maps } = await hero(L, { size: +(process.argv[4] ?? 1024) }); head.rig = rig; writeFileSync(work + 'relief.raw', maps.relief); writeFileSync(work + 'photo.raw', Buffer.from(maps.photo.buffer));
+  for (const [name, { m, light: lite, cover, snarl }] of Object.entries(parts)) {
+    const n = m.uv.length / 2, si = new Uint8Array(n * 4), sw = new Uint8Array(n * 4), less = (a, b, k) => Float32Array.from(a, (v, i) => (v - b[i]) * k);
     m.weights.forEach((w, i) => { const t = [...w].sort((a, b) => b[1] - a[1]).slice(0, 4), s = t.reduce((a, b) => a + b[1], 0); let left = 255; t.forEach(([b, x], k) => { const q = k === t.length - 1 ? left : Math.min(left, Math.round((x / s) * 255)); left -= q; si[i * 4 + k] = b; sw[i * 4 + k] = q; }); });
-    const d = m.pos[1].map((v, i) => v - m.pos[0][i]), dn = m.nor[1].map((v, i) => (v - m.nor[0][i]) / 2);
-    head.meshes['hero.' + name] = { pos: put(q16(m.pos[0], 16000)), nor: put(q8(m.nor[0])), uv: put(Uint16Array.from(m.uv, (v) => Math.max(0, Math.min(65535, Math.round(v * 65535))))), idx: put(Uint16Array.from(m.idx)), idxl: put(Uint16Array.from(light(m, lite))), si: put(si), sw: put(sw), dp: put(q16(d, 32000)), dn: put(q8(dn)), crease: put(Uint8Array.from(m.extra ?? new Float32Array(n), (v) => v * 255)), cover: put(Uint8Array.from(m.src, (v) => (cover && m.skin ? cover(v) : 0))) };
-    console.log('hero', name, m.idx.length / 3, 'tris', n, 'verts');
-  };
-  const crease = (m) => { // how deep a point sits between the muscles around it at full strength
-    const n = m.uv.length / 2, a = new Float32Array(n), c = new Float32Array(n), P = m.pos[1], Q = m.nor[1]; for (let t = 0; t < m.idx.length; t += 3) for (let k = 0; k < 3; k++) { const i = m.idx[t + k], j = m.idx[t + ((k + 1) % 3)], d = [0, 1, 2].map((e) => P[j * 3 + e] - P[i * 3 + e]), l = Math.hypot(...d) || 1; const s = d.reduce((x, y, e) => x + (y / l) * Q[i * 3 + e], 0); a[i] += s; c[i]++; const s2 = d.reduce((x, y, e) => x - (y / l) * Q[j * 3 + e], 0); a[j] += s2; c[j]++; }
-    let r = Float32Array.from(a, (v, i) => Math.max(0, Math.min(1, (v / (c[i] || 1)) * 4)));
-    for (let pass = 0; pass < 2; pass++) { const s = r.slice(), w = new Float32Array(n).fill(1); for (let t = 0; t < m.idx.length; t += 3) for (let k = 0; k < 3; k++) { const i = m.idx[t + k], j = m.idx[t + ((k + 1) % 3)]; s[i] += r[j]; w[i]++; s[j] += r[i]; w[j]++; } r = s.map((v, i) => v / w[i]); } return r;
-  };
-  let b = mesh(body, alive, null, (f) => !f.some(isHead)); b.extra = crease(b); b.skin = 1; add('body', b, 11500, 6500);
-  b = mesh(body, (v) => v < 13380, null, (f) => f.some(isHead)); b.extra = new Float32Array(b.uv.length / 2); add('head', b, 6500, 3800);
-  add('shirt', mesh(suit, top), 3000, 1500); add('pants', mesh(suit, (v) => !top(v)), 3000, 1700); add('shoes', mesh(shoes), 2200, 1100);
-  add('hair', mesh(L.piece('hair_short02', S)), 4000, 3300); add('face', join(['eyes_low-poly', 'eyebrows_eyebrow003', 'eyelashes_eyelashes01'].map((f, k) => quarter(mesh(L.piece(f, S)), k))), 1000, 1000);
+    head.meshes['hero.' + name] = { pos: put(q16(m.pos[0], 16000)), nor: put(q8(m.nor[0])), uv: put(Uint16Array.from(m.uv, (v) => Math.max(0, Math.min(65535, Math.round(v * 65535))))), idx: put(Uint16Array.from(m.idx)), idxl: put(Uint16Array.from(lite)), si: put(si), sw: put(sw), dp: put(q16(less(m.pos[1], m.pos[0], 1), 32000)), dn: put(q8(less(m.nor[1], m.nor[0], 0.5))),
+      ...(snarl ? { rp: put(q16(less(m.pos[2], m.pos[1], 1), 64000)), rn: put(q8(less(m.nor[2], m.nor[1], 0.5))) } : {}), extra: put(Uint8Array.from(m.extra, (v) => Math.round(Math.max(0, Math.min(1, v)) * 255))), cover: put(Uint8Array.from(m.src, (v) => (cover ? cover(v) : 0))) };
+  }
 }
 
 // ------------------------------------------------------------------ crowd and enemies
