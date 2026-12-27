@@ -194,6 +194,7 @@ export class PlayerController {
 
   hurt(amount: number, dir: Vector3) {
     if (this.downed > 0 || this.g.powers.guards(dir, amount)) return;
+    amount = this.g.combat.glance(dir, amount); if (amount <= 0) return;
     const armor = this.g.powers.green ? [1, 0.22, 0.07][Math.round(this.g.scaling.power)] : this.g.powers.def.armor;
     amount *= this.g.settings.hurt; this.health -= amount * armor; this.lastHurt = 0; this.hurtFlash = Math.min(1, this.hurtFlash + 0.3 + amount * armor * 0.02);
     this.g.transform.addRage(amount * 0.012);

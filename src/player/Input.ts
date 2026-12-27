@@ -16,6 +16,7 @@ export class InputState {
   menu = false;             // edge
   recalibrate = false;      // edge
   bothTriggers = false;
+  block = false;            // desktop only: in VR the arms themselves are the guard
   thirdPerson = false;      // edge, desktop only
   /** Hands in tracking space (rig local, unscaled metres). */
   hands: [HandInput, HandInput] = [

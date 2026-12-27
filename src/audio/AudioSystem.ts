@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { V, clamp, damp, lerp, smooth, type Mat } from '../core/util';
+import { SEA, forest, plateAt, surface } from '../world/Atlas';
 import { loadRecordings } from './Recordings';
 import { makeImpulse, makeSounds } from './Synth';
 
@@ -85,9 +86,15 @@ export class AudioSystem {
     bus.on('enemyHit', (e) => { P('thud', e.p, clamp(0.35 + e.energy * 0.04, 0, 1.1), 1.2 - Math.min(0.4, e.energy * 0.015)); P('grunt', e.p, 0.55, e.kind === 'brute' ? 0.7 : 1.05, 0.15); });
     bus.on('enemyShout', (e) => P('shout', e.p, 0.8, e.pitch, 0.2)); bus.on('enemyShot', (e) => P('zap', e.p, 0.7)); bus.on('scream', (e) => P('scream', e.p, 0.5, 0.85 + Math.random() * 0.4, 0.35));
     bus.on('playerHurt', (e) => { if (e.amount > 0.5) P('grunt', null, 0.7, 1.2); this.g.haptics.pulse('both', clamp(0.25 + e.amount * 0.03, 0, 1), 110); });
-    bus.on('power', (e) => { const S: Record<string, [string, number, number]> = { fireball: ['fireball', 0.9, 1], fwoosh: ['fwoosh', 1.1, 1], bolt: ['bolt', 0.9, 1], thunder: ['thunder', 1.5, 1], takeoff: ['launch', 0.9, 1.1], boom: ['explosion', 1, 1.5], float: ['field', 0.5, 1.3], arcane: ['arcane', 0.45, 1], arcaneHit: ['arcaneHit', 0.6, 1], field: ['field', 1, 0.9], block: ['field', 0.8, 1.6], grip: ['field', 0.6, 0.7], blink: ['blink', 0.6, 1], well: ['field', 1.3, 0.5] }, k = S[e.kind]; if (k) P(k[0], e.p, k[1], k[2]); }); bus.on('hydrant', (e) => P('whoosh', e.p, 0.9, 0.5)); bus.on('toast', () => P('chime', null, 0.35, 1, 0.5));
+    bus.on('power', (e) => { const S: Record<string, [string, number, number]> = { fireball: ['fireball', 0.9, 1], fwoosh: ['fwoosh', 1.1, 1], bolt: ['bolt', 0.9, 1], thunder: ['thunder', 1.5, 1], takeoff: ['launch', 0.9, 1.1], boom: ['explosion', 1, 1.5], float: ['field', 0.5, 1.3], arcane: ['arcane', 0.45, 1], arcaneHit: ['arcaneHit', 0.6, 1], field: ['field', 1, 0.9], block: ['field', 0.8, 1.6], grip: ['field', 0.6, 0.7], blink: ['blink', 0.6, 1], well: ['field', 1.3, 0.5], alarm: ['alarm', 0.5, 1], servo: ['servo', 0.7, 1], parry: ['metal', 1, 1.5], jetpack: ['fwoosh', 0.5, 1.5] }, k = S[e.kind]; if (k) P(k[0], e.p, k[1], k[2]); }); bus.on('hydrant', (e) => P('whoosh', e.p, 0.9, 0.5)); bus.on('toast', () => P('chime', null, 0.35, 1, 0.5));
   }
 
+  private near: [number, number] = [0, 0]; private listen = 0;
+  /** How much forest and how much shore can be heard from here. */
+  private ears(raw: number) {
+    if ((this.listen -= raw) > 0) return this.near; this.listen = 0.5; const { x, y, z } = this.g.player.pos, up = clamp(1.2 - (y - surface(x, z)) / 90, 0, 1); let sea = 0; for (let k = 0; k < 6; k++) if (surface(x + Math.cos(k * 1.05) * 60, z + Math.sin(k * 1.05) * 60) < SEA) sea++;
+    this.near = [plateAt(x, z) ? 0 : clamp(0.25 + forest(x, z, surface(x, z)), 0, 1) * up, Math.min(1, sea / 3) * up]; return this.near;
+  }
   private f = V(); private u = V();
   update(raw: number) {
     const c = this.ctx; if (!c) return;
@@ -95,11 +102,11 @@ export class AudioSystem {
     const l = c.listener as any; this.f.copy(p.gaze); this.u.set(0, 1, 0).applyQuaternion(p.headQuat);
     if (l.positionX) { l.positionX.value = p.eye.x; l.positionY.value = p.eye.y; l.positionZ.value = p.eye.z; l.forwardX.value = this.f.x; l.forwardY.value = this.f.y; l.forwardZ.value = this.f.z; l.upX.value = this.u.x; l.upY.value = this.u.y; l.upZ.value = this.u.z; } else { l.setPosition?.(p.eye.x, p.eye.y, p.eye.z); l.setOrientation?.(this.f.x, this.f.y, this.f.z, 0, 1, 0); }
     const to = (n: string, v: number, r = 1) => { const q = this.loops[n]; if (!q) return; q.gain.gain.value += (v - q.gain.gain.value) * damp(6, raw); q.src.playbackRate.value = r * this.rate; };
-    const v = p.vel.length(); to('wind', clamp((v - 6) / 38, 0, 1) * 0.85, 0.7 + v * 0.012); const inCity = clamp(1.15 - Math.max(Math.abs(p.pos.x), Math.abs(p.pos.z)) / 620, 0, 1); to('city', this.real.has('city') ? 0.3 * inCity : 0.16); to('forest', clamp((-p.pos.z - 960) / 60, 0, 1) * 0.5); to('waves', clamp((-p.pos.z - 330) / 90, 0, 1) * clamp((p.pos.z + 1040) / 60, 0, 1) * 0.35); to('rumble', clamp(structural.blocks.length * 0.4 + this.g.jump.charge * 0.35 + (this.g.transform.busy ? 0.5 : 0), 0, 0.9), 0.8 + this.g.jump.charge * 0.5);
+    const v = p.vel.length(); to('wind', clamp((v - 6) / 38, 0, 1) * 0.85, 0.7 + v * 0.012); const inCity = plateAt(p.pos.x, p.pos.z) ? clamp(1.1 - (p.pos.y - 20) / 160, 0, 1) : 0, wood = this.ears(raw); to('city', this.real.has('city') ? 0.3 * inCity : 0.16); to('forest', wood[0] * 0.5); to('waves', wood[1] * 0.4); to('rumble', clamp(structural.blocks.length * 0.4 + this.g.jump.charge * 0.35 + (this.g.transform.busy ? 0.5 : 0), 0, 0.9), 0.8 + this.g.jump.charge * 0.5);
     const at = (n: string, q: Vector3) => { const k = this.loops[n]?.pan; if (k) { k.positionX.value = q.x; k.positionY.value = q.y; k.positionZ.value = q.z; } };
     const near = [...traffic.cars].sort((a, b) => a.prop.pos.distanceToSquared(p.eye) - b.prop.pos.distanceToSquared(p.eye));
     for (let i = 0; i < 3; i++) { const q = near[i]; if (q) { at('engine' + i, q.prop.pos); to('engine' + i, 0.3, 0.8 + q.v * 0.06); } else to('engine' + i, 0); }
-    for (const [k, n, v] of [['heli', 'rotor', 0.9], ['tank', 'tank', 0.7]] as const) { const u = this.g.military.units.filter((x) => !x.dead && x.kind === k).sort((a, b) => a.body.pos.distanceToSquared(p.eye) - b.body.pos.distanceToSquared(p.eye))[0]; if (u) { at(n, u.body.pos); to(n, v, k === 'tank' ? 0.85 + Math.abs(u.v) * 0.05 : 1); } else to(n, 0); }
+    for (const [k, n, v] of [['heli', 'rotor', 0.9], ['tank', 'tank', 0.7]] as const) { const u = this.g.military.units.filter((x) => !x.dead && (x.kind === k || (k === 'heli' && x.kind === 'drone') || (k === 'tank' && x.kind === 'walker'))).sort((a, b) => a.body.pos.distanceToSquared(p.eye) - b.body.pos.distanceToSquared(p.eye))[0]; if (u) { at(n, u.body.pos); to(n, v, k === 'tank' ? 0.85 + Math.abs(u.v) * 0.05 : u.kind === 'drone' ? 2.6 : 1); } else to(n, 0); }
     { const L = this.g.powers.loud; to('flame', L.flame * 0.7 + L.jet * 0.8, 1 - L.jet * 0.25); to('arc', L.arc * 0.45); to('hum', L.hum * 0.4); }
     const rp = this.g.response; const s = near.find((q) => q.service); if (s) { at('siren', s.prop.pos); to('siren', s.parked > 6 ? 0 : 0.5); } else if (rp.siren) { at('siren', rp.siren); to('siren', 0.45); } else to('siren', 0);
   }

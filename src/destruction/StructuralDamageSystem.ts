@@ -45,7 +45,7 @@ export class StructuralDamageSystem {
   private fail(s: Structure, f: number) {
     s.failFloor = f; s.lean.set(0, 0, 0); const sup = supportOf(s, f);
     for (let k = 0; k < 4; k++) s.lean.addScaledVector(SIDES[k].n, 1 - sup.side[k]);
-    s.failing = (s.top - f) * s.spec.fh > 9 ? 1.3 : 0.45; this.failing.push(s);
+    s.failing = (s.top - f) * s.spec.fh > 9 ? clamp(1 + s.height * 0.022, 1.3, 2.4) : 0.5; this.failing.push(s);
     this.g.bus.emit('failing', { p: V(s.spec.x, s.spec.y + f * s.spec.fh, s.spec.z), size: Math.max(s.w, s.height * 0.5) });
   }
 
@@ -89,6 +89,8 @@ export class StructuralDamageSystem {
       const ref = (g.nodes[b.a].ref ?? g.nodes[b.b].ref) as Ref, q = ref.p; if (ref.core && s.core[ref.f]) s.core[ref.f] *= 0.5;
       if (q && q.state !== 'gone' && this.crush-- > 0) { this.g.destruct.shatterPanel(q, q.n.clone().multiplyScalar(2.5), 0.45); this.g.fx.dust(V(g.nodes[b.a].x, g.nodes[b.a].y, g.nodes[b.a].z), 2, 1.8, q.n, s.spec.material); }
     }
+    // Overloaded walls show it before they give way
+    let shown = 0; for (const b of g.bonds) if (b.level !== undefined && b.alive && b.strain > 0.55 && shown < 14) for (const e of [b.a, b.b]) { const q = (g.nodes[e].ref as Ref | null)?.p, k = b.strain > 0.85 ? 3 : b.strain > 0.7 ? 2 : 1; if (q && (q.wound & 3) < k) { shown++; this.g.destruct.mark(q, k); if (k > 1) this.g.fx.dust(V(g.nodes[e].x, g.nodes[e].y, g.nodes[e].z).addScaledVector(q.n, 0.2), 1, 0.8, q.n, s.spec.material); } }
     if (r.worst > 0.8 && fr.groan <= 0) { fr.groan = 1.6; const f = r.broken[0]?.level ?? 0; this.g.bus.emit('failing', { p: V(s.spec.x, s.spec.y + f * s.spec.fh, s.spec.z), size: s.w }); }
     // A storey with hardly anything left to stand on takes all above it down in one go.
     for (let f = 0; f < s.top; f++) {
@@ -121,7 +123,7 @@ export class StructuralDamageSystem {
     for (const p of panels) {
       if (p.shards) { for (const q of p.shards) if (q.alive) g.destruct.writePrism(p, q, slot, c); continue; }
       const o = p.o.clone().sub(c), U = p.u.clone().multiplyScalar(p.w), H = p.v.clone().multiplyScalar(p.h), T = p.n.clone().multiplyScalar(-p.t), i = o.clone().add(T), un = p.u.clone().negate(), vn = p.v.clone().negate(), nn = p.n.clone().negate(), e: [number, number, number, number] = [0, 0, 1, 0.1], rl = p.inner;
-      sm.quad(o, U, H, p.n, [0, 0, p.uvw, p.uvh], p.layer, p.kind === 'slab' ? [0.95, 0.95, 0.95] : sp.tint, p.rnd, slot, p.kind === 'wall' && !sp.skeleton ? 1 : 0); sm.quad(i.clone().add(U), U.clone().negate(), H, nn, [0, 0, p.w / 4, p.h / 4], rl, [0.85, 0.85, 0.85], 0, slot);
+      sm.quad(o, U, H, p.n, [0, 0, p.uvw, p.uvh], p.layer, p.kind === 'slab' ? [0.95, 0.95, 0.95] : sp.tint, p.rnd, slot | (p.wound << 11), p.kind === 'wall' && !sp.skeleton ? 1 : 0); sm.quad(i.clone().add(U), U.clone().negate(), H, nn, [0, 0, p.w / 4, p.h / 4], rl, [0.85, 0.85, 0.85], 0, slot);
       sm.quad(i, T.clone().negate(), H, un, e, L.RUBBLE, [1, 1, 1], 0, slot); sm.quad(o.clone().add(U), T, H, p.u, e, L.RUBBLE, [1, 1, 1], 0, slot); sm.quad(o.clone().add(H), U, T, p.v, e, L.RUBBLE, [1, 1, 1], 0, slot); sm.quad(i, U, T.clone().negate(), vn, e, L.RUBBLE, [1, 1, 1], 0, slot);
     }
     // Tips towards the side it hangs over, away from what is still standing
@@ -229,7 +231,7 @@ export class StructuralDamageSystem {
         used++;
         const o = p.o.clone().sub(c), broken = p.state === 'fractured';
         const k = broken ? 0.55 + p.rnd * 0.4 : 1;
-        sm.quad(o, p.u.clone().multiplyScalar(p.w * k), V(0, p.h * (broken ? 0.7 + p.rnd * 0.3 : 1), 0), p.n, [0, 0, p.uvw * k, p.uvh], p.layer, sp.tint, p.rnd, slot, p.state === 'intact' ? 1 : 0);
+        sm.quad(o, p.u.clone().multiplyScalar(p.w * k), V(0, p.h * (broken ? 0.7 + p.rnd * 0.3 : 1), 0), p.n, [0, 0, p.uvw * k, p.uvh], p.layer, sp.tint, p.rnd, slot | (Math.max(p.wound, 2) << 11), p.state === 'intact' ? 1 : 0);
       }
       used++;
       sm.quad(V(-s.w / 2, (f - a) * sp.fh - h / 2 + 0.05, s.d / 2), V(s.w, 0, 0), V(0, 0, -s.d), V(0, 1, 0), [0, 0, s.w / 5, s.d / 5], f === a ? L.RUBBLE : L.CARPET, [0.8, 0.8, 0.8], 0, slot);
@@ -298,6 +300,15 @@ export class StructuralDamageSystem {
     g.shards.free(b.range); g.shards.freeSlot(b.slot); g.phys.removeBody(b.body);
   }
 
+  /** The last seconds of a building: the weak storey bursts bay by bay, windows pop above it, and cracks climb. */
+  private crumble(s: Structure, dt: number) {
+    if (s.spec.kind === 'highway' || dt <= 0) return; const { destruct, fx, player } = this.g, any = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)], f = s.failFloor, busy = this.failing.length;
+    if (!s.walls[f]) return; const panel = (l: number) => { const row = any(s.walls[l] ?? []); return row?.length ? any(row) : null; };
+    if (Math.random() < (dt * 16) / busy) { const q = panel(Math.min(s.top - 1, f + Math.floor(Math.random() ** 2 * (s.top - f)))); if (q) destruct.mark(q, 3); }
+    if (Math.random() < (dt * 7) / busy) { const q = panel(Math.min(s.top - 1, f + Math.floor(Math.random() * 4))); if (q?.state === 'intact') destruct.breakGlass(q); }
+    if (Math.random() < (dt * 4.5) / busy) { const q = panel(f); if (q && q.state !== 'gone' && supportOf(s, f).cap > 0.12) { destruct.shatterPanel(q, q.n.clone().multiplyScalar(4 + Math.random() * 4), 0.55); const c = q.o.clone().addScaledVector(q.u, q.w / 2).addScaledVector(q.v, q.h / 2); fx.dust(c, 4, 2.2, q.n, s.spec.material); this.g.bus.emit('impact', { p: c, energy: 60000, material: s.spec.material, byPlayer: false }); } }
+    const d = Math.hypot(player.pos.x - s.spec.x, player.pos.z - s.spec.z); if (d < 60) { player.shake = Math.max(player.shake, 0.5 * (1 - d / 60)); if (Math.random() < dt * 9) this.g.haptics.pulse('both', 0.35 * (1 - d / 60), 60); }
+  }
   update(dt: number) {
     this.crush = this.g.perf.tier ? 6 : 3; let busy = 0; // one or two buildings think per frame
     for (const s of this.working) { if (s.top <= 0) { this.working.delete(s); continue; } if (s.failing > 0) continue; const fr = this.frame(s); fr.t -= dt; fr.groan -= dt; if (fr.t <= 0 && busy < 2) { busy++; fr.t = 0.11; this.think(s); } }
@@ -305,6 +316,7 @@ export class StructuralDamageSystem {
       const s = this.failing[i];
       s.failing -= dt;
       if (Math.random() < dt * 14) { const k = SIDES[Math.floor(Math.random() * 4)], side = SIDES.indexOf(k); this.g.fx.dust(V(s.spec.x, s.spec.y + (s.failFloor + Math.random()) * s.spec.fh, s.spec.z).addScaledVector(k.n, s.reach(side)).addScaledVector(k.u, (Math.random() - 0.5) * s.w), 1, 1.4, k.n, s.spec.material); }
+      this.crumble(s, dt);
       if (s.failing <= 0) { this.failing.splice(i, 1); s.failing = 0; if (s.top > s.failFloor) { this.collapse(s, s.failFloor); this.check(s); if (s.below) this.check(s.below); } }
     }
     for (let i = this.blocks.length - 1; i >= 0; i--) {

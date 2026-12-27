@@ -32,6 +32,8 @@ export interface Panel {
   layer: number; inner: number; uvw: number; uvh: number; rnd: number;
   quad: number; state: PanelState; frac: number;
   shards: Shard[] | null; range: Range | null; rebar?: Range | null; cols: Collider[];
+  /** Painted damage: cracks (bits 0-1), soot (2-3), lights out (4). */
+  wound: number;
 }
 
 export interface Slab { y: number; panels: Panel[]; split: boolean; whole: Range | null; col: Collider | null }
@@ -90,14 +92,14 @@ export class Structure {
       // Highway spans stand on four corner pillars, one per side index.
       const a = side === 0 || side === 1 ? 1 : -1, k = side === 0 || side === 3 ? 1 : -1, p = 1.3;
       o.set(s.x + a * (this.w / 2 - 0.8), 0, s.z + k * (this.d / 2 - 0.7)).addScaledVector(n, p / 2).addScaledVector(u, -p / 2);
-      return { s: this, kind: 'wall', floor, side, bay, o, u, v: Y, n, w: p, h: s.fh - 0.8, t: p, layer: L.CONCRETE, inner: L.CONCRETE, uvw: 0.3, uvh: 1.8, rnd: 0, quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [] };
+      return { s: this, kind: 'wall', floor, side, bay, o, u, v: Y, n, w: p, h: s.fh - 0.8, t: p, layer: L.CONCRETE, inner: L.CONCRETE, uvw: 0.3, uvh: 1.8, rnd: 0, quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [], wound: 0 };
     }
     if (s.skeleton) { o.addScaledVector(u, bay === nb - 1 && nb > 1 ? bw - s.skeleton : 0); w = nb === 1 ? bw : s.skeleton; }
     const inner = s.material === 'wood' ? L.WOOD : s.skeleton ? L.CONCRETE : L.PLASTER;
     const scale = s.skeleton ? 4 : 0;
     return {
       s: this, kind: 'wall', floor, side, bay, o, u, v: Y, n, w, h: s.fh, t: s.skeleton ? s.skeleton : s.material === 'wood' ? 0.2 : s.material === 'metal' ? 0.16 : 0.34,
-      layer, inner, uvw: scale ? w / scale : 1, uvh: scale ? s.fh / scale : 1, rnd: hash2(this.id * 3.1 + side, floor * 7.7 + bay), quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [],
+      layer, inner, uvw: scale ? w / scale : 1, uvh: scale ? s.fh / scale : 1, rnd: hash2(this.id * 3.1 + side, floor * 7.7 + bay), quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [], wound: 0,
     };
   }
   slabPanel(level: number, ix: number, iz: number): Panel {
@@ -107,7 +109,7 @@ export class Structure {
     return {
       s: this, kind: 'slab', floor: level, side: -1, bay: iz * this.gx + ix, o, u: SIDES[0].u, v: SIDES[2].n, n: Y, w, h, t: s.material === 'wood' ? 0.24 : deck ? 0.7 : 0.38,
       layer: roof ? (deck ? L.ASPHALT : s.material === 'metal' ? L.METAL : L.ROOF) : s.material === 'wood' ? L.WOOD : s.skeleton ? L.CONCRETE : L.CARPET, inner: s.material === 'wood' ? L.WOOD : L.CONCRETE,
-      uvw: w / 5, uvh: h / 5, rnd: 0.5, quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [],
+      uvw: w / 5, uvh: h / 5, rnd: 0.5, quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [], wound: 0,
     };
   }
 

@@ -58,7 +58,7 @@ export class DesktopInput {
     s.turn = 0;
     s.jump = k('Space'); s.jumpUp ||= hit('-Space');
     s.sprint ||= hit('ShiftLeft'); s.slowmo ||= hit('KeyF'); s.menu ||= hit('KeyM'); s.recalibrate ||= hit('KeyR'); s.thirdPerson ||= hit('KeyV');
-    s.bothTriggers = k('KeyT'); s.lift = k('KeyX') ? -1 : 0;
+    s.bothTriggers = k('KeyT'); s.lift = k('KeyX') ? -1 : 0; s.block = k('KeyB');
     if (k('KeyC')) this.wind = Math.min(1, this.wind + dt / 0.9); else if (hit('-KeyC') || this.wind > 0) { this.doClap(3 + this.wind * 6.5); this.wind = 0; } // hold to pull the arms wider and slap faster
     if (hit('KeyG')) this.doSlam();
     if (hit('KeyE')) this.setGrab(true);
@@ -83,6 +83,7 @@ export class DesktopInput {
       const wide = 0.42 + 0.1 * Math.min(1.6, this.clapV / 5);
       if (this.wind > 0) this.t.set(side * (0.3 + 0.38 * this.wind), -0.14, -0.4 + 0.12 * this.wind);
       if (this.clapT >= 0) this.t.set(side * Math.max(0.045, wide - Math.max(0, this.clapT - 0.12) * this.clapV * 0.5), -0.12, -0.48);
+      if (s.block && p <= 0) this.t.set(side * 0.13, -0.02, -0.34);
       if (!loose) this.t.applyEuler(this.e);
       if (this.slam > 0) { const c = this.slam; const y = c > 0.55 ? 0.35 : 0.35 - 1.95 * Math.min(1, (0.55 - c) / 0.14); this.t.set(side * 0.15, y, -0.42); if (c < 0.3) this.t.y = -1.6 + (0.3 - c) * 3; }
       this.t.add(this.head);

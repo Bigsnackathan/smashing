@@ -134,11 +134,13 @@ export class ShardMesh {
     this.data.copyWithin(s * 4, src * 4, (src + count) * 4);
     for (let i = s; i < s + count; i++) {
       this.pos[i * 3] -= origin.x; this.pos[i * 3 + 1] -= origin.y; this.pos[i * 3 + 2] -= origin.z;
-      this.data[i * 4 + 2] = body & 255; this.data[i * 4 + 3] = body >> 8;
+      this.data[i * 4 + 2] = body & 255; this.data[i * 4 + 3] = (this.data[i * 4 + 3] & 248) | (body >> 8);
     }
     this.dirty.push({ start: s, count });
     return { start: s, count };
   }
+  /** Cracks and soot on pieces already written. */
+  wound(r: Range, w: number) { for (let i = r.start; i < r.start + r.count; i++) this.data[i * 4 + 3] = (this.data[i * 4 + 3] & 7) | (w << 3); this.dirty.push({ start: r.start, count: r.count }); }
   /** Freezes a rigid body's vertices into the static world. */
   bake(r: Range, p: { x: number; y: number; z: number }, q: Quaternion) {
     const v = this.tv;
@@ -147,13 +149,13 @@ export class ShardMesh {
       this.pos[i * 3] = v.x + p.x; this.pos[i * 3 + 1] = v.y + p.y; this.pos[i * 3 + 2] = v.z + p.z;
       v.set(this.nor[i * 4], this.nor[i * 4 + 1], this.nor[i * 4 + 2]).applyQuaternion(q);
       this.nor[i * 4] = v.x; this.nor[i * 4 + 1] = v.y; this.nor[i * 4 + 2] = v.z;
-      this.data[i * 4 + 2] = this.data[i * 4 + 3] = 0;
+      this.data[i * 4 + 2] = 0; this.data[i * 4 + 3] &= 248;
     }
     this.dirty.push({ start: r.start, count: r.count });
   }
   /** Turns a frozen piece back into one that moves, around the given point. */
   loosen(r: Range, slot: number, p: { x: number; y: number; z: number }) {
-    for (let i = r.start; i < r.start + r.count; i++) { this.pos[i * 3] -= p.x; this.pos[i * 3 + 1] -= p.y; this.pos[i * 3 + 2] -= p.z; this.data[i * 4 + 2] = slot & 255; this.data[i * 4 + 3] = slot >> 8; }
+    for (let i = r.start; i < r.start + r.count; i++) { this.pos[i * 3] -= p.x; this.pos[i * 3 + 1] -= p.y; this.pos[i * 3 + 2] -= p.z; this.data[i * 4 + 2] = slot & 255; this.data[i * 4 + 3] = (this.data[i * 4 + 3] & 248) | (slot >> 8); }
     this.dirty.push({ start: r.start, count: r.count });
   }
   get slotsLeft() { return this.freeSlots.length; }

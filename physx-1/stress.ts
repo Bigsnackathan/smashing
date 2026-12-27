@@ -8,6 +8,8 @@ export interface StressBond {
   /** Set for bonds that carry weight down across a level (a wall on the wall below). Undefined for ties sideways. */
   level?: number;
   cap: number; load: number; press: number;
+  /** Share of its capacity in use after the last relax: 1 breaks. Worth showing as cracks from about a half. */
+  strain: number;
 }
 export interface StressResult { broken: StressBond[]; islands: StressNode[][]; /** Worst load as a share of capacity: above about 0.8 is worth a groan. */ worst: number }
 
@@ -27,7 +29,7 @@ export class StressGraph {
 
   node(p: Vec, mass: number, ref: any = null, anchored = false) { this.nodes.push({ x: p.x, y: p.y, z: p.z, mass, anchored, alive: true, whole: 1, ref, bonds: [], u: 0 }); return this.nodes.length - 1; }
   bond(a: number, b: number, k: number, level?: number) {
-    const i = this.bonds.length; this.bonds.push({ a, b, k, level, alive: true, cap: Infinity, load: 0, press: 0 }); this.nodes[a].bonds.push(i); this.nodes[b].bonds.push(i);
+    const i = this.bonds.length; this.bonds.push({ a, b, k, level, alive: true, cap: Infinity, load: 0, press: 0, strain: 0 }); this.nodes[a].bonds.push(i); this.nodes[b].bonds.push(i);
     if (level !== undefined) { let l = this.levels.get(level); if (!l) this.levels.set(level, (l = { bonds: [], y: (this.nodes[a].y + this.nodes[b].y) / 2, cap: Infinity })); l.bonds.push(i); }
     return i;
   }
@@ -48,7 +50,7 @@ export class StressGraph {
   relax(limit = 6): StressResult {
     const islands = this.islands(); this.solve(60, 1e-3); this.bend(); const over: [number, StressBond][] = []; let worst = 0;
     for (const b of this.bonds) {
-      if (!b.alive) continue; const w = Math.min(this.nodes[b.a].whole, this.nodes[b.b].whole), l = b.level === undefined ? Infinity : this.levels.get(b.level)!.cap, r = Math.max(b.load / (b.cap * w + 1e-6), b.press / l); worst = Math.max(worst, r); if (r > 1) over.push([r, b]);
+      if (!b.alive) continue; const w = Math.min(this.nodes[b.a].whole, this.nodes[b.b].whole), l = b.level === undefined ? Infinity : this.levels.get(b.level)!.cap, r = Math.max(b.load / (b.cap * w + 1e-6), b.press / l); b.strain = r; worst = Math.max(worst, r); if (r > 1) over.push([r, b]);
     }
     over.sort((p, q) => q[0] - p[0]); const broken = over.slice(0, limit).map((o) => o[1]); for (const b of broken) b.alive = false;
     if (broken.length) islands.push(...this.islands()); return { broken, islands, worst };

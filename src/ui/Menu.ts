@@ -2,7 +2,7 @@ import { AdditiveBlending, CanvasTexture, CylinderGeometry, Mesh, MeshBasicMater
 import type { Game } from '../core/Game';
 import { UP, V, clamp } from '../core/util';
 import { CHOICES, type PowerType, type SettingsData } from '../core/Settings';
-import { LEVELS } from '../combat/Response';
+import { EXTRA, LEVELS } from '../combat/Response';
 import { HAIRS, PANTS, POWERS, SHIRTS } from '../powers/Powers';
 
 interface Hit { x: number; y: number; w: number; h: number; act: () => void }
@@ -42,8 +42,9 @@ export class Menu {
       (Object.keys(POWERS) as PowerType[]).forEach((k, i) => { const d = POWERS[k]; btn(40 + (i % 2) * 566, 134 + Math.floor(i / 2) * 176, 554, 162, d.name, v.power === k, () => set('power', k), hex(d.skin[1]), d.line); });
       swatch(504, 'Skin', POWERS[v.power].skin, 'tone'); swatch(582, 'Hair', HAIRS, 'hair'); swatch(660, 'Shirt', SHIRTS, 'shirt'); swatch(738, 'Trousers', PANTS, 'pants');
     } else if (this.tab === 'world') {
-      head(v.response === 'peaceful' ? 'Start a fight anyway' : 'Start a fight now', 146); LEVELS.slice(1).forEach((l, i) => btn(40 + (i % 3) * 376, 176 + Math.floor(i / 3) * 90, 364, 76, l.charAt(0) + l.slice(1).toLowerCase(), g.response.level === i + 1, () => { g.response.summon(i + 1); this.toggle(false); })); btn(40 + 2 * 376, 266, 364, 76, 'Send everyone home', false, () => { g.response.calm(); this.toggle(false); }, '#4a4e57');
-      if (this.places.length) head('Travel to', 392); this.places.slice(0, 15).forEach((q, i) => btn(40 + (i % 3) * 376, 422 + Math.floor(i / 3) * 80, 364, 68, q.name, false, () => { g.travel(q.p); this.toggle(false); }));
+      head(v.response === 'peaceful' ? 'Start a fight anyway' : 'Start a fight now', 146); const q4 = (i: number, y: number, h: number, l: string, on: boolean, act: () => void, col?: string) => btn(40 + (i % 4) * 282, y + Math.floor(i / 4) * (h + 12), 274, h, l, on, act, col), name = (l: string) => l.charAt(0) + l.slice(1).toLowerCase();
+      [...LEVELS.slice(1), ...EXTRA].forEach((l, i) => q4(i, 172, 72, name(l), g.response.level === i + 1, () => { g.response.summon(i + 1); this.toggle(false); })); q4(7, 172, 72, 'Send all home', false, () => { g.response.calm(); this.toggle(false); }, '#4a4e57');
+      if (this.places.length) head('Travel to', 372); this.places.slice(0, 20).forEach((q, i) => q4(i, 402, 70, q.name, false, () => { g.travel(q.p); this.toggle(false); }));
     } else {
       CHOICES.forEach((q, j) => { const y = 134 + j * 150; head(q.title, y + 18); const w = (W - 80 - (q.options.length - 1) * 12) / q.options.length; q.options.forEach((o, i) => btn(40 + i * (w + 12), y + 44, w, 78, o.label, v[q.key] === o.value, () => set(q.key, o.value as never))); });
       const sel = CHOICES[0].options.find((o) => o.value === v.response); c.textAlign = 'left'; c.fillStyle = '#f0b35a'; font(29); c.fillText(sel?.note ?? '', 40, 772);

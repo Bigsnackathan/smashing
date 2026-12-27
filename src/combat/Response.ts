@@ -1,13 +1,15 @@
 import type { Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { V, clamp } from '../core/util';
-import { BASE } from '../world/Terrain';
+import { BASES } from './Military';
 import type { Prop } from '../city/PropSystem';
 import type { Npc, NpcKind } from './Npc';
 import type { Unit } from './Military';
 
 export const LEVELS = ['', 'LOCAL POLICE', 'SWAT TEAM', 'BLACKLINE UNIT', 'THE ARMY', 'FULL ASSAULT'];
-const SUBS = ['', 'A patrol is on its way', 'They brought armour', 'Private soldiers, and something big', 'A tank and a helicopter', 'Everything they have'];
+/** Fights that only come when asked for: past the levels in the same list. */
+export const EXTRA = ['DRONE SWARM', 'THE WALKER'];
+const SUBS = ['', 'A patrol is on its way', 'They brought armour', 'Private soldiers, and something big', 'A tank, a helicopter and drones', 'A seven metre machine', 'They come from every side', 'Break a leg and it falls'];
 /** Trouble it takes to reach each level, before the setting scales it. */
 export const TROUBLE = [0, 12, 34, 70, 120, 185];
 export const PACE = { peaceful: { need: Infinity, rest: Infinity }, relaxed: { need: 2.2, rest: 240 }, normal: { need: 1, rest: 120 }, intense: { need: 0.45, rest: 40 } } as const;
@@ -40,10 +42,11 @@ export class Response {
   /** How far the next level is, 0..1, for the display. */
   get meter() { return this.peaceful ? 0 : clamp(this.trouble / (TROUBLE[Math.min(5, this.last + 1)] * this.pace.need), 0, 1); }
   /** An encounter the player asked for. It comes whatever the settings say. */
-  summon(l: number) { this.end(); this.level = l; this.t = 0; this.away = 0; this.due = 4; this.asked = true; this.g.bus.emit('siren', { p: this.spot(85) }); this.g.bus.emit('toast', { text: LEVELS[l], sub: SUBS[l] }); }
+  summon(l: number) { this.end(); this.level = l; this.t = 0; this.away = 0; this.due = 4; this.asked = true; this.g.bus.emit('siren', { p: this.spot(85) }); this.g.bus.emit('toast', { text: [...LEVELS, ...EXTRA][l], sub: SUBS[l] }); }
+  get title() { return [...LEVELS, ...EXTRA][this.level]; }
   calm() { this.end(); this.trouble = 0; this.last = 0; this.rest = Math.max(this.rest, 60); }
   private asked = false;
-  add(n: number, at?: Vector3) { if (this.peaceful) return; this.trouble = Math.min(TROUBLE[5] * this.pace.need * 1.1, this.trouble + n); this.quiet = 0; const at0 = at ?? this.g.player.pos; if (Math.hypot(at0.x - BASE.x, at0.z - BASE.z) < 230) this.baseAlert = 90; }
+  add(n: number, at?: Vector3) { if (this.peaceful) return; this.trouble = Math.min(TROUBLE[5] * this.pace.need * 1.1, this.trouble + n); this.quiet = 0; const at0 = at ?? this.g.player.pos; if (BASES.some((b) => Math.hypot(at0.x - b.x, at0.z - b.z) < b.r)) this.baseAlert = 90; }
 
   update(dt: number) {
     const { g } = this; if (dt <= 0 || (this.peaceful && !(this.asked && this.active))) return;
@@ -63,7 +66,7 @@ export class Response {
     else if (this.away > 9) { g.bus.emit('toast', { text: 'YOU LOST THEM', sub: 'The search is called off' }); this.finish(false); }
     else if (this.t > 150) { g.bus.emit('toast', { text: 'THEY ARE PULLING BACK' }); this.finish(false); }
   }
-  private finish(won: boolean) { this.last = won ? this.level : Math.max(0, this.level - 1); this.rest = this.pace.rest * (0.8 + Math.random() * 0.5); if (!Number.isFinite(this.rest)) this.rest = 60; this.trouble *= won ? 0.8 : 0.55; this.end(); }
+  private finish(won: boolean) { if (this.level > 5) { this.end(); return; } this.last = won ? this.level : Math.max(0, this.level - 1); this.rest = this.pace.rest * (0.8 + Math.random() * 0.5); if (!Number.isFinite(this.rest)) this.rest = 60; this.trouble *= won ? 0.8 : 0.55; this.end(); }
   /** Everyone who came leaves again. */
   private end() { for (const n of this.men) if (!n.ko) { n.leaving = true; n.aware = 0; } for (const u of this.units) u.leaving = true; this.men = []; this.units = []; this.level = 0; this.due = 0; this.siren = null; this.asked = false; }
 
@@ -79,7 +82,10 @@ export class Response {
     const { g } = this, k = g.settings.numbers, lo = !g.perf.tier, many = (kind: NpcKind, n: number) => Array<NpcKind>(Math.max(1, Math.round(n * k * (lo ? 0.8 : 1)))).fill(kind), a = this.spot(70);
     if (l === 1) { this.car('police', a); this.squad(many('officer', 2), a); }
     if (l === 2) { this.car('police', a); this.car('van', a.clone().add(V(6, 0, 0))); this.squad([...many('swat', 3), ...many('shield', 1)], a); }
-    if (l === 3) { this.car('jeep', a); this.squad([...many('gunner', 2), ...many('brute', 1), ...many('trooper', 1)], a); }
-    if (l >= 4) { const b = this.spot(80), n = l === 5 ? 2 : 1, f = g.player.pos, w = a.clone().sub(f).setLength(130); this.squad([...many('gunner', l - 2), ...many('trooper', l - 3)], a); for (let i = 0; i < n && !(lo && i); i++) if (b.y > -1) this.units.push(g.military.spawn('tank', b.x + i * 9, b.z)); for (let i = 0; i < n; i++) this.units.push(g.military.spawn('heli', f.x + w.x + i * 25, f.z + w.z)); }
+    if (l === 3) { this.car('jeep', a); this.squad([...many('gunner', 2), ...many('brute', 1), ...many('leaper', 1), ...many('trooper', 1)], a); }
+    if (l === 6 || l === 4) this.swarm(l === 6 ? Math.round(9 * k * (lo ? 0.7 : 1)) : lo ? 2 : 3);
+    if (l === 7 || l === 5) { const q = this.spot(l === 7 ? 45 : 80); this.units.push(g.military.spawn('walker', q.x, q.z)); if (l === 7) return; }
+    if (l === 4 || l === 5) { const b = this.spot(80), f = g.player.pos, w = a.clone().sub(f).setLength(130); this.squad([...many('gunner', l - 2), ...many('leaper', l - 3), ...many('trooper', l - 3)], a); if (b.y > -1 && l === 4) this.units.push(g.military.spawn('tank', b.x, b.z)); this.units.push(g.military.spawn('heli', f.x + w.x, f.z + w.z)); if (l === 5 && !lo) { this.units.push(g.military.spawn('tank', b.x, b.z)); this.swarm(3); } }
   }
+  private swarm(n: number) { const f = this.g.player.pos, a = Math.random() * 6.28; for (let i = 0; i < Math.max(2, n); i++) this.units.push(this.g.military.spawn('drone', f.x + Math.cos(a + i * 0.3) * (55 + i * 3), f.z + Math.sin(a + i * 0.3) * (55 + i * 3))); }
 }

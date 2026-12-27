@@ -35,7 +35,7 @@ export class ObjectInteractionSystem {
       const other = this.hold[1 - i];
       if (o.type === 'prop') {
         const q = o.ref as Prop; const mass = q.type.mass;
-        if (mass > s.liftLimit || (q.anchored && s.power < 0.5) || (d - (other?.ref === q ? 1 : 0)) >= bd) return;
+        if (mass > s.liftLimit || this.g.props.bolted(q) || (q.anchored && s.power < 0.5) || (d - (other?.ref === q ? 1 : 0)) >= bd) return;
         bd = d; best = { kind: 'prop', ref: q, body: null as any, mass, local: V(), rot: new Quaternion(), age: 0 };
       } else if (o.type === 'shard') {
         const q = o.ref as Debris; if (q.mass > s.liftLimit || d >= bd) return;

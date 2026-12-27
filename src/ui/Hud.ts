@@ -1,6 +1,5 @@
 import { AdditiveBlending, CanvasTexture, CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, ShaderMaterial, Vector3 } from 'three';
 import type { Game } from '../core/Game';
-import { LEVELS } from '../combat/Response';
 import { UP, V, clamp, damp } from '../core/util';
 
 const STAGE = ['NORMAL', 'STAGE 1', 'MAXIMUM'];
@@ -32,7 +31,7 @@ export class Hud {
     const bar = (y: number, k: number, col: string, l: string) => { c.fillStyle = 'rgba(255,255,255,0.13)'; c.fillRect(150, y - 21, 334, 22); c.fillStyle = col; c.fillRect(150, y - 21, 334 * clamp(k, 0, 1), 22); c.textAlign = 'left'; c.fillStyle = '#c9c0b0'; c.font = '600 27px system-ui, sans-serif'; c.fillText(l, 28, y); };
     bar(118, p.health / 100, '#7fb069', 'Health'); if (pw.green) bar(160, t.rage, '#e2572b', 'Rage'); else bar(160, pw.energy, '#' + pw.def.glow.toString(16).padStart(6, '0'), 'Power');
     c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#f3ede2'; c.fillText(`${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, 28, 212); c.textAlign = 'right'; c.fillText(`${Math.round(Math.hypot(p.vel.x, p.vel.z) * 3.6)} km/h`, 484, 212);
-    c.textAlign = 'left'; c.fillStyle = '#f0b35a'; c.fillText(challenges.line() ?? ([pw.boost ? 'Boost' : pw.flying ? 'Flying' : speed.on ? 'Super speed' : '', rs.active ? LEVELS[rs.level] : '', slowmo.on ? 'Slow motion' : ''].filter(Boolean).join('  ·  ') || `${combat.kos} knocked out`), 28, 262);
+    c.textAlign = 'left'; c.fillStyle = '#f0b35a'; c.fillText(challenges.line() ?? ([combat.combo > 1 ? `${combat.combo} hits` : '', pw.boost ? 'Boost' : pw.flying ? 'Flying' : speed.on ? 'Super speed' : '', rs.active ? rs.title : '', slowmo.on ? 'Slow motion' : ''].filter(Boolean).join('  ·  ') || `${combat.kos} knocked out`), 28, 262);
     const hold = t.hold / 0.55 || this.g.jump.charge || pw.charge; c.fillStyle = 'rgba(255,255,255,0.13)'; c.fillRect(28, 288, 456, 8); c.fillStyle = '#ffffff'; c.fillRect(28, 288, 456 * clamp(hold, 0, 1), 8); this.wt.needsUpdate = true;
   }
   update(raw: number) {
@@ -54,9 +53,9 @@ export class Hud {
     const e = this.dom['h-toast']; if (e) { e.replaceChildren(Object.assign(document.createElement('b'), { textContent: n.text }), Object.assign(document.createElement('span'), { textContent: n.sub ?? '' })); e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }
   }
   private desktop() {
-    const { transform: t, scaling: s, player: p, destruct, slowmo, speed, challenges, jump, powers: pw, response: rs } = this.g, d = this.dom; if (!d.hud) return;
+    const { transform: t, scaling: s, player: p, destruct, slowmo, speed, challenges, jump, combat, powers: pw, response: rs } = this.g, d = this.dom; if (!d.hud) return;
     d['h-stage'].textContent = `${t.busy ? 'CHANGING' : pw.green ? STAGE[t.stage] : pw.def.name.toUpperCase()}  ${s.height.toFixed(2)} m`; d['h-hp'].style.transform = `scaleX(${p.health / 100})`; d['h-rage'].style.transform = `scaleX(${pw.green ? t.rage : pw.energy})`;
-    d['h-info'].textContent = [`${Math.round(Math.hypot(p.vel.x, p.vel.z) * 3.6)} km/h`, `${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, pw.boost ? 'boost' : pw.flying ? 'flying' : speed.on ? 'super speed' : '', rs.active ? LEVELS[rs.level].toLowerCase() : '', slowmo.on ? 'slow motion' : '', challenges.line() ?? ''].filter(Boolean).join('   ');
+    d['h-info'].textContent = [`${Math.round(Math.hypot(p.vel.x, p.vel.z) * 3.6)} km/h`, `${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, pw.boost ? 'boost' : pw.flying ? 'flying' : speed.on ? 'super speed' : '', combat.combo > 1 ? `${combat.combo} hits` : '', rs.active ? rs.title.toLowerCase() : '', slowmo.on ? 'slow motion' : '', challenges.line() ?? ''].filter(Boolean).join('   ');
     d['h-charge'].style.transform = `scaleX(${Math.max(jump.charge, t.hold / 0.55, pw.charge)})`;
   }
 }

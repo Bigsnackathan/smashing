@@ -32,6 +32,19 @@ const BODY_GLSL = `
   }
 `;
 
+/** Damage painted on the surface itself: cracks that branch and widen, then soot. Two bits each, and one for dead lights. */
+const WOUND = `void wounded(inout vec3 c, inout vec3 light) {
+  float ck = mod(vWd, 4.0), so = mod(floor(vWd / 4.0), 4.0);
+  if (ck > 0.5) {
+    vec2 q = vCUv * 5.2 + vLR.y * 3.0; q += 0.3 * vec2(sin(q.y * 2.3 + sin(q.x * 5.1) * 0.4), sin(q.x * 1.9 + sin(q.y * 6.3) * 0.4)); vec2 ip = floor(q), fp = fract(q); float a = 9.0, b = 9.0; vec2 ia = ip, ib = ip;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)); vec2 r = o + vec2(h21(ip + o), h21(ip + o + 17.3)) - fp; float d = dot(r, r); if (d < a) { b = a; ib = ia; a = d; ia = ip + o; } else if (d < b) { b = d; ib = ip + o; } }
+    float e = sqrt(b) - sqrt(a), k = h21(ia + ib), part = step(k, 0.12 + ck * 0.2), w = (0.004 + ck * 0.008) * (0.5 + k * 2.0), aa = min(fwidth(e), 0.3) + 0.003;
+    float line = clamp((w + aa * 0.5 - e) / aa, 0.0, 1.0) * part, far = clamp(1.3 - aa * 4.0, 0.0, 1.0);
+    c = mix(c, c * 0.16, line * far); c *= 1.0 - 0.045 * ck; light *= 1.0 - 0.6 * line;
+  }
+  if (so > 0.5) { float n = h21(floor(vWP.xz * 3.0) + floor(vWP.y * 3.0)) * 0.12, up = 0.5 + 0.5 * sin(vWP.x * 1.7 + vWP.z * 1.3 + sin(vWP.y * 1.1) * 2.0); c *= 1.0 - clamp(so * 0.26 + up * 0.14 - n, 0.0, 0.93); light *= 1.0 - so * 0.33; }
+}`;
+
 /** Relief from the texture itself: mortar, planks, cracks and pebbles catch the low sun. */
 const BUMP = `
   if (glassMask < 0.5) {
@@ -75,22 +88,23 @@ export function cityMaterial(tex: Texture, bodies: DataTexture | null, detail = 
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 aTint; attribute vec4 aData; attribute vec2 aUv;
-        varying vec2 vCUv; varying vec4 vTint; varying vec3 vWN; varying vec3 vWP; flat varying vec2 vLR;
+        varying vec2 vCUv; varying vec4 vTint; varying vec3 vWN; varying vec3 vWP; flat varying vec2 vLR; flat varying float vWd;
         ${bodies ? BODY_GLSL : ''}`)
       .replace('#include <beginnormal_vertex>', `
         vec3 objectNormal = normal;
-        ${bodies ? 'loadBody(aData.z + aData.w * 256.0); objectNormal = qrot(bodyQ, objectNormal);' : ''}
+        ${bodies ? 'loadBody(aData.z + mod(aData.w, 8.0) * 256.0); objectNormal = qrot(bodyQ, objectNormal);' : ''}
         vWN = objectNormal;`)
       .replace('#include <begin_vertex>', `
         vec3 transformed = position;
         ${bodies ? 'transformed = qrot(bodyQ, transformed) + bodyP;' : ''}
-        vCUv = aUv; vTint = aTint; vLR = vec2(aData.x, aData.y); vWP = transformed;`);
+        vCUv = aUv; vTint = aTint; vLR = vec2(aData.x, aData.y); vWd = floor(aData.w / 8.0 + 0.01); vWP = transformed;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform mediump sampler2DArray uCity;
-        varying vec2 vCUv; varying vec4 vTint; varying vec3 vWN; varying vec3 vWP; flat varying vec2 vLR;
+        varying vec2 vCUv; varying vec4 vTint; varying vec3 vWN; varying vec3 vWP; flat varying vec2 vLR; flat varying float vWd;
         float glassMask; vec3 roomLight;
-        float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }`)
+        float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+        ${WOUND}`)
       .replace('#include <map_fragment>', `
         vec4 cityTexel = texture(uCity, vec3(vCUv, floor(vLR.x + 0.5)));
         glassMask = cityTexel.a * step(0.02, vTint.a);
@@ -110,14 +124,15 @@ export function cityMaterial(tex: Texture, bodies: DataTexture | null, detail = 
             float r = h21(cell + vLR.y*0.37);
             vec3 wall = mix(vec3(0.42,0.36,0.29), vec3(0.28,0.33,0.38), r);
             vec3 c = tm == k.z ? wall * (0.7 + 0.3*step(0.12, abs(h.x - r))) : tm == k.y ? (d.y > 0.0 ? vec3(0.75) * (0.5 + step(abs(h.x-0.5),0.12)*step(abs(h.z-0.5),0.3)*2.5) : wall*0.4) : wall*0.65;
-            float lit = step(0.62, h21(cell*1.7 + vLR.y));
+            float lit = step(0.62, h21(cell*1.7 + vLR.y)) * step(vWd, 15.5);
             roomLight = c * mix(0.055, 0.62, lit) * mix(vec3(0.8,0.9,1.0), vec3(1.0,0.82,0.55), lit) * (1.0 - 0.55*h.z);
           } else {
             roomLight = vec3(0.55, 0.62, 0.7);
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5,0.58,0.64), glassMask);
         }
-        if (!gl_FrontFacing && glassMask < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5,0.47,0.42), 0.75);`)
+        if (!gl_FrontFacing && glassMask < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5,0.47,0.42), 0.75);
+        if (vWd > 0.5) wounded(diffuseColor.rgb, roomLight);`)
       .replace('#include <normal_fragment_maps>', detail ? BUMP : 'if (glassMask > 0.5) normal = normalize(normal + 0.02*(vec3(h21(floor(vCUv*2.0)+vLR.y), h21(floor(vCUv*2.0)+7.0), 0.5)-0.5));')
       .replace('#include <roughnessmap_fragment>', 'float cityLum = dot(cityTexel.rgb, vec3(0.33)); float roughnessFactor = mix(clamp(1.02 - cityLum*0.28, 0.55, 1.0), 0.05, glassMask);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = glassMask * 0.62;')
@@ -133,7 +148,7 @@ export function bodyDepthMaterial(bodies: DataTexture): Material {
     s.uniforms.uBodies = { value: bodies };
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n attribute vec4 aData; ${BODY_GLSL}`)
-      .replace('#include <begin_vertex>', 'loadBody(aData.z + aData.w * 256.0); vec3 transformed = qrot(bodyQ, position) + bodyP;');
+      .replace('#include <begin_vertex>', 'loadBody(aData.z + mod(aData.w, 8.0) * 256.0); vec3 transformed = qrot(bodyQ, position) + bodyP;');
   };
   m.customProgramCacheKey = () => 'city-depth';
   return m;

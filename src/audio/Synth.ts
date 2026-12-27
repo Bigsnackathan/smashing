@@ -38,6 +38,8 @@ export function makeSounds(ctx: BaseAudioContext): Record<string, AudioBuffer> {
   { const a = new BP(sr), b = new LP(sr); make('grunt', 0.32, (t, n) => { const f = 128 - 120 * t, s = ((f * t) % 1) * 2 - 1 + n() * 0.45; return a.f(s, 520, 4) * exp(t, 8) + b.f(n(), 350) * exp(t, 30) * 1.4; }, 0.7); }
   { const a = new LP(sr); make('zap', 0.34, (t, n) => Math.sin(TAU * (1500 * t - 1900 * t * t)) * exp(t, 11) * 0.7 + a.f(n(), 5000) * exp(t, 30), 0.55); }
   { const a = new BP(sr); make('slow', 1.1, (t, n) => Math.sin(TAU * (240 * t - 92 * t * t)) * exp(t, 2) * 0.7 + a.f(n(), 1500 * exp(t, 2), 2) * exp(t, 3) * 0.5, 0.55); }
+  { const a = new LP(sr); make('alarm', 0.3, (t, n) => a.f(Math.sign(Math.sin(TAU * 620 * t)) + 0.8 * Math.sign(Math.sin(TAU * 780 * t)) + n() * 0.05, 3200) * Math.min(1, t * 80), 0.5); }
+  { make('servo', 0.5, (t, n) => (((170 + 210 * Math.sin((t / 0.5) * Math.PI)) * t) % 1 * 0.7 + Math.sin(TAU * 340 * t) * 0.3 + n() * 0.15) * Math.sin((t / 0.5) * Math.PI), 0.5); }
   { make('chime', 0.9, (t) => [880, 1318, 1760].reduce((s, f, i) => s + (t > i * 0.07 ? Math.sin(TAU * f * t) * exp(t - i * 0.07, 5) : 0), 0), 0.4); }
   // The four powers
   { const a = new LP(sr), b = new BP(sr); make('fireball', 0.9, (t, n) => { const w = n(); return sat(a.f(w, 300 + 2600 * exp(t, 6)) * Math.min(1, t * 40) * exp(t, 4) * 3 + b.f(w, 700 * exp(t, 2), 1.5) * exp(t, 5) + Math.sin(TAU * (90 * t - 40 * t * t)) * exp(t, 8)); }); }

@@ -103,6 +103,7 @@ export class TrafficSystem {
         // Running people over is possible, but they get knocked aside rather than ignored
         if (c.v > 3) for (const n of this.g.combat.npcs) if (!n.down && Math.abs(n.pos.x - p.pos.x) < 6 && Math.abs(n.pos.z - p.pos.z) < 6) { const x = n.pos.x - p.pos.x, z = n.pos.z - p.pos.z; if (Math.abs(x * side.x + z * side.z) < 1.2 && Math.abs(x * f.x + z * f.z) < half + 0.4) this.g.combat.struck(n, f, c.v * 0.7, n.pos.clone(), false); }
       }
+      if (c.panic > 0 && c.stuck > 1.4 && !c.service && Math.random() < dt * 0.6 && p.pos.distanceTo(P) < 70) { this.g.props.bail(p); this.g.props.loosen(p); continue; } // blocked in: they leave the car and run
       if (p.body) { p.body.setNextKinematicTranslation(p.pos); p.body.setNextKinematicRotation(p.quat); }
       this.g.props.relocate(p);
     }

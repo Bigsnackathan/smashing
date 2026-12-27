@@ -66,6 +66,11 @@ export class QuadMesh {
     const a = this.geo.index!; a.addUpdateRange(q * 6, n * 6); a.needsUpdate = true;
   }
 
+  /** Marks a quad as cracked, sooted or dark. See WOUND in CityMaterial. */
+  wound(q: number, w: number) {
+    if (q < 0 || !this.geo) return; const a = this.geo.attributes.aData as BufferAttribute, d = a.array as Uint8Array;
+    for (let i = q * 16 + 3; i < q * 16 + 16; i += 4) d[i] = w << 3; a.addUpdateRange(q * 16, 16); a.needsUpdate = true;
+  }
   hide(q: number) {
     if (q < 0 || !this.geo) return;
     const i = q * 6;

@@ -16,7 +16,9 @@ export class CombatSystem {
   readonly missiles: { prop: Prop; age: number; dmg: number }[] = [];
   private lines: LineSegments; private linePts: number[] = []; private tracers: { a: Vector3; b: Vector3; t: number }[] = [];
   private camps: Camp[] = [];
-  kos = 0; private shields: InstancedMesh; private tubes: InstancedMesh;
+  kos = 0;
+  /** Blows landed in a row without a pause. */
+  combo = 0; private comboT = 0; busy = 0; guard = 0; private guardT = 0; private packs: InstancedMesh; private shields: InstancedMesh; private tubes: InstancedMesh;
   maxEnemies = 12;
 
   constructor(private g: Game) {
@@ -24,8 +26,8 @@ export class CombatSystem {
     this.crowd = new HumanoidRenderer(g.perf.people + 30, lo ? 5 : 9, lo ? 9 : 15, !lo); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 4 : 8;
     const lg = new BufferGeometry(); lg.setAttribute('position', new Float32BufferAttribute(new Float32Array(240), 3)); lg.setDrawRange(0, 0);
     this.lines = new LineSegments(lg, new LineBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false })); this.lines.frustumCulled = false;
-    this.shields = new InstancedMesh(new BoxGeometry(0.62, 1.15, 0.035), new MeshStandardMaterial({ color: 0x9fb4c0, roughness: 0.18, metalness: 0.5, transparent: true, opacity: 0.72 }), 10); this.tubes = new InstancedMesh(new CylinderGeometry(0.075, 0.075, 1.25, 10).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: 0x3c4232, roughness: 0.6, metalness: 0.4 }), 10); for (const m of [this.shields, this.tubes]) { m.frustumCulled = false; m.count = 0; }
-    g.render.scene.add(...this.crowd.meshes, this.lines, this.shields, this.tubes);
+    this.shields = new InstancedMesh(new BoxGeometry(0.62, 1.15, 0.035), new MeshStandardMaterial({ color: 0x9fb4c0, roughness: 0.18, metalness: 0.5, transparent: true, opacity: 0.72 }), 10); this.tubes = new InstancedMesh(new CylinderGeometry(0.075, 0.075, 1.25, 10).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: 0x3c4232, roughness: 0.6, metalness: 0.4 }), 10); this.packs = new InstancedMesh(new BoxGeometry(0.34, 0.44, 0.17), new MeshStandardMaterial({ color: 0x8a1a12, roughness: 0.45, metalness: 0.5 }), 10); for (const m of [this.shields, this.tubes, this.packs]) { m.frustumCulled = false; m.count = 0; }
+    g.render.scene.add(...this.crowd.meshes, this.lines, this.shields, this.tubes, this.packs);
     g.bus.on('shock', (e) => { if (e.power > 1.5) this.alarm(e.p, e.r * 5); });
     g.bus.on('impact', (e) => { if (e.byPlayer && e.energy > 5000) { this.alarm(e.p, 32); } });
     g.bus.on('collapse', (e) => { this.alarm(e.p, 110); });
@@ -71,9 +73,9 @@ export class CombatSystem {
       else if (o.type === 'npc') {
         // The arc of the swing matters: uppercuts launch, overhands drive them into the road, hooks spin them
         const up = dir.y > 0.55, down = dir.y < -0.6 && s.power > 0.5, v = dir.clone(), dv = this.punchSpeed(k) * (up ? 1.2 : 1); if (up) v.y += 0.9; if (down) { this.g.ground.crater(V(o.ref.pos.x, o.ref.pos.y, o.ref.pos.z), 0.9 + s.power * 0.6, 0.15 + s.power * 0.12); v.y = -0.2; } v.normalize();
-        this.struck(o.ref, v, dv, at, true); if (o.ref.ragdoll && Math.abs(dir.y) < 0.4) o.ref.ragdoll.spin(clamp(dir.clone().cross(p.gaze).y * dv * 0.6, -14, 14)); if (s.power > 0.5 || k > 1) this.g.hitStop = 0.035 + 0.03 * k;
+        this.struck(o.ref, v, dv, at, true); this.streak(o.ref, at, v, k); if (o.ref.ragdoll && Math.abs(dir.y) < 0.4) o.ref.ragdoll.spin(clamp(dir.clone().cross(p.gaze).y * dv * 0.6, -14, 14)); if (s.power > 0.5 || k > 1) this.g.hitStop = 0.035 + 0.03 * k;
       }
-      else if (o.type === 'ragdoll') { this.struck(o.ref, dir, this.punchSpeed(k) * 0.8, at, true); }
+      else if (o.type === 'ragdoll') { this.struck(o.ref, dir, this.punchSpeed(k) * 0.8, at, true); this.streak(o.ref, at, dir, k); }
       else if (o.type === 'shard') { mat = o.ref.mat; const b = o.ref.body as Body, dv = Math.min(30, Math.sqrt((2 * E) / b.mass()) * 0.7); b.applyImpulse(dir.clone().multiplyScalar(dv * b.mass()), true); }
       else if (o.type === 'ground') {
         mat = 'asphalt';
@@ -87,6 +89,21 @@ export class CombatSystem {
     }
   }
   private gust = [0, 0];
+  /** Only a few may rush in at once; the rest circle and wait for their turn. */
+  may(n: Npc) { return n.kind === 'brute' || this.busy < (this.g.perf.tier ? 3 : 2) * this.g.settings.numbers + 0.5; }
+  private streak(n: Npc, at: Vector3, dir: Vector3, k: number) { if (!n.hostile) return; this.combo++; this.comboT = 2.4; this.g.powers.landed(n, at, dir, k, this.combo); if (this.combo % 5 === 0) this.g.bus.emit('toast', { text: `${this.combo} HITS` }); }
+  /** Both fists held up in front of the face: blows glance off, and one caught early throws the attacker back. */
+  private block(raw: number) {
+    const { player: p, scaling: s, vr, input } = this.g, [a, b] = p.hands, S = s.rigScale; let on = false;
+    if (vr.active) { const f = V(p.gaze.x, 0, p.gaze.z).normalize(), ok = (h: typeof a) => { const v = h.world.clone().sub(p.eye), z = v.dot(f); return h.tracked && v.y > -0.3 * S && v.y < 0.25 * S && z > 0.06 * S && z < 0.55 * S && h.relVel.length() < 1.6 * S; }; on = ok(a) && ok(b) && a.world.distanceTo(b.world) < 0.42 * S && !input.bothTriggers; } else on = input.block;
+    on &&= p.downed <= 0 && !this.g.interact.held(0) && !this.g.interact.held(1); this.guardT = on ? this.guardT + raw : 0; this.guard += ((on ? 1 : 0) - this.guard) * Math.min(1, raw * 18);
+  }
+  /** What is left of a blow after the guard. dir is the way it travels. */
+  glance(dir: Vector3, amount: number) {
+    const { player: p, bus, haptics } = this.g; if (this.guard < 0.5 || dir.x * p.gaze.x + dir.z * p.gaze.z > 0.2) return amount; const early = this.guardT < 0.4, at = p.hands[0].world.clone().add(p.hands[1].world).multiplyScalar(0.5);
+    haptics.pulse('both', early ? 1 : 0.6, early ? 160 : 60); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), early ? 8 : 3, 0.03, 'metal'); bus.emit('power', { kind: 'parry', p: at, k: 1 }); if (!early) return amount * 0.18;
+    this.g.hitStop = 0.12; this.g.fx.ring(at, 3, 0.25); this.guardT = 1; for (const n of this.npcs) if (n.hostile && !n.down && n.pos.distanceTo(p.pos) < 3.2 + this.g.scaling.radius * 2) this.struck(n, n.pos.clone().sub(p.pos).setY(0.4).normalize(), 6 + this.g.scaling.power * 3, n.pose.p[1], true); return 0;
+  }
   /** A giant's fist pushes a wall of air ahead of it: what stands just out of reach is hit as well. */
   private airPunch(from: Vector3, dir: Vector3, k: number) {
     const { g } = this, s = g.scaling.power, reach = (2.5 + s * 3.5) * (0.6 + k * 0.5), d = dir.clone().lerp(g.player.gaze, 0.6).normalize(), E = g.scaling.punchEnergy * k * k * g.transform.rageBoost;
@@ -112,12 +129,12 @@ export class CombatSystem {
     // A riot shield turns a frontal blow aside until something heavy enough comes along
     const front = n.kind === 'shield' && !n.down && n.shocked <= 0 && dir.x * Math.sin(n.yaw) + dir.z * Math.cos(n.yaw) > 0.35 && dv < 24; if (front) { this.g.fx.chips(at, dir.clone().multiplyScalar(-3), 5, 0.05, 'metal'); this.g.bus.emit('impact', { p: at.clone(), energy: 3000, material: 'metal', byPlayer: false }); }
     const eff = dv * KINDS[n.kind].resist * (front ? 0.3 : 1); n.byPlayer = byPlayer; n.aware = 1;
-    n.hp -= eff * (n.hostile ? 5.2 : 1.5);
+    n.flinch.addScaledVector(dir, Math.min(9, eff * 2)); n.hp -= eff * (n.hostile ? 5.2 : 1.5);
     const ko = n.hp <= 0 && n.hostile;
     this.g.bus.emit('enemyHit', { p: at.clone(), energy: eff, ko: ko && n.state !== 'ko', kind: n.kind });
     if (eff > 1.8 || ko || n.ragdoll) this.knock(n, dir.clone().multiplyScalar(eff).add(V(0, eff > 5 ? clamp(eff * 0.28, 1, 7) : 0, 0)), at);
-    else { n.go(n.hostile ? 'stagger' : 'flee'); n.vel.addScaledVector(dir, eff); }
-    if (ko && n.ko === 0) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); this.g.transform.addRage(0.05); }
+    else { if (n.state !== 'leap') n.go(n.hostile ? 'stagger' : 'flee'); n.vel.addScaledVector(dir, eff); }
+    if (ko && n.ko === 0) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); this.g.transform.addRage(0.05); if (n.kind === 'brute' || this.combo > 6) for (const q of this.npcs) if ((q.kind === 'thug' || q.kind === 'runner') && !q.down && q.pos.distanceTo(n.pos) < 18 && Math.random() < 0.35) q.go('flee'); } // seeing their best man fall is enough for some
   }
   knock(n: Npc, vel: Vector3, at?: Vector3) { this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
   blast(c: Vector3, r: number, dv: number) {
@@ -171,10 +188,10 @@ export class CombatSystem {
 
   // ------------------------------------------------------------------ frame
   /** Strikes run before the physics step so the hit lands in the same frame. */
-  pre(raw: number) { this.fists(raw); this.g.clap.detect(raw); }
+  pre(raw: number) { this.comboT -= raw; if (this.comboT <= 0) this.combo = 0; this.block(raw); this.fists(raw); this.g.clap.detect(raw); }
   update(dt: number) {
     const { player: p, ragdolls } = this.g;
-    this.linePts.length = 0; this.director(dt); ragdolls.update();
+    this.linePts.length = 0; this.busy = 0; for (const n of this.npcs) if (n.state === 'attack' || n.state === 'charge' || n.state === 'leap') this.busy++; this.director(dt); ragdolls.update();
     for (const n of [...this.npcs]) {
       n.shocked = Math.max(0, n.shocked - dt); if (n.burn > 0) this.scorch(n, dt);
       const d = n.pos.distanceTo(p.pos); n.far = d > 45;
@@ -203,8 +220,9 @@ export class CombatSystem {
     this.crowd.begin(); this.order.length = 0;
     const f = p.gaze; for (const q of this.npcs) { const dx = q.pos.x - p.eye.x, dz = q.pos.z - p.eye.z; if (dx * f.x + dz * f.z < -8 && !p.thirdPerson) continue; this.order.push([Math.hypot(dx, dz), q]); }
     this.order.sort((a, b) => a[0] - b[0]); for (const [d, q] of this.order) this.crowd.push(q.pose, q.scale, q.look, d);
-    this.crowd.end(); let sh = 0, tu = 0;
+    this.crowd.end(); let sh = 0, tu = 0, pk = 0;
     for (const [, q] of this.order) if (!q.down && q.kind === 'shield' && sh < 10) { const o = V(0, 0, -0.42 * q.scale).applyAxisAngle(V(0, 1, 0), q.yaw); this.shields.setMatrixAt(sh++, this.mt.compose(q.pose.p[1].clone().add(o).setY(q.pos.y + 0.95 * q.scale), this.tq.setFromAxisAngle(V(0, 1, 0), q.yaw), this.ts.setScalar(q.scale))); } else if (!q.down && q.kind === 'trooper' && tu < 10) { const o = V(0.24, 0.42, -0.1).multiplyScalar(q.scale).applyAxisAngle(V(0, 1, 0), q.yaw); this.tubes.setMatrixAt(tu++, this.mt.compose(q.pose.p[1].clone().add(o), this.tq.setFromAxisAngle(V(0, 1, 0), q.yaw), this.ts.setScalar(q.scale))); }
+    for (const [, q] of this.order) if (q.kind === 'leaper' && pk < 10) { const c = q.pose.q[1]; this.packs.setMatrixAt(pk++, this.mt.compose(V(0, 0.18, 0.2).multiplyScalar(q.scale).applyQuaternion(c).add(q.pose.p[1]), c, this.ts.setScalar(q.scale))); } this.packs.count = pk; this.packs.instanceMatrix.needsUpdate = true;
     this.shields.count = sh; this.tubes.count = tu; this.shields.instanceMatrix.needsUpdate = this.tubes.instanceMatrix.needsUpdate = true;
   }
   private mt = new Matrix4(); private tq = new Quaternion(); private ts = V();

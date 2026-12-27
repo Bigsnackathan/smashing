@@ -15,6 +15,7 @@ A single-player WebXR superhuman destruction sandbox. An ordinary teenager, a ci
 | Grab, lift, throw, climb | Grip; swing and let go to throw | Hold right mouse or `E` |
 | Ground slam | Swing both fists down | `G` |
 | Thunder clap | Slap your hands together: the faster the slap, the bigger the blast | Hold `C` to wind up, let go to clap |
+| Guard | Both fists up in front of your face. Raise them just in time to throw the attacker back | Hold `B` |
 | Leap | Hold and release **A**: look level for distance, up for height. A light marks where you land. Hold it in the air to leap again on landing | `Space` |
 | Super speed | Click left stick | `Shift` |
 | Slow motion | **B** | `F` |
@@ -39,9 +40,19 @@ Pick a power and a look on the start page, or in VR from the menu (Y). The choic
 
 For the last three, the big move is both triggers with both fists above your head. On desktop: `Q` right hand, `Z` left hand, `T` big move, `X` down.
 
+## Fighting
+
+Blows landed in a row build a combo, and every fifth one sets off your hero's finisher: a ground-splitting shock (green), an explosion (red), a lightning strike that jumps through the crowd (blue) or a field that throws everyone up (purple). Fists also burn, spark or land twice, depending on the hero. Only a few enemies rush in at once. The rest circle, dodge a big swing, or shoot from behind cover, and weaker ones run when their strongest falls.
+
+Jet pack fighters leap at you from far off. Drones swarm and die in one hit. The walker is a seven metre machine whose arms can be torn off once their plating is broken; break a leg and it falls. A red ring on the ground shows where its hammer will land.
+
+## Breaking things
+
+Walls crack before they give way, with the cracks spreading from the hole and climbing when a floor is overloaded. A weak floor bursts bay by bay, then the storeys above come down in tilted slabs. Fire leaves soot, lightning blacks out a building, and arcane blasts leave the pieces floating. Cars lose glass, doors, bonnet and wheels, smoke, catch fire, and their drivers run.
+
 ## Police and army
 
-Damage adds up, quiet wears it off. The first answer is always two local officers; each later one is at most one step bigger (SWAT with shields, Blackline, the army, a full assault), and a long rest follows every one. Settings: Peaceful, Relaxed (default), Normal, Intense, plus enemy strength. The World page of the menu can start any of them on demand or send everyone home.
+Damage adds up, quiet wears it off. The first answer is always two local officers; each later one is at most one step bigger (SWAT with shields, Blackline, the army, a full assault), and a long rest follows every one. Settings: Peaceful, Relaxed (default), Normal, Intense, plus enemy strength. The army brings jet pack fighters and drones, and the full assault brings the walker. Both army bases defend themselves. The World page of the menu can start any of these on demand, a drone swarm or a lone walker included, or send everyone home.
 
 ## The map
 
