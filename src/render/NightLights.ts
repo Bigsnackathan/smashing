@@ -16,14 +16,14 @@ export class NightLights {
   }
   private add(at: Vector3, q: Quaternion, w: number, l: number, r: number, g: number, b: number, halo = 0) { if (this.n >= MAX) return; const o = this.n * 4; this.col[o] = r; this.col[o + 1] = g; this.col[o + 2] = b; this.col[o + 3] = halo; this.mesh.setMatrixAt(this.n++, this.m.compose(at, q, this.s.set(w, 1, l))); }
   update(raw: number) {
-    const k = Math.max(0, (uSky[3] - 0.3) / 0.7); this.mesh.visible = k > 0.01; if (!this.mesh.visible) return; const { g } = this, P = g.player.pos;
+    const k = Math.max(0, (uSky[3] - 0.3) / 0.7); this.mesh.visible = k > 0.01; if (!this.mesh.visible) return; const { g } = this, q = g.perf.tier ? 0.5 : 0.85, P = g.player.pos;
     if ((this.timer -= raw) < 0) {
       this.timer = 0.4; this.lamps.length = 0; for (const p of g.props.near(P, g.perf.tier ? 150 : 105)) if (p.name === 'lamp' && p.anchored) this.lamps.push({ at: p.pos, q: p.quat }); this.lamps.sort((a, b) => a.at.distanceToSquared(P) - b.at.distanceToSquared(P)); this.lamps.length = Math.min(this.lamps.length, g.perf.tier ? 50 : 34);
     }
     this.n = 0; for (const l of this.lamps) {
       const head = V(0, 2.75, -1.6).applyQuaternion(l.q).add(l.at), y = g.ground.heightAt(head.x, head.z); if (Math.abs(head.y - y) > 8) continue;
       const e = 2, n = V(g.ground.heightAt(head.x - e, head.z) - g.ground.heightAt(head.x + e, head.z), 2 * e, g.ground.heightAt(head.x, head.z - e) - g.ground.heightAt(head.x, head.z + e)).normalize();
-      this.add(V(head.x, y + 0.07, head.z), this.q.setFromUnitVectors(UP, n), 10, 10, 0.52 * k, 0.34 * k, 0.155 * k); this.add(head, l.q, 1.5, 1.5, 0.75 * k, 0.5 * k, 0.24 * k, 1);
+      this.add(V(head.x, y + 0.07, head.z), this.q.setFromUnitVectors(UP, n), 10, 10, 0.52 * k * q, 0.34 * k * q, 0.17 * k * q); this.add(head, l.q, 1.5, 1.5, 0.75 * k, 0.5 * k, 0.24 * k, 1);
     }
     for (const c of g.traffic.cars) { const p = c.prop; if (p.gone || !p.driven || p.pos.distanceToSquared(P) > 8100) continue; const f = V(0, 0, -1).applyQuaternion(p.quat); if (Math.abs(f.y) > 0.25) continue; const y = p.pos.y - p.type.cy; this.add(V(p.pos.x + f.x * 9, y + 0.06, p.pos.z + f.z * 9), p.quat, 2.7, 6.5, 0.24 * k, 0.22 * k, 0.17 * k); this.add(V(p.pos.x + f.x * (p.type.half[2] + 0.1), y + 0.75, p.pos.z + f.z * (p.type.half[2] + 0.1)), p.quat, 1.1, 1.1, 0.5 * k, 0.46 * k, 0.36 * k, 1); }
     this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.geometry.attributes.aC.needsUpdate = true;
