@@ -45,11 +45,12 @@ export class StructuralDamageSystem {
     if (s.spec.kind !== 'highway') { this.working.add(s); return; }
     const sup = supportOf(s, 0); if (s.failing <= 0 && (sup.cap < 0.55 || sup.side[sup.weakest] < 0.16)) this.fail(s, 0);
   }
+  /** Nothing at all left standing in this storey or the next: only thin air under the rest. */
+  private bare(s: Structure, f: number) { return supportOf(s, f).cap < 0.02 && (f + 1 >= s.top || supportOf(s, f + 1).cap < 0.02); }
   private fail(s: Structure, f: number) {
     s.failFloor = f; s.lean.set(0, 0, 0); const sup = supportOf(s, f);
     for (let k = 0; k < 4; k++) s.lean.addScaledVector(SIDES[k].n, 1 - sup.side[k]);
-    s.failing = (s.top - f) * s.spec.fh > 9 ? clamp(1 + s.height * 0.022, 1.3, 2.4) * clamp(sup.cap * 4, 0.1, 1) : 0.5; // floors with nothing left under them do not wait
-    s.failFor = s.failing; this.failing.push(s);
+    s.failing = (s.top - f) * s.spec.fh > 9 ? clamp(1 + s.height * 0.022, 1.3, 2.4) : 0.5; s.failFor = s.failing; this.failing.push(s);
     this.g.destruct.unzip(s, f, sup.weakest); this.g.bus.emit('strain', { p: V(s.spec.x, s.spec.y + (f + 0.5) * s.spec.fh, s.spec.z), k: 0.5, size: Math.max(s.w, s.d) });
     this.g.bus.emit('failing', { p: V(s.spec.x, s.spec.y + f * s.spec.fh, s.spec.z), size: Math.max(s.w, s.height * 0.5) });
   }
@@ -335,7 +336,7 @@ export class StructuralDamageSystem {
       const fr = this.frame(s); fr.t -= dt; fr.groan -= dt; if (fr.t <= 0 && busy < (this.g.perf.tier ? 2 : 1)) { busy++; fr.t = 0.11; this.think(s); } }
     for (let i = this.failing.length - 1; i >= 0; i--) {
       const s = this.failing[i];
-      s.failing -= dt; if (s.failing > 0.12 && s.spec.kind !== 'highway' && s.top > s.failFloor && supportOf(s, s.failFloor).cap < 0.08) s.failing = 0.12; // nothing hangs in the air once its last wall has gone
+      s.failing -= dt; if (s.failing > 0.12 && s.spec.kind !== 'highway' && s.top > s.failFloor && this.bare(s, s.failFloor)) s.failing = 0.12; // nothing hangs in the air once its last wall has gone
       if (Math.random() < dt * 16) { const side = Math.floor(Math.random() * 4), row = s.walls[Math.min(s.top - 1, s.failFloor + Math.floor(Math.random() * 2))]?.[side], q = row?.[Math.floor(Math.random() * row.length)]; if (q) this.joint(q); }
       this.crumble(s, dt);
       if (s.failing <= 0) { this.failing.splice(i, 1); s.failing = 0; if (s.top > s.failFloor) { this.collapse(s, s.failFloor); this.check(s); if (s.below) this.check(s.below); } }

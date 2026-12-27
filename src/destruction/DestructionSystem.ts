@@ -418,9 +418,14 @@ export class DestructionSystem {
   }
   /** Slow is not the same as at rest: a piece at the top of its arc is slow too, and must not freeze there. */
   private resting(d: Debris) { const h = this.g.phys.ray(d.body.translation(), DOWN, d.size * 0.6 + 0.35, 0xffff, d.body); return !!h && h.owner?.type !== 'block'; }
+  /** Whether anything that stays put is under the piece or under one of its edges. */
+  private held(t: { x: number; y: number; z: number }, size: number) { const r = size * 0.7 + 0.2; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) { const h = this.g.phys.ray({ x: t.x + a, y: t.y + 0.6, z: t.z + b }, DOWN, 1.5 + r, 1); if (h && h.t < 0.9 + r) return true; } return false; }
   /** A resting piece becomes part of the static world: same look, no simulation cost. */
   private settle(i: number) {
     const d = this.debris[i], t = d.body.translation(), r = d.body.rotation();
+    if (t.y > this.g.ground.heightAt(t.x, t.z) + 2 && !this.held(t, d.size)) { // it lay on other pieces that are gone now
+      const o = this.loose.add(t, V(0, -0.5, 0), V(1, 0, 1), d.p.n, d.p.t / 2, d.area, { range: d.range, slot: d.slot }); Object.assign(o.q, r); this.g.phys.removeBody(d.body); this.debris.splice(i, 1); return;
+    }
     this.g.shards.bake(d.range, t, new Quaternion(r.x, r.y, r.z, r.w));
     const on = this.g.phys.ray(t, DOWN, d.size + 0.5, 1, d.body)?.owner; this.rubble.push({ r: d.range, x: t.x, y: t.y, z: t.z, on: on?.type === 'structure' ? on.ref : null, area: d.area, half: d.p.t / 2 });
     this.g.shards.freeSlot(d.slot); this.g.phys.removeBody(d.body);
