@@ -1,0 +1,119 @@
+import { Vector3 } from 'three';
+import { Bus, V, clamp } from './util';
+import { RenderSystem } from '../render/Renderer';
+import { makeCityTexture } from '../render/TextureLab';
+import { ShardMesh } from '../render/ShardMesh';
+import { Effects } from '../render/Effects';
+import { PhysicsSystem } from '../physics/PhysicsSystem';
+import { InputState } from '../player/Input';
+import { DesktopInput } from '../player/DesktopInput';
+import { VRController } from '../player/VRController';
+import { PlayerController } from '../player/PlayerController';
+import { CharacterScalingSystem } from '../player/CharacterScalingSystem';
+import { TransformationSystem } from '../player/TransformationSystem';
+import { Avatar } from '../player/Avatar';
+import { HapticsSystem } from '../haptics/HapticsSystem';
+import { PerformanceManager } from '../perf/PerformanceManager';
+import { SlowMotionSystem } from '../abilities/SlowMotionSystem';
+import { SuperJumpSystem } from '../abilities/SuperJumpSystem';
+import { SuperSpeedSystem } from '../abilities/SuperSpeedSystem';
+import { DestructionSystem } from '../destruction/DestructionSystem';
+import { StructuralDamageSystem } from '../destruction/StructuralDamageSystem';
+import { GroundSystem } from '../destruction/GroundSystem';
+import { ObjectInteractionSystem } from '../interaction/ObjectInteractionSystem';
+import { PropSystem } from '../city/PropSystem';
+import { TrafficSystem } from '../city/TrafficSystem';
+import { PeopleSystem } from '../city/PeopleSystem';
+import { CitySystem } from '../city/CitySystem';
+import { HALF, MIRROR_Z, N, PITCH, ROAD, generateCity, roadAt, type CityLayout } from '../city/CityGenerator';
+import { CombatSystem } from '../combat/CombatSystem';
+import { EnemyAI } from '../combat/EnemyAI';
+import { RagdollSystem } from '../combat/RagdollSystem';
+import { AudioSystem } from '../audio/AudioSystem';
+import { Hud } from '../ui/Hud';
+import { Challenges } from '../ui/Challenges';
+import type { QuadMesh } from '../render/GeoWriter';
+
+/** Owns every system and the order they run in. Systems reach each other only through this object and its event bus. */
+export class Game {
+  readonly bus = new Bus();
+  readonly input = new InputState();
+  readonly worldHalf = HALF + 27;
+  render!: RenderSystem; phys = new PhysicsSystem(); perf!: PerformanceManager;
+  desktop!: DesktopInput; vr!: VRController; haptics!: HapticsSystem;
+  scaling = new CharacterScalingSystem(); player!: PlayerController; transform!: TransformationSystem; avatar!: Avatar;
+  slowmo!: SlowMotionSystem; jump!: SuperJumpSystem; speed!: SuperSpeedSystem;
+  city!: CityLayout; chunks: QuadMesh[] = []; cityView!: CitySystem; props!: PropSystem; traffic!: TrafficSystem; people!: PeopleSystem;
+  shards!: ShardMesh; destruct!: DestructionSystem; structural!: StructuralDamageSystem; ground!: GroundSystem;
+  interact!: ObjectInteractionSystem; combat!: CombatSystem; ai!: EnemyAI; ragdolls!: RagdollSystem;
+  fx!: Effects; audio!: AudioSystem; hud!: Hud; challenges!: Challenges;
+  time = 0; paused = true; private calibrated = false; private xrTime = 0;
+
+  async init(canvas: HTMLCanvasElement, progress: (t: string, k: number) => Promise<void>, quality?: string | null) {
+    await progress('Starting physics', 0.05); await this.phys.init();
+    this.render = new RenderSystem(canvas); this.perf = new PerformanceManager(this, quality);
+    this.desktop = new DesktopInput(canvas); this.vr = new VRController(this.render.renderer); this.haptics = new HapticsSystem(this.vr);
+    await progress('Painting surfaces', 0.15); const tex = makeCityTexture(this.perf.tier ? 512 : 256); tex.anisotropy = this.perf.tier ? 8 : 2;
+    await progress('Building the city', 0.35); this.city = generateCity(); this.chunks = this.city.chunks;
+    this.player = new PlayerController(this); this.interact = new ObjectInteractionSystem(this);
+    const c = this.blockCenter(5, 6); this.player.init(c.x, c.z - MIRROR_Z + 3.4, 0);
+    this.shards = new ShardMesh(tex, this.perf.shardVerts); this.render.scene.add(this.shards.mesh);
+    this.fx = new Effects(this, this.perf.tier ? 1 : 0.55); this.render.scene.add(this.fx.group);
+    this.transform = new TransformationSystem(this); this.slowmo = new SlowMotionSystem(this); this.jump = new SuperJumpSystem(this); this.speed = new SuperSpeedSystem(this);
+    this.cityView = new CitySystem(this, tex);
+    this.destruct = new DestructionSystem(this); this.structural = new StructuralDamageSystem(this); this.ground = new GroundSystem(this);
+    await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.people = new PeopleSystem(this);
+    this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this);
+    this.ground.init(); this.destruct.init(); this.props.init(); this.combat.init();
+    this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
+    await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6);
+    await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.challenges = new Challenges(this);
+    this.perf.apply(); this.phys.step(1 / 72); this.shards.flush(); this.render.follow(this.player.pos);
+    await progress('Ready', 1);
+  }
+
+  blockCenter(i: number, j: number) { return V(roadAt(i) + PITCH / 2, 0, roadAt(j) + PITCH / 2); }
+  /** Closest point on a pavement, always clear of buildings. */
+  streetSpot(x: number, z: number) {
+    const i = clamp(Math.floor((x + HALF) / PITCH), 0, N - 1), j = clamp(Math.floor((z + HALF) / PITCH), 0, N - 1), a = roadAt(i), b = roadAt(j), m = ROAD / 2 + 2, lx = clamp(x - a, m, PITCH - m), lz = clamp(z - b, m, PITCH - m);
+    const dx = Math.min(lx - m, PITCH - m - lx), dz = Math.min(lz - m, PITCH - m - lz);
+    return dx < dz ? V(a + (lx < PITCH / 2 ? m : PITCH - m), 0, b + lz) : V(a + lx, 0, b + (lz < PITCH / 2 ? m : PITCH - m));
+  }
+  safeSpot(p: Vector3) { return this.streetSpot(p.x, p.z).setY(0.1); }
+  highwayAt(x: number) { return this.city.structures.find((s) => s.spec.kind === 'highway' && Math.abs(x - s.spec.x) <= s.w / 2 + 0.01) ?? null; }
+
+  /** A pressure wave: moves loose things, knocks people down, rattles glass and alerts everyone who hears it. */
+  shock(p: Vector3, r: number, power: number, kind: 'land' | 'clap' | 'transform' | 'slam', byPlayer: boolean) {
+    this.bus.emit('shock', { p: p.clone(), r, power, kind });
+    this.fx.ring(p, r, 0.45);
+    if (kind === 'land') { this.props.blast(p, r, power * 0.75, false); this.combat.blast(p, r, power * 1.3); if (power > 3) this.destruct.shatterGlass(p, r * 0.8, 14); if (!byPlayer && this.player.pos.distanceTo(p) < r) this.player.hurt(power * 5, V(0, 1, 0)); }
+    if (kind === 'transform') this.combat.blast(p, r * 0.6, power * 1.3);
+  }
+
+  private aimAssist() {
+    const { player: p, scaling: s, desktop: d } = this, f = V(-Math.sin(d.yaw), 0, -Math.cos(d.yaw)); let best = 1.1 + s.scale * 1.7; d.aim = 0;
+    for (const n of this.combat.npcs) { if (n.ko || n.down) continue; const v = n.pos.clone().sub(p.pos).setY(0), l = v.length(); if (l < best && v.dot(f) > l * 0.75) { best = l; d.aim = clamp(Math.atan2(n.pos.y + 1.25 * n.scale - p.eye.y + 0.12 * s.scale, l) - d.pitch, -1.1, 0.4); } }
+  }
+
+  /** Advances the whole game by one frame. raw is real time; the world may run slower. */
+  update(raw: number, frame?: XRFrame) {
+    raw = Math.min(raw, 0.05); this.time += raw;
+    const inXR = this.vr.active;
+    if (inXR) {
+      this.vr.poll(this.input, frame);
+      this.xrTime += raw; // the first frames can still carry the desktop camera's height
+      if (!this.calibrated && this.xrTime > 0.35 && this.render.camera.position.y > 0.4) { this.calibrated = true; this.scaling.calibrate(this.render.camera.position.y); }
+    } else { this.calibrated = false; this.xrTime = 0; this.scaling.calib = 1; this.scaling.lift = 0; this.aimAssist(); this.desktop.poll(this.input, raw, 1.585); }
+    this.slowmo.update(raw);
+    const dt = raw * this.slowmo.world, pdt = raw * this.slowmo.player;
+    this.transform.update(raw); this.jump.update(raw); this.speed.update(pdt);
+    this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw);
+    this.traffic.update(dt); this.people.update(dt); this.combat.update(dt);
+    const n = dt > 1 / 45 ? 2 : 1;
+    for (let i = 0; i < n; i++) { this.phys.step(dt / n); for (const c of this.phys.contacts) { this.structural.contact(c); this.props.contact(c); this.combat.contact(c); } }
+    this.props.update(dt, raw); this.destruct.update(dt); this.structural.update(dt); this.cityView.update(dt);
+    this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.hud.update(raw); this.audio.update(raw);
+    this.shards.flush(); this.render.follow(this.player.pos); this.input.clearEdges();
+  }
+  draw() { this.render.renderer.info.reset(); this.render.renderer.render(this.render.scene, this.render.camera); }
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="SMASHING: a WebXR superhuman destruction sandbox for Meta Quest and desktop.">
+<title>SMASHING</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23d8481f' d='M4 6l12 5 12-7-4 11 5 12-13-5-11 7 3-12z'/%3E%3C/svg%3E">
+<style>
+  :root { --ink:#f5efe4; --hot:#e4572a; --dim:#c3b9a9; }
+  * { box-sizing:border-box } html,body { margin:0; height:100%; overflow:hidden; background:#1a1512; color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none }
+  #start { position:fixed; inset:0; overflow:auto; display:grid; align-content:end; padding:max(24px,5vh) max(20px,6vw); background:linear-gradient(0deg,rgba(20,14,10,.94) 0%,rgba(20,14,10,.55) 55%,rgba(20,14,10,.1) 100%); transition:opacity .4s }
+  #start.off { opacity:0; pointer-events:none; visibility:hidden; transition:opacity .4s, visibility 0s .4s }
+  h1 { margin:0; font-size:clamp(54px,14vw,168px); line-height:.86; font-weight:900; letter-spacing:-.045em; transform:skewX(-7deg); transform-origin:0 100% }
+  #start p { max-width:46ch; margin:18px 0 22px; color:var(--dim); font-size:18px }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
+  button { font:700 18px/1 system-ui,sans-serif; padding:17px 26px; min-height:52px; border:0; border-radius:4px; cursor:pointer; background:var(--hot); color:#160b06 } button.alt { background:transparent; color:var(--ink); box-shadow:inset 0 0 0 2px rgba(245,239,228,.55) }
+  button:disabled { opacity:.45; cursor:default } button:focus-visible { outline:3px solid #fff; outline-offset:3px }
+  #bar { height:4px; width:min(420px,80vw); background:rgba(255,255,255,.16); margin-top:22px } #bar i { display:block; height:100%; width:100%; background:var(--hot); transform-origin:0 0; transform:scaleX(0); transition:transform .25s } #msg { margin-top:8px; color:var(--dim); min-height:1.5em }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:3px 18px; margin:24px 0 0; font-size:15px; max-width:760px } dt { color:var(--ink); font-weight:650 } dd { margin:0; color:var(--dim) } details { margin-top:18px } summary { cursor:pointer; font-weight:650 }
+  #hud { position:fixed; inset:0; pointer-events:none; display:none; text-shadow:0 1px 5px rgba(0,0,0,.7) } #hud.on { display:block } #hud .l { position:absolute; left:20px; bottom:18px; width:260px } #h-stage { font-weight:800; font-size:20px }
+  .m { height:7px; background:rgba(0,0,0,.4); margin-top:6px } .m i { display:block; height:100%; transform-origin:0 0 } #h-hp { background:#7fb069 } #h-rage { background:var(--hot) } #h-info { position:absolute; right:20px; bottom:18px; font-weight:600; white-space:pre }
+  #cross { position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px; border-radius:50%; background:rgba(255,255,255,.85); box-shadow:0 0 0 1px rgba(0,0,0,.4) } .c { position:absolute; left:50%; top:calc(50% + 26px); width:120px; height:4px; margin-left:-60px } #h-charge { display:block; height:100%; background:#fff; transform:scaleX(0) }
+  #h-toast { position:absolute; top:16%; width:100%; text-align:center; opacity:0 } #h-toast b { display:block; font-size:clamp(26px,5vw,52px); font-weight:900; letter-spacing:-.02em } #h-toast span { font-size:18px; color:#ffd9a0 } #h-toast.show { animation:t 3.2s both } @keyframes t { 0%{opacity:0;transform:scale(1.15)} 8%{opacity:1;transform:none} 80%{opacity:1} 100%{opacity:0} }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud"><div class="l"><div id="h-stage"></div><div class="m"><i id="h-hp"></i></div><div class="m"><i id="h-rage"></i></div></div><div id="h-info"></div><div id="cross"></div><div class="c"><i id="h-charge"></i></div><div id="h-toast" role="status"></div></div>
+<main id="start">
+  <h1>SMASHING</h1>
+  <p>An ordinary kid, an island city, and a temper that turns him into a nine and a half foot wrecking machine. Every wall, car and street reacts.</p>
+  <div class="row"><button id="vr" disabled>Enter VR</button><button id="desk" class="alt" disabled>Play on desktop</button></div>
+  <div id="bar"><i></i></div><div id="msg" role="status">Loading</div>
+  <details><summary>Controls</summary>
+    <dl>
+      <dt>Transform</dt><dd>Hold both triggers (T). Release, then hold again for the next stage.</dd>
+      <dt>Punch, slam, clap</dt><dd>Swing your fists for real (click, G, C)</dd>
+      <dt>Grab, throw, climb</dt><dd>Grip buttons (hold right mouse or E)</dd>
+      <dt>Move, turn</dt><dd>Left stick, right stick (WASD, mouse)</dd>
+      <dt>Super jump</dt><dd>Hold and release A (Space)</dd>
+      <dt>Super speed</dt><dd>Click left stick (Shift)</dd>
+      <dt>Slow motion</dt><dd>B (F)</dd>
+      <dt>Recalibrate height</dt><dd>X</dd>
+      <dt>Drop a challenge</dt><dd>Y (M)</dd>
+      <dt>Outside view</dt><dd>Desktop only (V)</dd>
+    </dl>
+  </details>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
