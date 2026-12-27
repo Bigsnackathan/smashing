@@ -75,11 +75,12 @@ export class PropSystem {
   }
   private drop(p: Prop) { if (p.body) { this.g.phys.removeBody(p.body); p.body = null; } this.live.delete(p); }
   /** Swaps a fixed or driven object to free dynamics. */
-  loosen(p: Prop): Body {
+  loosen(p: Prop, dir?: Vector3, energy = p.type.anchor): Body {
     if ((p.anchored || p.driven) && p.body) { this.g.phys.removeBody(p.body); p.body = null; }
     const v = p.driven ? this.g.traffic.release(p) : null;
     if (p.anchored && p.name === 'hydrant') { this.g.fx.jet(p.pos.clone()); this.g.bus.emit('hydrant', { p: p.pos.clone() }); }
-    p.anchored = false; p.driven = false;
+    if (p.anchored) { p.anchored = false; this.g.bus.emit('snap', { p: V(0, -p.type.cy, 0).applyQuaternion(p.quat).add(p.pos), name: p.name, dir: dir ?? V(), energy }); }
+    p.driven = false;
     const b = this.wake(p); if (v) b.setLinvel(v, true); b.wakeUp(); return b;
   }
   remove(p: Prop) {
@@ -95,7 +96,7 @@ export class PropSystem {
     const t = p.type;
     if (p.anchored && energy < t.anchor) { if (energy > 200) this.g.bus.emit('impact', { p: at, energy, material: t.mat, byPlayer }); return; }
     if (p.name.startsWith('mech') && p.driven) energy = Math.min(energy, 170000); if (p.armor > 0 && p.driven && (p.armor -= energy) > 0) { this.g.bus.emit('vehicleHit', { p: at.clone(), energy }); this.dentProp(p, at, dir, energy); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), 6, 0.08, 'metal'); return; }
-    const drove = p.driven && !!t.far && p.armor <= 0; const b = this.loosen(p); if (drove && energy > 4000) this.bail(p);
+    const drove = p.driven && !!t.far && p.armor <= 0; const b = this.loosen(p, dir, energy); if (drove && energy > 4000) this.bail(p);
     this.g.bus.emit(t.vehicle ? 'vehicleHit' : 'impact', { p: at.clone(), energy, material: t.mat, byPlayer } as any);
     if (push && !p.held) {
       const dv = Math.min(42, Math.sqrt((2 * energy) / t.mass) * 0.8), j = dir.clone().multiplyScalar(dv * t.mass); j.y += dv * t.mass * 0.22;
@@ -172,7 +173,7 @@ export class PropSystem {
       if (p.anchored && e < p.type.anchor) continue;
       if (p.driven && p.name.startsWith('mech')) { if (damage) this.hit(p, p.pos.clone(), d.divideScalar(l || 1), Math.min(e * 0.02, 60000 * k), true, false); continue; }
       const m = clamp(900 / p.type.mass, 0.25, 1.5) * dv * k;
-      d.divideScalar(l || 1); d.y = Math.max(d.y, 0.45); const b = this.loosen(p);
+      d.divideScalar(l || 1); d.y = Math.max(d.y, 0.45); const b = this.loosen(p, d, e);
       b.applyImpulse(d.clone().multiplyScalar(m * p.type.mass), true); b.applyTorqueImpulse({ x: (Math.random() - 0.5) * m * p.type.mass * 0.3, y: 0, z: (Math.random() - 0.5) * m * p.type.mass * 0.3 }, true);
       if (damage && k > 0.25) this.hit(p, p.pos.clone().addScaledVector(d, -0.5), d, e * 1.4, true, false);
     }

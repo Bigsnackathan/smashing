@@ -140,7 +140,7 @@ export class GroundSystem {
       const S = (a: Vector3, u: number, v: number) => sm.vert(a.x, a.y, a.z, m.x, m.y, m.z, u, v, L.RUBBLE, [1, 0.98, 0.95], 0, 0);
       S(pts[i], 0, 0); S(top[i], 0, 0.2); S(top[j], 0.4, 0.2); S(pts[i], 0, 0); S(top[j], 0.4, 0.2); S(pts[j], 0.4, 0);
     }
-    this.slabs.push(r); this.g.destruct.addRubble(r, p.x, p.z);
+    this.slabs.push(r); this.g.destruct.addRubble(r, p.x, p.z, this.heap);
   }
 
   /** A jagged crack that tears away from p: a chain of shallow, narrow trenches. */
@@ -155,8 +155,11 @@ export class GroundSystem {
     if (!this.g.perf.tier && (this.skip = !this.skip)) return;
     const c = this.later.shift(); if (c) { this.crater(c.p, c.r, c.d); this.g.fx.dust(c.p, 1, 0.8, V(0, 1.4, 0), 'asphalt'); }
   }
+  /** The heap being piled up. Its collision goes when most of its rubble has been cleared away. */
+  private heap?: { n: number; of: number; col: Collider | null };
   /** Lasting heap left by a collapsed section, with matching collision. */
   mound(c: Vector3, r: number, h: number, mat: Mat, tint: RGB, only?: number) {
+    const heap = (this.heap = { n: 0, of: 0, col: null as Collider | null });
     const n = Math.round(clamp(r * 2.6, 10, this.g.perf.tier > 0 ? 44 : 28));
     for (let i = 0; i < n; i++) {
       const d = Math.sqrt(this.rng.next()), a = this.rng.range(0, 6.283), y = h * (1 - d) * this.rng.range(0.5, 1.05);
@@ -164,9 +167,9 @@ export class GroundSystem {
       const wood = mat === 'wood';
       this.rock(V(c.x + Math.cos(a) * d * r, c.y + y, c.z + Math.sin(a) * d * r), q, this.rng.range(0.9, 2.6) * clamp(r / 9, 0.6, 1.3), this.rng.range(0.15, 0.7), only !== undefined ? only : wood ? L.WOOD : this.rng.chance(0.4) ? L.CONCRETE : L.RUBBLE, wood ? [1, 1, 1] : [tint[0] * 0.95, tint[1] * 0.95, tint[2] * 0.95]);
     }
-    const seg = 12, pts: number[] = [];
+    this.heap = undefined; heap.of = heap.n; if (!heap.n) return; const seg = 12, pts: number[] = [];
     for (let i = 0; i < seg; i++) { const a = (i / seg) * 6.283; pts.push(c.x + Math.cos(a) * r, c.y - 0.1, c.z + Math.sin(a) * r); pts.push(c.x + Math.cos(a) * r * 0.45, c.y + h * 0.55, c.z + Math.sin(a) * r * 0.45); }
     const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(pts));
-    if (hull) this.g.phys.own(this.g.phys.world.createCollider(hull.setCollisionGroups(GROUPS.static)), { type: 'ground', ref: 'mound' });
+    if (hull) heap.col = this.g.phys.own(this.g.phys.world.createCollider(hull.setCollisionGroups(GROUPS.static)), { type: 'ground', ref: 'mound' });
   }
 }
