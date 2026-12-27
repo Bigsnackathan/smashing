@@ -130,12 +130,17 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | WorldStream, Baker, Sites | `world/` | Builds what is near you in a background worker, puts away what is far, remembers damage |
 | Terrain, WorldMap, Landmarks | `world/` | Ground in rings of falling detail; the first map's scenery; breakable bridge and arches |
 | CitySystem and friends | `city/` | Layout, props, traffic, pedestrians, birds, street events |
-| AudioSystem, Recordings, HapticsSystem | `audio/`, `haptics/` | Recorded sounds with a synthesised fallback, propagation, rumble |
+| AudioSystem, Impacts, Mixer | `audio/` | What each event sounds like, what a blow is made of, voices, ducking and the ceiling nothing clips through |
+| Ambience, Score | `audio/` | Places, weather, engines and crowds; music in four moods (calm, tension, fight, aftermath) |
+| Flashes, Contact, Motes, NightLights | `render/` | Light thrown by lamps, blasts and powers, dark patches under feet and cars, dust and embers |
+| HapticsSystem | `haptics/` | Rumble |
 | PerformanceManager | `perf/` | Device budgets and adaptive quality |
 
 **How destruction works.** An intact building is a few quads per floor. The first strong hit activates it: walls and slabs become panels with their own colliders. A broken panel is cut into Voronoi pieces crowded around the impact, window openings are left out, and long fracture lines are kinked. Pieces with no path to the frame fall as convex rigid bodies, up to the limit the device can solve. All the others still fly, land on their flat side and heap up (`LooseField` in Physx-1), so nothing that breaks off disappears. When memory runs out, the rubble furthest from you goes first. Weight flows to the ground through whatever is still connected. Neighbours of a missing wall carry more, a storey that lost one side bends toward it, and joints past their limit break and pass their load on. The building groans, then the parts with no path to the ground fall as rigid sections that crush floors below, hit neighbours, and break into plates and a mound. Damage stays for the whole session.
 
 **How the world streams.** Every city shares one 60 m street lattice, so any block can be planned from its coordinates alone. A web worker bakes ground tiles, 2 by 2 block sectors, woods and skylines into plain arrays; the game only uploads them, a little each frame. Far cities are one mesh of boxes, far woods are simple trees, and far ground uses larger squares.
+
+**How it sounds.** A blow is one voice made of several recordings: snap, body, weight, and the pieces that fall afterwards, chosen by energy and material. Big sources carry further than small ones, sound arrives late and dull from far away, and everything else steps back until the largest hits have landed. Weight sits between 90 and 400 Hz, because headset speakers play almost nothing lower. `node tests/e2e/run.mjs sound` renders the real sound graph offline and measures it.
 
 **How it stays fast.** All debris, rubble and falling sections share one draw call, with body transforms read from a texture. City blocks are merged meshes using one texture array. People are drawn once per outfit, with light versions at distance. Cars and trees swap to simple shapes at distance, only nearby objects have physics bodies, debris has a hard limit, and quality adapts to frame time.
 
@@ -147,6 +152,7 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | Desktop play: every ability, collapse, combat, army, travel to every place, a flight between cities, challenges | Automated in headless Chrome with software rendering |
 | Start page, all four heroes, day, night and storm, taught moves, music | Automated in headless Chrome |
 | VR session: menu ray, stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
+| Sound: levels, clipping, direction, delay, voice limit, rendered offline from the real sound graph | Automated |
 | Frame rate, comfort, rumble feel and sound mix on a real Quest 3S | **Not tested yet, needs the headset** |
 
 Measured with Quest settings in the emulator: about 112 draw calls and 260,000 triangles per eye at the start in Bay City. Frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.

@@ -1,4 +1,4 @@
-import { Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, Sphere } from 'three';
 import type { Game } from '../core/Game';
 import { UP, V, clamp } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
@@ -18,6 +18,9 @@ export interface Prop {
   lost: number; alarm: number;
 }
 const CELL = 40, WHITE = new Color(1, 1, 1);
+
+/** Street furniture below about chest height, whose sun shadow is only a few texels wide on a headset. */
+export const low = (t: PropType) => !t.vehicle && t.half[1] < 0.73;
 
 /** Every movable object in the city. Only the ones near the player own a physics body. */
 export class PropSystem {
@@ -231,12 +234,14 @@ export class PropSystem {
   // ------------------------------------------------------------------ frame
   private m = new Matrix4(); private one = V(1, 1, 1); private off = new Vector3();
   matrix(p: Prop, out: Matrix4) { this.off.set(0, -p.type.cy, 0).applyQuaternion(p.quat).add(p.pos); return out.compose(this.off, p.quat, this.one); }
+  /** Grows a kind's bounds to hold p. They shrink again at the next refresh. */
+  private bound(m: InstancedMesh, p: Prop) { const b = m.boundingSphere; if (!b) return; if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere!; b.radius = Math.max(b.radius, b.center.distanceTo(p.pos) + s.radius + s.center.length() + Math.abs(p.type.cy)); }
   /** Pushes a prop's transform to its instance. */
   sync(p: Prop) {
     this.matrix(p, this.m);
     if (p.unique) { p.unique.setMatrixAt(0, this.m); p.unique.instanceMatrix.needsUpdate = true; return; }
     const e = this.meshes[p.lod];
-    if (e && p.slot >= 0 && e.list[p.slot] === p) { e.mesh.setMatrixAt(p.slot, this.m); e.mesh.instanceMatrix.needsUpdate = true; }
+    if (e && p.slot >= 0 && e.list[p.slot] === p) { e.mesh.setMatrixAt(p.slot, this.m); this.bound(e.mesh, p); e.mesh.instanceMatrix.needsUpdate = true; }
   }
   /** Rebuilds which instances are drawn and which objects have bodies, based on distance. */
   private refresh() {
@@ -256,10 +261,12 @@ export class PropSystem {
       if (!list.length) { if (e) { e.mesh.count = 0; e.list = []; } continue; }
       if (!e || e.mesh.instanceMatrix.count < list.length) {
         if (e) { this.group.remove(e.mesh); e.mesh.dispose(); }
-        const mesh = new InstancedMesh(n === base ? this.types[base].geo : this.types[base].far!, this.mat, Math.ceil(list.length * 1.4) + 8); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = n === base; mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE);
+        const mesh = new InstancedMesh(n === base ? this.types[base].geo : this.types[base].far!, this.mat, Math.ceil(list.length * 1.4) + 8); mesh.castShadow = mesh.receiveShadow = n === base; mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE);
         this.group.add(mesh); e = this.meshes[n] = { mesh, list };
       }
       e.list = list; e.mesh.count = list.length;
+      // Real bounds, so a kind that is only behind the viewer, or out of the sun's reach, costs no draw call. In a headset knee-high things get a contact patch instead of a shadow (Contact).
+      const b = (e.mesh.boundingSphere ??= new Sphere()); b.center.set(0, 0, 0); for (const p of list) b.center.addScaledVector(p.pos, 1 / list.length); b.radius = 0; for (const p of list) this.bound(e.mesh, p); if (!this.g.perf.tier && n === base) e.mesh.castShadow = !low(this.types[base]);
       list.forEach((p, i) => { p.slot = i; e.mesh.setMatrixAt(i, this.matrix(p, this.m)); e.mesh.setColorAt(i, p.color); });
       e.mesh.instanceMatrix.needsUpdate = true; e.mesh.instanceColor!.needsUpdate = true;
     }

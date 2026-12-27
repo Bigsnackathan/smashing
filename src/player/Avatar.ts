@@ -47,8 +47,13 @@ export class Avatar {
   private rest(n: string) { return this.at[this.i[n]]; }
   /** Hangs a bone on another one: it keeps its place on the parent and takes its own turn. */
   private hook(n: string, parent: string, q: Quaternion) { const p = this.b[parent]; this.b[n].position.copy(this.rest(n)).sub(this.rest(parent)).applyQuaternion(p.quaternion).add(p.position); this.b[n].quaternion.copy(q); }
-  /** Where a point of the sculpted pose goes when it rides on a bone. */
-  private ride(p: Vector3, n: string) { return vc(p).sub(this.rest(n)).applyQuaternion(this.b[n].quaternion).add(this.b[n].position); }
+  
+  private soles = [V(), V()];
+  /** Where the soles touch down, for the dark patch under each. */
+  solesAt() { this.soles[0].setFromMatrixPosition(this.b.footL.matrixWorld); this.soles[1].setFromMatrixPosition(this.b.footR.matrixWorld); return this.soles; }
+/** Where a point of the sculpted pose goes when it rides on a bone. */
+  private ride(p: Vector3, n: string) { return vc(p).sub(this.rest(n)).applyQuaternion(this.b[n].quaternion).add(this.b[n].position); 
+}
 
   update(dt: number) {
     const { player: p, scaling: s, transform: t, render, powers: P, input, desktop } = this.g, b = this.b, S = s.scale, u = this.c.uniforms, vr = this.g.vr.active, third = p.thirdPerson && !vr, flying = P.flying, cover = this.cover;
