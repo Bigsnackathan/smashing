@@ -56,12 +56,12 @@ export class ThunderClap {
   fire(at: Vector3, gaze: Vector3, speed: number) {
     const { scaling: s, player: p, bus } = this.g, k = clapForce(speed), w = clapPower(s.power, k, s.punchEnergy * this.g.transform.rageBoost), d = gaze.clone(); d.y = clamp(d.y, -0.45, 0.8); d.normalize();
     this.cool = 0.35 + k * 0.4; this.last = { speed, k, reach: w.reach }; bus.emit('clap', { p: at.clone(), k: s.power < 0.5 ? 0 : 0.15 + k * 0.85 });
-    this.g.haptics.pulse('both', clamp(0.3 + k * 0.7, 0, 1), 60 + k * 320); this.g.transform.addRage(0.02 + k * 0.05);
+    if (s.power < 0.5) this.g.haptics.pulse('both', 0.4, 50); this.g.transform.addRage(0.02 + k * 0.05);
     const mesh = this.pool.find((m) => !m.visible) ?? this.pool[0]; const wave: Wave = { o: at.clone(), d, k, w, r: 0.2, speed: 55 + k * 95, rays: [], seen: new Set(), mesh, furrow: 4 + s.scale * 2, glassAt: 0 };
     this.waves.push(wave); if (this.waves.length > 5) this.end(this.waves.shift()!);
     mesh.visible = true; mesh.quaternion.setFromUnitVectors(V(0, 0, -1), d);
     if (s.power < 0.5) { this.g.combat.alarm(at, 10 + k * 14); return; }
-    this.g.shock(at, 8 + s.power * 4 + k * 12, 1.6 + s.power + k * 4, 'clap', true); p.shake = Math.min(2.2, p.shake + 0.4 + k * 1.8); if (k > 0.55) this.g.hitStop = 0.05 + k * 0.05;
+    this.g.shock(at, 8 + s.power * 4 + k * 12, 1.6 + s.power + k * 4, 'clap', true); p.shake = Math.min(2.2, p.shake + 0.4 + k * 1.8); if (k > 0.35) this.g.combat.awe(at, w.reach * 0.8, k * 0.95); for (const i of [0, 1]) this.g.haptics.blow(i, 0.5 + k * 1.1, 'concrete');
     // Everything loose at arm's length goes first
     this.g.fx.dust(at.clone().addScaledVector(d, 1), 5, 0.8 + k * 1.4, d.clone().multiplyScalar(3), 'glass', 0xc4c9cc, 0.22);
     const side = V(-d.z, 0, d.x).normalize(), up = side.clone().cross(d).normalize(), nY = 3 + Math.round(k * 4), spread = 0.26 + k * 0.3;
@@ -70,9 +70,9 @@ export class ThunderClap {
     if (k > 0.5) { const y = this.g.ground.heightAt(p.pos.x, p.pos.z); if (p.pos.y - y < 1.5) for (const q of [0, ...(k > 0.8 ? [0.35, -0.35] : [])]) this.g.ground.fissure(p.pos.clone().setY(y), V(d.x, 0, d.z).normalize().addScaledVector(side, q), w.reach * 0.55, 0.7 + s.power * 0.5 * k); }
   }
   /** A narrower wave thrown by a charged fist. */
-  gust(at: Vector3, dir: Vector3, k: number) {
-    const { scaling: s } = this.g, w = clapPower(s.power, k, s.punchEnergy), mesh = this.pool.find((m) => !m.visible) ?? this.pool[0]; w.cone = 0.86; w.reach *= 0.9; const wave: Wave = { o: at, d: dir.clone(), k, w, r: 0.2, speed: 95, rays: [], seen: new Set(), mesh, furrow: 4, glassAt: 0 };
-    this.waves.push(wave); if (this.waves.length > 5) this.end(this.waves.shift()!); mesh.visible = true; mesh.quaternion.setFromUnitVectors(V(0, 0, -1), dir); this.g.bus.emit('clap', { p: at.clone(), k: 0.35 + k * 0.4 }); this.g.haptics.pulse('both', 1, 160); this.g.hitStop = 0.06;
+  gust(at: Vector3, dir: Vector3, k: number, skip?: unknown) {
+    const { scaling: s } = this.g, w = clapPower(s.power, k, s.punchEnergy), mesh = this.pool.find((m) => !m.visible) ?? this.pool[0]; w.cone = 0.86; w.reach *= 0.9; const wave: Wave = { o: at, d: dir.clone(), k, w, r: 0.2, speed: 95, rays: [], seen: new Set(skip ? [skip] : []), mesh, furrow: 4, glassAt: 0 };
+    this.waves.push(wave); if (this.waves.length > 5) this.end(this.waves.shift()!); mesh.visible = true; mesh.quaternion.setFromUnitVectors(V(0, 0, -1), dir); this.g.bus.emit('clap', { p: at.clone(), k: 0.35 + k * 0.4 });
     for (const e of [-0.1, 0, 0.1]) this.cast(wave, at, dir.clone().applyAxisAngle(V(0, 1, 0), e), 0, 2);
   }
   private cast(w: Wave, from: Vector3, dir: Vector3, base: number, left: number) {

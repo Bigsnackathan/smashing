@@ -19,7 +19,7 @@ export function flyDrone(u: Unit, dt: number, g: Game, mid: Vector3) {
   const floor = g.ground.heightAt(b.pos.x, b.pos.z), T = V(p.pos.x + Math.cos(a) * R, Math.max(floor + 2.5, mid.y + 2 + (u.seed % 3) * 1.3 + Math.sin(u.t * 1.7 + u.seed) * 1.1 + (blind ? 4 : 0)), p.pos.z + Math.sin(a) * R), acc = T.sub(b.pos).multiplyScalar(2.2).clampLength(0, 26).sub(u.vel).clampLength(0, 38);
   for (const o of g.military.units) if (o !== u && o.kind === 'drone' && !o.dead) { const d = b.pos.clone().sub(o.body.pos), l = d.length(); if (l < 2.2 && l > 0.01) acc.addScaledVector(d, 22 / l); }
   // A raised fist coming their way makes them jink
-  for (const h of p.hands) if (u.dodge <= 0 && h.relVel.length() > 4 * g.scaling.rigScale && b.pos.distanceTo(h.world) < 7) { u.dodge = 1.6; u.vel.add(V(-Math.sin(a), 0.5, Math.cos(a)).multiplyScalar(9 * u.side)); }
+  for (const w of g.combat.swings) if (u.dodge <= 0 && w.live && w.speed > 4 && b.pos.distanceTo(w.to) < 7) { u.dodge = 1.6; u.vel.add(V(-Math.sin(a), 0.5, Math.cos(a)).multiplyScalar(9 * u.side)); }
   u.dodge -= dt; const sp = u.vel.length(); if (sp > 2) { const h = g.phys.ray(b.pos, u.vel.clone().divideScalar(sp), 5, G.STATIC); if (h) { acc.y += 30; acc.x += h.n.x * 20; acc.z += h.n.z * 20; } }
   u.vel.addScaledVector(acc, dt); b.pos.addScaledVector(u.vel, dt); const to = mid.clone().sub(b.pos), bear = Math.atan2(-to.x, -to.z); u.yaw += wrapAngle(bear - u.yaw) * damp(5, dt);
   const loc = u.vel.clone().applyAxisAngle(UP, -u.yaw); b.quat.slerp(new Quaternion().setFromAxisAngle(UP, u.yaw).multiply(new Quaternion().setFromAxisAngle(V(1, 0, 0), clamp(loc.z * 0.05, -0.6, 0.6))).multiply(new Quaternion().setFromAxisAngle(V(0, 0, 1), clamp(-loc.x * 0.05, -0.6, 0.6))), damp(9, dt));
@@ -73,7 +73,7 @@ export class Walker {
     if (this.act === 'slam') {
       if (this.at < 0.8) this.mark.copy(p.pos).addScaledVector(p.vel, 0.12).setY(g.ground.heightAt(p.pos.x, p.pos.z)); const m = this.mark.clone().sub(this.hip).setY(0); if (m.length() > 7) this.mark.copy(this.hip).addScaledVector(m.normalize(), 7).setY(g.ground.heightAt(this.mark.x, this.mark.z));
       for (let k = 0; k < 2; k++) { const a = Math.random() * 6.283; g.glow.mote(this.mark.clone().add(V(Math.cos(a) * 4, 0.25, Math.sin(a) * 4)), V(0, 0.4, 0), 0.3, 0.05, 0.25, 0xffb07a, 0xff2a0a, 0, 0); } // the ring on the ground is where not to stand
-      if (this.at > 1.12 && !this.fired) { this.fired = 1; const q = this.mark; g.shock(q, 5.5, 5, 'land', false); g.ground.crater(q, 3, 0.7); g.fx.dust(q, 12, 3, V(0, 0.6, 0), 'asphalt'); g.fx.ring(q, 9, 0.4); for (let k = 0; k < 4; k++) g.ground.fissure(q, V(Math.cos(k * 1.57 + u.yaw), 0, Math.sin(k * 1.57 + u.yaw)), 7, 0.6); g.destruct.strike(q.clone().setY(q.y + 1), V(0, -1, 0), 900000, false, 2.4); if (p.pos.distanceTo(q) < 5) p.vel.add(p.pos.clone().sub(q).setY(0).normalize().multiplyScalar(11 / (1 + s.power)).setY(6)); }
+      if (this.at > 1.12 && !this.fired) { this.fired = 1; const q = this.mark; g.shock(q, 5.5, 5, 'land', false); g.ground.crater(q, 3, 0.7); g.fx.dust(q, 12, 3, V(0, 0.6, 0), 'asphalt'); g.fx.ring(q, 9, 0.4); for (let k = 0; k < 4; k++) g.ground.fissure(q, V(Math.cos(k * 1.57 + u.yaw), 0, Math.sin(k * 1.57 + u.yaw)), 7, 0.6); g.destruct.strike(q.clone().setY(q.y + 1), V(0, -1, 0), 900000, false, 2.4); if (p.pos.distanceTo(q) < 5) g.combat.shove(p.pos.clone().sub(q).setY(0).normalize().multiplyScalar(11 / (1 + s.power)).setY(6)); }
       if (this.at > 2.1) { this.act = ''; u.cool = 1.6; }
     } else if (this.act === 'gun') {
       const m = this.tip(4, 2.9), dir = mid.clone().sub(m).normalize(); if (this.at < 0.9) g.combat.line(m, m.clone().addScaledVector(dir, 60 * this.at)); else if (this.at < 2.6) { if ((u.gun -= dt) <= 0) { u.gun = 0.075; g.combat.tracer(m, dir.add(V((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.06)).normalize(), 2.6); g.glow.mote(m, V(), 0.7, 0.2, 0.05, 0xfff0b8, 0xff8a2a, 0, 0); } } else { this.act = ''; u.cool = 1.4 + Math.random(); }
@@ -81,10 +81,10 @@ export class Walker {
       if (this.at > 0.6 + this.fired * 0.17 && this.fired < 5) { const m = this.hip.clone().addScaledVector(r, this.fired % 2 ? 1.1 : -1.1).add(V(0, 3.2, 0)); g.military.fire(m, V(f.x * 14 + (Math.random() - 0.5) * 14, 22, f.z * 14 + (Math.random() - 0.5) * 14), 3.4, 14, true); this.fired++; } if (this.at > 2.2) { this.act = ''; u.cool = 2.4 + Math.random() * 1.5; }
     }
     const hurt = 1 - clamp(u.body.armor / 1300000, 0, 1); if (Math.random() < dt * 9 * hurt) g.fx.dust(this.hip.clone().add(V((Math.random() - 0.5) * 2, 1.6, (Math.random() - 0.5) * 2)), 1, 1.1, V(0, 2, 0), 'metal', 0x26221f, 0.6);
-    this.pose(mid);
+    this.pose(mid, dt);
   }
   private tip(k: number, l: number) { const p = this.parts[k]; return V(0, -p.type.cy - l, 0).applyQuaternion(p.quat).add(p.pos); }
-  private pose(mid: Vector3) {
+  private pose(mid: Vector3, dt = 0) {
     const { u } = this, sway = this.vel.length() > 0.5 ? (this.feet[0].t < 1 ? 1 : -1) * 0.035 : 0, back = this.stagger > 0 ? 0.24 * Math.sin(Math.min(1, this.stagger) * Math.PI) : 0, slam = this.act === 'slam' ? (this.at < 1 ? 0.12 : -0.3 * smooth(2.1, 1.3, this.at)) : 0;
     const Y = new Quaternion().setFromAxisAngle(UP, u.yaw), hull = Y.clone().multiply(new Quaternion().setFromAxisAngle(V(1, 0, 0), back + slam)).multiply(new Quaternion().setFromAxisAngle(V(0, 0, 1), sway)); put(u.body, this.hip, hull);
     const f = V(0, 0, -1).applyQuaternion(Y), at = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(hull).add(this.hip), q = new Quaternion();
@@ -92,8 +92,8 @@ export class Walker {
       const H = at(i ? 0.95 : -0.95, -0.1, 0), F = this.feet[i].p.clone().add(V(0, 0.12, 0)), v = F.clone().sub(H), l = Math.min(v.length(), THIGH + SHIN - 0.02); v.normalize(); const x = (THIGH * THIGH - SHIN * SHIN + l * l) / (2 * l), h = Math.sqrt(Math.max(0, THIGH * THIGH - x * x)), out = f.clone().negate(); out.addScaledVector(v, -out.dot(v)).normalize(); const K = H.clone().addScaledVector(v, x).addScaledVector(out, h);
       if (this.parts[i].driven) put(this.parts[i], H, along(H, K, f, q)); if (this.parts[2 + i].driven) put(this.parts[2 + i], K, along(K, H.clone().addScaledVector(v, l), f, q));
     }
-    if (this.parts[4].driven) { const S = at(-1.95, 1.75, 0), T = this.act === 'gun' ? mid : S.clone().addScaledVector(f, 5).add(V(0, -3.2, 0)); this.gunAt ??= T.clone(); this.gunAt.lerp(T, 0.12); put(this.parts[4], S, along(S, this.gunAt, UP, q)); }
-    if (this.parts[5].driven) { const S = at(1.95, 1.75, 0), t = this.at, up = S.clone().add(V(0, 5, 0)).addScaledVector(f, -1.6), T = this.act === 'slam' ? (t < 0.95 ? up : t < 1.7 ? this.mark : S.clone().addScaledVector(f, 3).add(V(0, -4, 0))) : S.clone().addScaledVector(f, 2.4).add(V(0, -4.5, 0)); this.fistAt ??= T.clone(); this.fistAt.lerp(T, this.act === 'slam' && t > 0.95 && t < 1.7 ? 0.4 : 0.1); put(this.parts[5], S, along(S, this.fistAt, this.fistAt.y > S.y ? f : UP, q)); }
+    if (this.parts[4].driven) { const S = at(-1.95, 1.75, 0), T = this.act === 'gun' ? mid : S.clone().addScaledVector(f, 5).add(V(0, -3.2, 0)); this.gunAt ??= T.clone(); this.gunAt.lerp(T, damp(9, dt)); put(this.parts[4], S, along(S, this.gunAt, UP, q)); }
+    if (this.parts[5].driven) { const S = at(1.95, 1.75, 0), t = this.at, up = S.clone().add(V(0, 5, 0)).addScaledVector(f, -1.6), T = this.act === 'slam' ? (t < 0.95 ? up : t < 1.7 ? this.mark : S.clone().addScaledVector(f, 3).add(V(0, -4, 0))) : S.clone().addScaledVector(f, 2.4).add(V(0, -4.5, 0)); this.fistAt ??= T.clone(); this.fistAt.lerp(T, damp(this.act === 'slam' && t > 0.95 && t < 1.7 ? 36 : 7.5, dt)); put(this.parts[5], S, along(S, this.fistAt, this.fistAt.y > S.y ? f : UP, q)); }
   }
   private gunAt?: Vector3; private fistAt?: Vector3;
 }

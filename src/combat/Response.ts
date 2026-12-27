@@ -5,6 +5,7 @@ import { BASES } from './Military';
 import type { Prop } from '../city/PropSystem';
 import type { Npc, NpcKind } from './Npc';
 import type { Unit } from './Military';
+import { RESPONSE } from './EnemyAI';
 
 export const LEVELS = ['', 'LOCAL POLICE', 'SWAT TEAM', 'BLACKLINE UNIT', 'THE ARMY', 'FULL ASSAULT'];
 /** Fights that only come when asked for: past the levels in the same list. */
@@ -76,7 +77,7 @@ export class Response {
     for (let i = 0; i < 10; i++) { const a = Math.random() * 6.283, q = g.streetSpot(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r), d = q.distanceTo(p), v = q.clone().sub(p).normalize(), s = -v.dot(g.player.gaze) * 30 - Math.abs(d - r) - (q.y < -2 ? 500 : 0); if (s > score) { score = s; best = q; } }
     return best;
   }
-  private squad(kinds: NpcKind[], at: Vector3) { kinds.forEach((k, i) => { const n = this.g.combat.spawn(k, at.x + ((i % 3) - 1) * 1.7, at.z + 2.6 + Math.floor(i / 3) * 1.6, 200); n.aware = 1; this.men.push(n); }); }
+  private squad(kinds: NpcKind[], at: Vector3) { kinds.forEach((k, i) => { const c = this.g.combat, q = c.clear(at.x + ((i % 3) - 1) * 1.7, at.z + 2.6 + Math.floor(i / 3) * 1.6), n = c.spawn(k, q.x, q.z, RESPONSE); n.aware = 1; this.men.push(n); }); }
   private car(name: string, at: Vector3) { while (this.cars.length > 5) { const o = this.cars.shift()!; if (!o.gone && !o.held && o.pos.distanceTo(this.g.player.pos) > 60) this.g.props.remove(o); } this.cars.push(this.g.props.spawn(name, at.x, at.y, at.z - 1.5, Math.PI / 2 + (Math.random() - 0.5) * 0.8)); }
   private send(l: number) {
     const { g } = this, k = g.settings.numbers, lo = !g.perf.tier, many = (kind: NpcKind, n: number) => Array<NpcKind>(Math.max(1, Math.round(n * k * (lo ? 0.8 : 1)))).fill(kind), a = this.spot(70);

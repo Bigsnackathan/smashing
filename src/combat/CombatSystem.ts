@@ -1,11 +1,15 @@
 import { AdditiveBlending, BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
-import { V, clamp, lerp, smooth, type Mat } from '../core/util';
-import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
+import { UP, V, clamp, lerp, smooth, type Mat } from '../core/util';
+import { G, GROUPS, RAPIER, type Body, type Contact, type Owner } from '../physics/PhysicsSystem';
 import type { Prop } from '../city/PropSystem';
 import { HumanoidRenderer, PART, newPose } from './HumanoidRenderer';
 import { KINDS, Npc, poseNpc, type NpcKind } from './Npc';
+import { Swing, meet, type Zone } from './Strike';
 
+/** How a fist landed: where, how hard (1 is a good punch), which way it turns the body, and how long the hit holds. */
+export interface Blow { zone: Zone; k: number; side: number; hold: number; /** Speed added for the harm it does, not for the flight. */ extra?: number }
+const X = V(1, 0, 0), ZERO = { x: 0, y: 0, z: 0 };
 interface Camp { p: Vector3; kinds: NpcKind[]; active: boolean; cool: number }
 
 /** Fists and slams on one side; everyone who can be hit by them on the other. */
@@ -42,99 +46,195 @@ export class CombatSystem {
   spawn(kind: NpcKind, x: number, z: number, squad = -1): Npc {
     const n = new Npc(kind); n.pos.set(x, this.g.ground.heightAt(x, z), z); n.home.copy(n.pos); n.yaw = Math.random() * 6.28; n.squad = squad; this.npcs.push(n); poseNpc(n, 0); return n;
   }
+  /** Whether the player would see someone appear there. */
+  sees(q: Vector3) {
+    const { eye, gaze } = this.g.player, v = V(q.x, q.y + 1.3, q.z).sub(eye), l = v.length(); if (l < 2) return true; v.divideScalar(l); if (v.dot(gaze) < 0.35) return false;
+    const h = this.g.phys.ray(eye, v, l - 0.5, G.STATIC); return !h;
+  }
+  /** The closest place to a point where a person fits: not in a wall, a car or a room they could never leave. */
+  clear(x: number, z: number): Vector3 {
+    const { phys, ground } = this.g, q = V();
+    for (let k = 0; k < 34; k++) {
+      const a = k * 2.4, r = k ? 0.9 * Math.sqrt(k) * 1.15 : 0; q.set(x + Math.cos(a) * r, 0, z + Math.sin(a) * r); q.y = ground.heightAt(q.x, q.z); let bad = q.y < -3.5; if (bad) continue;
+      phys.overlapSphere(V(q.x, q.y + 1, q.z), 0.6, G.STATIC | G.PROP, (o) => { if (o.type !== 'ground') bad = true; }); if (bad) continue; const up = phys.ray(V(q.x, q.y + 1, q.z), UP, 7, G.STATIC); if (up && up.owner?.type === 'structure') continue; return q;
+    }
+    return q.set(x, ground.heightAt(x, z), z);
+  }
   get hostiles() { return this.npcs.filter((n) => n.hostile && n.state !== 'ko'); }
 
   // ------------------------------------------------------------------ player strikes
+  /** Both arms, as the player really swings them. */
+  readonly swings = [new Swing(), new Swing()]; private clock = 0;
+  private turn = new Quaternion(); private pitch = new Quaternion(); private local = V(); private chest = V(); private moved = V(); private was = V();
+  private follow(raw: number) {
+    const { player: p, scaling: s, vr, input, desktop } = this.g, real = vr.active; this.clock += raw;
+    this.turn.setFromAxisAngle(UP, p.yaw); this.moved.copy(p.pos).sub(this.was); this.was.copy(p.pos); if (this.moved.lengthSq() > 9) for (const w of this.swings) w.reset();
+    if (real) this.chest.copy(this.g.render.camera.position); else { this.chest.set(0, 0, 0); this.pitch.setFromAxisAngle(X, desktop.pitch); this.turn.multiply(this.pitch); this.pitch.invert(); }
+    for (let i = 0; i < 2; i++) {
+      this.local.copy(input.hands[i].pos); if (!real) { this.local.y -= 1.585; this.local.applyQuaternion(this.pitch); } // with a mouse the arms hang on the view, and looking around is not a swing
+      this.swings[i].update(this.local, p.hands[i].tracked, this.turn, s.rigScale, p.hands[i].world, this.moved, this.chest, raw);
+    }
+  }
   private fists(raw: number) {
-    const { player: p, scaling: s, phys, haptics, bus, interact, transform } = this.g;
+    const { player: p, scaling: s, phys, interact, powers } = this.g, S = s.rigScale;
     // Both fists brought down hard count as a ground slam, so nobody has to punch their real floor
-    const [hl, hr] = p.hands, low = p.pos.y + s.height * 0.52, vy = -2.6 * s.rigScale;
-    if (s.power > 0.5 && p.grounded && this.slamCool[0] <= 0 && hl.tracked && hr.tracked && !interact.held(0) && !interact.held(1) && hl.relVel.y < vy && hr.relVel.y < vy && hl.world.y < low && hr.world.y < low) {
+    const [hl, hr] = p.hands, [wl, wr] = this.swings, low = p.pos.y + s.height * 0.52, vy = -2.6;
+    if (s.power > 0.5 && p.grounded && this.slamCool[0] <= 0 && hl.tracked && hr.tracked && !interact.held(0) && !interact.held(1) && wl.v.y < Math.min(vy, wl.speed * -0.8) && wr.v.y < Math.min(vy, wr.speed * -0.8) && hl.world.y < low && hr.world.y < low) {
       const at = hl.world.clone().add(hr.world).multiplyScalar(0.5); at.y = this.g.ground.heightAt(at.x, at.z);
       const under = phys.ray(p.eye, V(0, -1, 0), s.height * 1.2, G.STATIC);
-      if (under?.owner?.type === 'ground') { this.slamCool[0] = this.slamCool[1] = 0.6; this.cool[0] = this.cool[1] = 0.4; this.slam(at, clamp(-(hl.relVel.y + hr.relVel.y) / 2 / s.rigScale / 6, 0.5, 1.4)); return; }
+      if (under?.owner?.type === 'ground') { this.slamCool[0] = this.slamCool[1] = 0.6; this.cool[0] = this.cool[1] = 0.4; wl.solid = wr.solid = true; wl.hit.add('all'); wr.hit.add('all'); this.slam(at, clamp(-(wl.v.y + wr.v.y) / 2 / 6, 0.5, 1.4)); return; }
     }
     for (let i = 0; i < 2; i++) {
       this.cool[i] -= raw; this.slamCool[i] -= raw; this.gust[i] -= raw;
-      const h = p.hands[i]; if (!h.tracked || p.downed > 0 || interact.held(i)) continue;
-      const v = h.relVel, sp = v.length() / s.rigScale; // speed of the real arm
-      if (this.cool[i] > 0 || sp < 1.7) continue;
-      const total = h.world.clone().sub(h.prev), len = total.length(); if (len < 1e-4) continue;
-      const dir = v.clone().normalize(), r = h.radius * 1.15, hay = this.g.powers.haymaker[i]; if (s.power > 0.5 && sp > 3 && this.gust[i] <= 0 && dir.dot(p.gaze) > 0.35) { this.gust[i] = 0.32; this.airPunch(h.world, dir, clamp(sp / 6, 0.5, 1.5) * (1 + hay * 0.8)); if (hay > 0.5) { this.g.powers.haymaker[i] = 0; this.g.clap.gust(h.world.clone(), dir, 0.25 + hay * 0.4); } }
-      const hit = phys.sweep(h.prev, total.clone().divideScalar(len), r, len + 0.03 * s.scale, G.STATIC | G.PROP | G.NPC | G.RAGDOLL | G.DEBRIS);
-      if (!hit?.owner || hit.owner.type === 'player') continue;
-      const at = h.prev.clone().addScaledVector(total, Math.min(1, hit.t / len)).addScaledVector(dir, r), k = clamp(sp / 6, 0.3, 1.6) * (1 + hay * 0.9);
-      const run = Math.max(0, p.vel.dot(dir)) / 30;
-      const E = s.punchEnergy * k * k * transform.rageBoost * (1 + run), o = hit.owner;
-      let mat: Mat = 'flesh';
-      if (o.type === 'structure') { mat = o.ref.spec.material; this.g.destruct.strike(at, dir, E, true); }
-      else if (o.type === 'landmark') { mat = o.ref.mat; this.g.destruct.strike(at, dir, E, true); }
-      else if (o.type === 'prop') { mat = (o.ref as Prop).type.mat; this.g.props.hit(o.ref, at, dir, E * 0.55, true); }
-      else if (o.type === 'npc') {
-        // The arc of the swing matters: uppercuts launch, overhands drive them into the road, hooks spin them
-        const up = dir.y > 0.55, down = dir.y < -0.6 && s.power > 0.5, v = dir.clone(), dv = this.punchSpeed(k) * (up ? 1.2 : 1); if (up) v.y += 0.9; if (down) { this.g.ground.crater(V(o.ref.pos.x, o.ref.pos.y, o.ref.pos.z), 0.9 + s.power * 0.6, 0.15 + s.power * 0.12); v.y = -0.2; } v.normalize();
-        this.struck(o.ref, v, dv, at, true); this.streak(o.ref, at, v, k); if (o.ref.ragdoll && Math.abs(dir.y) < 0.4) o.ref.ragdoll.spin(clamp(dir.clone().cross(p.gaze).y * dv * 0.6, -14, 14)); if (s.power > 0.5 || k > 1) this.g.hitStop = 0.035 + 0.03 * k;
+      const h = p.hands[i], w = this.swings[i]; if (!h.tracked || p.downed > 0 || interact.held(i)) continue;
+      const hay = powers.haymaker[i];
+      if (w.ended && !w.solid && s.power > 0.5 && w.peak > 1.9 && this.gust[i] <= 0 && this.cool[i] <= 0 && w.heading.dot(p.gaze) > 0.3) {
+        // The fist met nothing: at the end of the arm the air it pushed goes on alone
+        this.gust[i] = 0.3; this.airPunch(i, h.world, w.heading, clamp(w.force, 0.45, 1.5) * (1 + hay * 0.8), w.hit); if (hay > 0.5) { powers.haymaker[i] = 0; this.g.clap.gust(h.world.clone(), w.heading.clone(), 0.25 + hay * 0.4); }
       }
-      else if (o.type === 'ragdoll') { this.struck(o.ref, dir, this.punchSpeed(k) * 0.8, at, true); this.streak(o.ref, at, dir, k); }
-      else if (o.type === 'shard') { mat = o.ref.mat; const b = o.ref.body as Body, dv = Math.min(30, Math.sqrt((2 * E) / b.mass()) * 0.7); b.applyImpulse(dir.clone().multiplyScalar(dv * b.mass()), true); }
-      else if (o.type === 'ground') {
-        mat = 'asphalt';
-        if (dir.y > -0.6 || sp < 2.4) continue;
-        if (s.power > 0.5 && this.slamCool[i] <= 0) { this.slamCool[0] = this.slamCool[1] = 0.6; this.slam(at, k); this.cool[i] = 0.4; continue; }
-      } else continue;
-      this.cool[i] = 0.2;
-      bus.emit('punchHit', { hand: i, p: at, energy: E }); bus.emit('impact', { p: at, energy: E, material: mat, byPlayer: true });
-      haptics.pulse(i, clamp(0.35 + s.power * 0.3 * k, 0, 1), 60 + 60 * s.power);
-      if (s.power > 0.5) { p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); }
+      if (!w.live) { this.nudge(i, raw); continue; }
+      if (w.hit.has('all')) continue;
+      const r = h.radius * 1.12 + 0.035 * S, path = w.to.clone().sub(w.from), len = path.length(), dir = w.v.clone().normalize(); let wall = 1.01;
+      // Walls, cars, rubble and the road
+      const hit = len > 1e-4 && this.cool[i] <= 0 ? phys.sweep(w.from, path.clone().divideScalar(len), h.radius * 1.15, len + 0.03 * s.scale, G.STATIC | G.PROP | G.DEBRIS) : null;
+      if (hit?.owner && hit.owner.type !== 'player' && !w.hit.has(hit.owner.ref)) { const at = w.from.clone().addScaledVector(path, Math.min(1, hit.t / len)).addScaledVector(dir, h.radius * 1.15); wall = this.smash(i, w, hit.owner, at, dir, hit.t / len); }
+      // People, as they stand right now and not where their capsule was a frame ago
+      if (w.hit.size > 5) continue; const eye = p.eye;
+      for (const n of this.npcs) {
+        // A fist still buried in someone it has just hit has to come out before it can hit them again
+        if (w.started && this.clock - n.fist[i] < 0.6 && meet(n.pose, n.scale, w.from, w.from, r)) w.hit.add(n);
+        if (w.hit.has(n) || (n.state === 'ko' && !n.ragdoll) || this.clock - n.fist[i] < 0.15 || interact.held(1 - i)?.ref === n) continue;
+        const t = meet(n.pose, n.scale, w.from, w.to, r); if (!t || t.t > wall + 0.15) continue;
+        const at = t.at.clone(), see = at.clone().sub(eye), l = see.length(), b = l > r ? phys.ray(eye, see.divideScalar(l), l - 0.02, G.STATIC) : null; if (b && b.owner?.type !== 'ground') continue; // a wall between you and them is a wall
+        w.hit.add(n); n.fist[i] = this.clock; this.punch(i, w, n, t.zone, at, dir, hay);
+      }
+    }
+  }
+  /** A fist meets a person. */
+  private punch(i: number, w: Swing, n: Npc, zone: Zone, at: Vector3, dir: Vector3, hay: number) {
+    const { player: p, scaling: s, bus, haptics, transform, powers, fx } = this.g, tired = w.landed ? 0.72 : 1, k = w.force * (1 + hay * 0.9) * tired, run = Math.max(0, p.vel.dot(dir)) / 30;
+    const first = !w.landed; w.landed = true; const big = s.power > 0.5;
+    // The arc of the swing matters: uppercuts launch, overhands drive them into the road, hooks spin them
+    const up = dir.y > 0.55, down = dir.y < -0.6 && big, v = dir.clone(), dv = this.punchSpeed(k, hay) * (up ? 1.2 : 1) * (1 + Math.min(0.5, run)); if (up) v.y += 0.9; if (down) { this.g.ground.crater(V(n.pos.x, n.pos.y, n.pos.z), 0.9 + s.power * 0.6, 0.15 + s.power * 0.12); v.y = -0.2; } v.normalize();
+    const c = n.pose.p[zone === 'head' ? 2 : 1], side = clamp(((at.z - c.z) * dir.x - (at.x - c.x) * dir.z) / (0.14 * n.scale), -1, 1), alive = !n.ko, was = n.ko > 0;
+    this.struck(n, v, dv, at, true, { zone, k: big ? 0.6 + k * 0.6 : k, side, hold: clamp(0.035 + 0.05 * k * (0.6 + s.power * 0.3), 0.035, 0.13), extra: big ? (6 + s.power * 7) * k : 0 }); // the air a huge fist drives ahead of it counts too
+    const ko = !was && n.ko > 0, E = s.punchEnergy * k * k * transform.rageBoost * (1 + run), strength = k * (0.5 + s.power * 0.75);
+    bus.emit('punchHit', { hand: i, p: at, energy: E }); bus.emit('impact', { p: at, energy: E, material: 'flesh', byPlayer: true });
+    bus.emit('blow', { hand: i, p: at.clone(), dir: v.clone(), strength, energy: E, material: 'flesh', target: 'person', zone, ko, charge: hay });
+    haptics.blow(i, clamp(strength * 0.75, 0.25, 1.6), n.kind === 'shield' && !n.down ? 'metal' : 'flesh');
+    if (first) { this.g.glow.burst(at, 5 + Math.round(k * 4), 3 + k * 4, 0.12 + k * 0.05, 0.16, 0xffffff, powers.def.glow); if (big) { fx.ring(at, 0.8 + strength * 0.9, 0.16); p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); } }
+    if (alive) this.streak(n, at, v, k); this.spend(i, at, dir, hay, n);
+  }
+  /** What a full charge does on top of the blow. It is used up by the hit it was meant for, not by the air before it. */
+  private spend(i: number, at: Vector3, dir: Vector3, hay: number, skip?: unknown) { if (hay < 0.2) return; this.g.powers.haymaker[i] = 0; if (hay > 0.5) { this.gust[i] = 0.3; this.g.clap.gust(at.clone(), dir.clone(), 0.25 + hay * 0.4, skip); } }
+  /** A fist meets a thing. Returns how far along its path the fist got: rubble and litter do not stop it. */
+  private smash(i: number, w: Swing, o: Owner, at: Vector3, dir: Vector3, t: number): number {
+    const { player: p, scaling: s, bus, haptics, transform, powers, destruct, props } = this.g, hay = powers.haymaker[i], k = w.force * (1 + hay * 0.9), run = Math.max(0, p.vel.dot(dir)) / 30, E = s.punchEnergy * k * k * transform.rageBoost * (1 + run), big = s.power > 0.5; let mat: Mat, target: 'solid' | 'prop' | 'shard' = 'solid', stop = true;
+    if (o.type === 'structure') { mat = o.ref.spec.material; destruct.strike(at, dir, E, true); }
+    else if (o.type === 'landmark') { mat = o.ref.mat; destruct.strike(at, dir, E, true); }
+    else if (o.type === 'prop') { const q = o.ref as Prop; mat = q.type.mat; target = 'prop'; stop = q.type.mass > 150; props.hit(q, at, dir, E * 0.55, true); }
+    else if (o.type === 'shard') { mat = o.ref.mat; target = 'shard'; stop = false; const b = o.ref.body as Body, dv = Math.min(30, Math.sqrt((2 * E) / b.mass()) * 0.7); b.applyImpulse(dir.clone().multiplyScalar(dv * b.mass()), true); }
+    else if (o.type === 'ground') {
+      if (dir.y > -0.6 || w.speed < 2.4) return t; mat = 'asphalt';
+      if (big && this.slamCool[i] <= 0) { this.slamCool[0] = this.slamCool[1] = 0.6; this.slam(at, k); this.cool[i] = 0.4; w.landed = w.solid = true; w.hit.add('all'); return t; }
+    } else return 1.01;
+    w.hit.add(o.ref); if (stop) { this.cool[i] = 0.2; w.landed = w.solid = true; } const strength = k * (0.5 + s.power * 0.75);
+    bus.emit('punchHit', { hand: i, p: at, energy: E }); bus.emit('impact', { p: at, energy: E, material: mat, byPlayer: true }); bus.emit('blow', { hand: i, p: at.clone(), dir: dir.clone(), strength, energy: E, material: mat, target, ko: false, charge: hay });
+    haptics.blow(i, clamp(strength * (stop ? 0.8 : 0.3), 0.15, 1.7), mat); if (big && stop) { p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); this.g.fx.ring(at, 0.7 + strength * 0.8, 0.18); } if (stop) this.spend(i, at, dir, hay);
+    return stop ? t : 1.01;
+  }
+  /** A slow hand moves people instead of hurting them. */
+  private nudge(i: number, raw: number) {
+    const w = this.swings[i], h = this.g.player.hands[i], { scaling: s } = this.g; if (w.speed < 0.3 || w.v.x * this.g.player.gaze.x + w.v.z * this.g.player.gaze.z < 0) return;
+    for (const n of this.npcs) {
+      if (n.down || n.r.hold > 0) continue; const t = meet(n.pose, n.scale, w.from, w.to, h.radius); if (!t || t.zone === 'arm') continue; const u = V(w.v.x, 0, w.v.z), l = u.length(); if (l < 0.2) continue; u.divideScalar(l);
+      const want = l * s.rigScale * (n.kind === 'brute' && s.power < 1.5 ? 0.4 : 1.15), now = n.vel.dot(u); if (now < want) n.vel.addScaledVector(u, want - now); n.aware = 1; n.r.trunk.v.addScaledVector(V().copy(UP).cross(u), raw * 9);
+      if (n.state === 'attack' || (l > 0.9 && s.power > 0.5 && n.state === 'chase')) { n.go('stagger'); n.t = 0.2; } if (Math.random() < raw * 9) this.g.haptics.pulse(i, 0.22, 25);
     }
   }
   private gust = [0, 0];
-  /** Only a few may rush in at once; the rest circle and wait for their turn. */
-  may(n: Npc) { return n.kind === 'brute' || this.busy < (this.g.perf.tier ? 3 : 2) * this.g.settings.numbers + 0.5; }
-  private streak(n: Npc, at: Vector3, dir: Vector3, k: number) { if (!n.hostile) return; this.combo++; this.comboT = 2.4; this.g.powers.landed(n, at, dir, k, this.combo); if (this.combo % 5 === 0) this.g.bus.emit('toast', { text: `${this.combo} HITS` }); }
+  /** Only a few may rush in at once; the rest circle and wait for their turn. Between waves of attacks there is a moment to breathe. */
+  may(n: Npc) { return n.kind === 'brute' || this.busy < (this.breath > 0 ? 0.5 : (this.g.perf.tier ? 3 : 2) * this.g.settings.numbers + 0.5); }
+  /** Pressure builds for a while, lets go for a moment, and comes back a little faster. */
+  breath = 0; heat = 0; private press = 0; private calm = 0;
+  private pace(dt: number) {
+    const p = this.g.player; let near = 0; for (const n of this.npcs) if (n.hostile && !n.down && !n.leaving && n.aware > 0 && n.pos.distanceTo(p.pos) < 26) near++;
+    if (!near) { this.calm += dt; if (this.calm > 6) this.heat = this.press = this.breath = 0; return; } this.calm = 0;
+    if (this.breath > 0) { this.breath -= dt; if (this.breath <= 0) { this.press = 0; this.heat = Math.min(1, this.heat + 0.2); } return; }
+    this.press += dt; if (near > 1 && this.press > 9 + this.heat * 5) this.breath = 2.4 - this.heat; else if (p.health < 28 && this.press > 3) this.breath = 2.6;
+  }
+  private streak(n: Npc, at: Vector3, dir: Vector3, k: number) {
+    if (!n.hostile) return; this.combo++; this.comboT = 2.6; this.g.powers.landed(n, at, dir, k, this.combo); if (this.combo % 5) return;
+    this.g.bus.emit('toast', { text: `${this.combo} HITS` }); this.g.bus.emit('finisher', { p: at.clone(), dir: dir.clone(), strength: 1 + this.combo * 0.05, combo: this.combo, power: this.g.powers.type }); this.awe(at, 13 + this.combo * 0.4, 0.45 + Math.min(0.45, this.combo * 0.02));
+  }
+  /** Something no person should be able to do. They stop, stare and back off; some have seen enough. It wears off, and not twice in a row. */
+  awe(at: Vector3, r: number, k: number) {
+    let c = 0; for (const n of this.npcs) {
+      if (!n.hostile || n.down || n.leaving || n.awed > this.clock || n.state === 'leap' || n.pos.distanceTo(at) > r) continue; const own = n.kind === 'brute' ? 0.35 : n.kind === 'shield' || n.kind === 'trooper' ? 0.6 : 1, f = k * own;
+      n.awed = this.clock + 9; n.r.awe = 0.35 + f * (0.7 + Math.random() * 0.7); if (n.state === 'attack' || n.state === 'aim' || n.state === 'throw') { n.go('chase'); n.cool = Math.max(n.cool, 0.6); } c++;
+      if (Math.random() < (f - 0.35) * 0.7 && ['thug', 'runner', 'officer', 'gunner'].includes(n.kind)) { n.go('flee'); n.r.awe = 0.25; }
+    }
+    if (c) this.g.bus.emit('awe', { p: at.clone(), n: c, strength: Math.min(1, k) });
+  }
+  /** Freezes the body that was struck for a moment, and nothing else. The hands and the view never wait. */
+  pause(n: Npc, t: number) { if (n.ragdoll || !n.down) n.r.hold = Math.max(n.r.hold, Math.min(0.14, t)); }
+  /** A blow that throws the hero back. Never in a headset: there only the player moves the view. */
+  shove(v: Vector3) { if (!this.g.vr.active) this.g.player.vel.add(v); }
   /** Both fists held up in front of the face: blows glance off, and one caught early throws the attacker back. */
   private block(raw: number) {
     const { player: p, scaling: s, vr, input } = this.g, [a, b] = p.hands, S = s.rigScale; let on = false;
-    if (vr.active) { const f = V(p.gaze.x, 0, p.gaze.z).normalize(), ok = (h: typeof a) => { const v = h.world.clone().sub(p.eye), z = v.dot(f); return h.tracked && v.y > -0.3 * S && v.y < 0.25 * S && z > 0.06 * S && z < 0.55 * S && h.relVel.length() < 1.6 * S; }; on = ok(a) && ok(b) && a.world.distanceTo(b.world) < 0.42 * S && !input.bothTriggers; } else on = input.block;
+    if (vr.active) { const f = V(p.gaze.x, 0, p.gaze.z).normalize(), ok = (h: typeof a) => { const v = h.world.clone().sub(p.eye), z = v.dot(f); return h.tracked && v.y > -0.3 * S && v.y < 0.25 * S && z > 0.06 * S && z < 0.55 * S && this.swings[h === p.hands[0] ? 0 : 1].speed < 1.6; }; on = ok(a) && ok(b) && a.world.distanceTo(b.world) < 0.42 * S && !input.bothTriggers; } else on = input.block;
     on &&= p.downed <= 0 && !this.g.interact.held(0) && !this.g.interact.held(1); this.guardT = on ? this.guardT + raw : 0; this.guard += ((on ? 1 : 0) - this.guard) * Math.min(1, raw * 18);
   }
   /** What is left of a blow after the guard. dir is the way it travels. */
   glance(dir: Vector3, amount: number) {
     const { player: p, bus, haptics } = this.g; if (this.guard < 0.5 || dir.x * p.gaze.x + dir.z * p.gaze.z > 0.2) return amount; const early = this.guardT < 0.4, at = p.hands[0].world.clone().add(p.hands[1].world).multiplyScalar(0.5);
     haptics.pulse('both', early ? 1 : 0.6, early ? 160 : 60); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), early ? 8 : 3, 0.03, 'metal'); bus.emit('power', { kind: 'parry', p: at, k: 1 }); if (!early) return amount * 0.18;
-    this.g.hitStop = 0.12; this.g.fx.ring(at, 3, 0.25); this.guardT = 1; for (const n of this.npcs) if (n.hostile && !n.down && n.pos.distanceTo(p.pos) < 3.2 + this.g.scaling.radius * 2) this.struck(n, n.pos.clone().sub(p.pos).setY(0.4).normalize(), 6 + this.g.scaling.power * 3, n.pose.p[1], true); return 0;
+    this.g.fx.ring(at, 3, 0.25); this.g.glow.burst(at, 12, 7, 0.16, 0.22, 0xffffff, this.g.powers.def.glow); this.guardT = 1; for (const n of this.npcs) if (n.hostile && !n.down && n.pos.distanceTo(p.pos) < 3.2 + this.g.scaling.radius * 2) this.struck(n, n.pos.clone().sub(p.pos).setY(0.4).normalize(), 6 + this.g.scaling.power * 3, n.pose.p[1].clone(), true, { zone: 'body', k: 1.2, side: 0, hold: 0.11 }); return 0;
   }
   /** A giant's fist pushes a wall of air ahead of it: what stands just out of reach is hit as well. */
-  private airPunch(from: Vector3, dir: Vector3, k: number) {
+  private airPunch(hand: number, from: Vector3, dir: Vector3, k: number, skip: Set<unknown>) {
     const { g } = this, s = g.scaling.power, reach = (2.5 + s * 3.5) * (0.6 + k * 0.5), d = dir.clone().lerp(g.player.gaze, 0.6).normalize(), E = g.scaling.punchEnergy * k * k * g.transform.rageBoost;
     const h = g.phys.ray(from, d, reach, G.STATIC), end = h ? h.t : reach, tip = from.clone().addScaledVector(d, end);
-    if (h && (h.owner?.type === 'structure' || h.owner?.type === 'landmark')) { g.destruct.strike(tip, d, E * 0.55, true); g.bus.emit('impact', { p: tip, energy: E * 0.5, material: h.owner.type === 'structure' ? h.owner.ref.spec.material : h.owner.ref.mat, byPlayer: true }); g.player.shake = Math.min(1, g.player.shake + 0.2 * s); g.haptics.pulse('both', 0.7, 90); }
+    if (h && (h.owner?.type === 'structure' || h.owner?.type === 'landmark')) { g.destruct.strike(tip, d, E * 0.55, true); g.bus.emit('impact', { p: tip, energy: E * 0.5, material: h.owner.type === 'structure' ? h.owner.ref.spec.material : h.owner.ref.mat, byPlayer: true }); g.player.shake = Math.min(1, g.player.shake + 0.2 * s); g.haptics.blow(hand, 0.7, h.owner.type === 'structure' ? h.owner.ref.spec.material : h.owner.ref.mat); g.bus.emit('blow', { hand, p: tip.clone(), dir: d.clone(), strength: k * (0.3 + s * 0.45), energy: E * 0.5, material: h.owner.type === 'structure' ? h.owner.ref.spec.material : h.owner.ref.mat, target: 'solid', ko: false, charge: 0 }); }
+    else g.haptics.pulse(hand, 0.3, 40);
     const inside = (q: Vector3) => { const v = q.clone().sub(from), l = v.length(); return l < end + 1.2 && v.dot(d) > l * 0.72 ? l : -1; };
-    for (const n of this.npcs) { const l = inside(n.pose.p[1]); if (l > 0.9) this.struck(n, d.clone().setY(Math.max(0.2, d.y)).normalize(), (7 + s * 7) * k * (1 - 0.5 * l / (end + 1.2)), n.pose.p[1], true); }
+    for (const n of this.npcs) { if (skip.has(n)) continue; const l = inside(n.pose.p[1]); if (l > 0.25) this.struck(n, d.clone().setY(Math.max(0.2, d.y)).normalize(), (7 + s * 7) * k * (1 - 0.5 * l / (end + 1.2)), n.pose.p[1].clone(), true); }
     for (const q of g.props.near(from, reach + 2)) { if (q.held) continue; const l = inside(q.pos); if (l > 0.9) g.props.hit(q, q.pos.clone(), d, E * 0.18, true); }
     g.fx.dust(from.clone().addScaledVector(d, 0.8), 2, 0.7 + s * 0.4, d.clone().multiplyScalar(4), 'glass', 0xc4c9cc, 0.2); g.fx.ring(tip, 1 + s, 0.25);
   }
-  private punchSpeed(k: number) { const s = this.g.scaling.power; return (s < 1 ? lerp(2.9, 15, s) : lerp(15, 30, s - 1)) * clamp(k, 0.5, 1.3); }
+  private punchSpeed(k: number, hay = 0) { const s = this.g.scaling.power; return (s < 1 ? lerp(2.9, 15, s) : lerp(15, 30, s - 1)) * clamp(k, 0.5, 1.3 + hay * 0.5); }
   slam(at: Vector3, k: number) {
     const s = this.g.scaling.power;
     this.g.ground.crater(at, 1 + s * 1.3 * k, 0.2 + s * 0.22 * k); this.g.props.blast(at, 5 + s * 5, 3 + s * 4, true); this.blast(at, 4 + s * 5, 5 + s * 5);
-    this.g.shock(at, 6 + s * 7, 3 + s * 3, 'slam', true); this.g.fx.dust(at, 6, 2 + s, V(0, 0.4, 0), 'asphalt'); this.g.haptics.pulse('both', 1, 200); this.g.destruct.shatterGlass(at, 6 + s * 5, 14);
-    if (k > 0.7) { const a0 = Math.random() * 6.28, m = 3 + Math.round(s * 1.5); for (let i = 0; i < m; i++) this.g.ground.fissure(at, V(Math.cos(a0 + (i / m) * 6.28), 0, Math.sin(a0 + (i / m) * 6.28)), (5 + s * 7) * k, 0.5 + s * 0.35); this.g.hitStop = 0.06; }
+    this.g.shock(at, 6 + s * 7, 3 + s * 3, 'slam', true); this.g.fx.dust(at, 6, 2 + s, V(0, 0.4, 0), 'asphalt'); this.g.destruct.shatterGlass(at, 6 + s * 5, 14);
+    if (k > 0.7) { const a0 = Math.random() * 6.28, m = 3 + Math.round(s * 1.5); for (let i = 0; i < m; i++) this.g.ground.fissure(at, V(Math.cos(a0 + (i / m) * 6.28), 0, Math.sin(a0 + (i / m) * 6.28)), (5 + s * 7) * k, 0.5 + s * 0.35); }
+    this.g.haptics.blow(0, 0.9 + s * 0.35 * k, 'asphalt'); this.g.haptics.blow(1, 0.9 + s * 0.35 * k, 'asphalt'); this.awe(at, 14 + s * 9, 0.35 + s * 0.2 * k);
     for (const st of this.g.destruct.near(at, 2 + s)) if (st.contains(at, 1.5 + s)) this.g.destruct.damage(st, at, V(0, 1, 0), 0.8 + s * 0.7, true);
   }
   // ------------------------------------------------------------------ taking hits
-  /** dv is the speed the hit would give an average adult. */
-  struck(n: Npc, dir: Vector3, dv: number, at: Vector3, byPlayer: boolean) {
+  /** dv is the speed the hit would give an average adult. blow tells how a fist landed, and makes the body take it before it flies. */
+  struck(n: Npc, dir: Vector3, dv: number, at: Vector3, byPlayer: boolean, blow?: Blow) {
     if (n.state === 'ko' && !n.ragdoll) return;
     // A riot shield turns a frontal blow aside until something heavy enough comes along
     const front = n.kind === 'shield' && !n.down && n.shocked <= 0 && dir.x * Math.sin(n.yaw) + dir.z * Math.cos(n.yaw) > 0.35 && dv < 24; if (front) { this.g.fx.chips(at, dir.clone().multiplyScalar(-3), 5, 0.05, 'metal'); this.g.bus.emit('impact', { p: at.clone(), energy: 3000, material: 'metal', byPlayer: false }); }
-    const eff = dv * KINDS[n.kind].resist * (front ? 0.3 : 1); n.byPlayer = byPlayer; n.aware = 1;
-    n.flinch.addScaledVector(dir, Math.min(9, eff * 2)); n.hp -= eff * (n.hostile ? 5.2 : 1.5);
-    const ko = n.hp <= 0 && n.hostile;
-    this.g.bus.emit('enemyHit', { p: at.clone(), energy: eff, ko: ko && n.state !== 'ko', kind: n.kind });
-    if (eff > 1.8 || ko || n.ragdoll) this.knock(n, dir.clone().multiplyScalar(eff).add(V(0, eff > 5 ? clamp(eff * 0.28, 1, 7) : 0, 0)), at);
-    else { if (n.state !== 'leap') n.go(n.hostile ? 'stagger' : 'flee'); n.vel.addScaledVector(dir, eff); }
-    if (ko && n.ko === 0) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); this.g.transform.addRage(0.05); if (n.kind === 'brute' || this.combo > 6) for (const q of this.npcs) if ((q.kind === 'thug' || q.kind === 'runner') && !q.down && q.pos.distanceTo(n.pos) < 18 && Math.random() < 0.35) q.go('flee'); } // seeing their best man fall is enough for some
+    const eff = dv * KINDS[n.kind].resist * (front ? 0.3 : 1), where = !blow || front ? 1 : blow.zone === 'head' ? 1.15 : blow.zone === 'arm' || blow.zone === 'leg' ? 0.85 : 1; n.byPlayer = byPlayer; n.aware = 1;
+    n.hp -= (eff + (blow?.extra ?? 0) * KINDS[n.kind].resist * (front ? 0.3 : 1)) * where * (n.hostile ? 5.2 : 1.5); const ko = n.hp <= 0 && n.hostile, fresh = ko && n.ko === 0, soft = n.kind === 'brute' ? 0.7 : 1;
+    if (!n.down) n.r.take(front ? 'arm' : blow?.zone ?? 'body', dir, blow ? blow.k : Math.min(1.4, eff / 8), blow?.side ?? 0, soft * (front ? 0.5 : 1));
+    this.g.bus.emit('enemyHit', { p: at.clone(), energy: eff, ko: fresh, kind: n.kind });
+    const vel = dir.clone().multiplyScalar(eff); vel.y += eff > 5 ? clamp(eff * 0.28, 1, 7) : 0;
+    if (n.kind === 'brute' && fresh && !n.ragdoll && !n.down && eff < 9 && n.state !== 'leap') { n.go('stagger'); n.r.reel = 0.75; n.r.drop = vel; n.r.hold = blow?.hold ?? 0; } // a big man takes a moment to find out he has lost
+    else if (n.r.reel > 0 && n.r.drop && !n.ragdoll && eff < 9) n.r.drop.add(vel);
+    else if (eff > 1.8 || ko || n.ragdoll) {
+      n.r.reel = 0; n.r.drop = null;
+      if (blow && blow.hold > 0) { const L = n.r.launch, spin = clamp(blow.side * eff * 0.8, -14, 14); if (L) { L.vel.addScaledVector(vel, 0.6); L.spin = clamp(L.spin + spin, -16, 16); } else n.r.launch = { vel, at: at.clone(), spin }; n.r.hold = Math.min(0.14, Math.max(n.r.hold, blow.hold)); if (!n.down) n.go('stagger'); }
+      else { n.r.launch = null; n.r.hold = 0; this.knock(n, vel, at); }
+    } else { if (n.state !== 'leap') n.go(n.hostile ? 'stagger' : 'flee'); n.vel.addScaledVector(dir, eff); if (blow) n.r.hold = Math.max(n.r.hold, blow.hold * 0.7); }
+    if (fresh) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); this.g.transform.addRage(0.05); if (n.kind === 'brute' || this.combo > 6) for (const q of this.npcs) if ((q.kind === 'thug' || q.kind === 'runner') && !q.down && q.pos.distanceTo(n.pos) < 18 && Math.random() < 0.35) q.go('flee'); } // seeing their best man fall is enough for some
+  }
+  /** The moment after the hit has held: now it flies. */
+  private release(n: Npc) {
+    const L = n.r.launch; n.r.launch = null; n.r.hold = 0; if (!L) return; this.knock(n, L.vel, L.at); if (n.ragdoll && Math.abs(L.spin) > 1) n.ragdoll.spin(L.spin);
   }
   knock(n: Npc, vel: Vector3, at?: Vector3) { this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
   blast(c: Vector3, r: number, dv: number) {
@@ -156,16 +256,26 @@ export class CombatSystem {
     for (const [a, b] of [[c.a, c.b], [c.b, c.a]] as const) {
       if (a.type === 'ragdoll' && a.part < 3) {
         const n = a.ref as Npc, r = n.ragdoll, bd = r?.bodies[a.part]; if (!r || !bd || r.numb > 0 || c.speed < 3.5) continue;
-        if (a.part === 2) r.stun = Math.max(r.stun, Math.min(1.2, c.speed * 0.09)); const v = this.g.phys.preVel.get(bd.handle), sp = c.speed; if (sp < 6 || !v) continue; r.numb = 0.15;
+        if (a.part === 2) r.stun = Math.max(r.stun, Math.min(1.2, c.speed * 0.09)); const v = this.g.phys.preVel.get(bd.handle), sp = c.speed; if (sp < 6 || !v) continue; r.numb = 0.15; const go = v.clone(), dir = go.clone().normalize();
         this.g.bus.emit('debrisHit', { p: n.pose.p[1].clone(), energy: 60 * sp * sp, material: 'flesh' });
         if (n.hostile && n.byPlayer) { n.hp -= sp * 1.6; if (n.hp <= 0 && !n.ko) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); } }
-        if (b.type === 'structure' && sp > 8) this.g.destruct.strike(n.pose.p[1].clone(), v.clone().normalize(), 45 * sp * sp * 6, n.byPlayer);
-        if (b.type === 'npc') this.struck(b.ref, v.clone().normalize(), sp * 0.6, n.pose.p[1], n.byPlayer);
+        if (b.type === 'structure' || b.type === 'landmark') this.splat(n, go, dir, sp, b.type === 'structure' ? b.ref.spec.material : b.ref.mat);
+        else if (b.type === 'prop') { const q = b.ref as Prop; if (sp > 7 && !q.held) { this.g.props.hit(q, n.pose.p[1].clone().addScaledVector(dir, 0.3), dir, 75 * n.scale ** 3 * sp * sp, n.byPlayer); if (q.type.mass > 150) this.g.bus.emit('splat', { p: n.pose.p[1].clone(), dir, strength: clamp(sp / 20, 0.3, 1.5), speed: sp, material: q.type.mat, through: false }); } }
+        else if (b.type === 'npc' && b.ref !== n) { this.struck(b.ref, dir.clone().setY(Math.max(dir.y, 0.15)).normalize(), sp * 0.7 * n.scale, n.pose.p[1].clone(), n.byPlayer); this.g.bus.emit('splat', { p: n.pose.p[1].clone(), dir, strength: clamp(sp / 20, 0.3, 1.5), speed: sp, material: 'flesh', through: false }); }
       }
       if (a.type === 'shard' && (b.type === 'npc' || (b.type === 'ragdoll' && b.ref.ragdoll?.numb <= 0))) { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle); if (v && c.speed > 4) { if (b.type === 'ragdoll') b.ref.ragdoll.numb = 0.15; this.struck(b.ref, v.clone().normalize(), clamp((c.speed * 2 * d.mass) / (d.mass + 80), 0, 22), V().copy(d.body.translation()), true); } }
       if (a.type === 'shard' && (b.type === 'ground' || b.type === 'structure')) { const d = a.ref, sp = c.speed; if (sp > 3) { const p = V().copy(d.body.translation()); this.g.bus.emit('debrisHit', { p, energy: c.energy, material: d.mat }); if (sp > 7 && d.area > 0.8) this.g.fx.dust(p, 1, 0.9, V(0, 0.3, 0), d.mat); this.g.destruct.landed(d, c.energy); } }
       if (a.type === 'block' && b.type === 'npc') this.struck(b.ref, V(0, -0.2, 1), 12, (b.ref as Npc).pos, false);
     }
+  }
+
+  /** A body driven into a wall. Slow enough and it folds against it and slides down; fast enough and it goes straight through. */
+  private splat(n: Npc, v: Vector3, dir: Vector3, sp: number, mat: Mat) {
+    const r = n.ragdoll!, at = n.pose.p[1].clone().addScaledVector(dir, 0.2), { destruct, fx, bus } = this.g, hard = sp > 17; if (sp < 8) return;
+    const broke = destruct.strike(at, dir, 820 * n.scale ** 3 * sp * sp * (hard ? 1.6 : 0.4), n.byPlayer, hard ? 1.05 * n.scale : 0) > 0 && hard; fx.dust(at, broke ? 7 : 3, broke ? 1.6 : 0.9, dir.clone().multiplyScalar(broke ? 3 : -1), mat); fx.chips(at, dir.clone().multiplyScalar(broke ? 4 : -4), broke ? 12 : 6, 0.07, mat);
+    bus.emit('splat', { p: at, dir, strength: clamp(sp / 20, 0.3, 1.6), speed: sp, material: mat, through: broke });
+    if (broke) { for (const b of r.bodies) b.setLinvel({ x: v.x * 0.62, y: v.y * 0.62, z: v.z * 0.62 }, true); r.numb = 0.1; } // the hole is there now, so it carries on
+    else { for (const b of r.bodies) { b.setLinvel({ x: v.x * 0.02, y: Math.min(0, v.y * 0.2), z: v.z * 0.02 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); } r.stun = Math.max(r.stun, 0.5); n.r.hold = 0.12; r.numb = 0.3; } // pinned for a moment before it slides off
   }
 
   // ------------------------------------------------------------------ ranged
@@ -187,29 +297,36 @@ export class CombatSystem {
   }
 
   // ------------------------------------------------------------------ frame
+  /** Arriving somewhere else is not a swing. */
+  hush() { for (const w of this.swings) w.reset(); }
   /** Strikes run before the physics step so the hit lands in the same frame. */
-  /** Becoming another hero moves both hands at once, which must not count as a blow. */
-  private size = 1; private mute = 0;
-  hush() { this.mute = 0.2; }
-  pre(raw: number) { this.comboT -= raw; if (this.comboT <= 0) this.combo = 0; this.block(raw); const S = this.g.scaling.scale; if (Math.abs(S - this.size) > 0.12 * this.size) this.mute = 0.3; this.size = S; this.mute -= raw; if (this.mute <= 0) this.fists(raw); this.g.clap.detect(raw); }
+  pre(raw: number) { this.comboT -= raw; if (this.comboT <= 0) this.combo = 0; this.g.haptics.update(raw); this.follow(raw); this.block(raw); this.fists(raw); this.g.clap.detect(raw); }
   update(dt: number) {
     const { player: p, ragdolls } = this.g;
-    this.linePts.length = 0; this.busy = 0; for (const n of this.npcs) if (n.state === 'attack' || n.state === 'charge' || n.state === 'leap') this.busy++; this.director(dt); ragdolls.update();
+    this.linePts.length = 0; this.busy = 0; for (const n of this.npcs) if (n.state === 'attack' || n.state === 'charge' || n.state === 'leap') this.busy++; this.pace(dt); this.director(dt); ragdolls.update();
     for (const n of [...this.npcs]) {
       n.shocked = Math.max(0, n.shocked - dt); if (n.burn > 0) this.scorch(n, dt);
       const d = n.pos.distanceTo(p.pos); n.far = d > 45;
       if (n.ragdoll) { const c = n.pose.p[0]; n.pos.set(c.x, c.y - 0.2, c.z); }
+      if (n.r.hold > 0) { // the hit still holds it: nothing moves but the shudder
+        n.r.hold -= dt; if (n.ragdoll) for (const b of n.ragdoll.bodies) { b.setLinvel(ZERO, true); b.setAngvel(ZERO, true); } else { poseNpc(n, 1e-6); n.r.apply(n, dt); }
+        if (n.r.hold <= 0) this.release(n); this.bodyOf(n, d); continue;
+      }
+      if (n.r.reel > 0 && !n.down) { // out on his feet
+        n.t += dt; n.r.reel -= dt; n.vel.multiplyScalar(Math.exp(-3 * dt)); if (n.r.drop) this.g.ai.move(n, n.r.drop.clone().setY(0).normalize(), 1.1, n.yaw, dt); poseNpc(n, dt); n.r.apply(n, dt);
+        if (n.r.reel <= 0) { const v = n.r.drop; n.r.drop = null; if (v) this.knock(n, v.setY(0).setLength(clamp(v.length(), 1.6, 3.2)), n.pose.p[2].clone()); } this.bodyOf(n, d); continue;
+      }
       if (n.state === 'ragdoll') {
         n.t += dt; const held = this.g.interact.held(0)?.ref === n || this.g.interact.held(1)?.ref === n;
         const r = n.ragdoll;
         if (r && !held) { if (r.standing || n.t > 12) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
-        if (!n.ragdoll && !(n.state as string === 'getup')) this.beginGetup(n);
-      } else if (n.state === 'ko') { n.t += dt; if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
+        if (!n.ragdoll && (n.state as string) === 'ragdoll') { if (n.hostile && n.hp <= 0) n.go('ko'); else this.beginGetup(n); } // its body was needed elsewhere: the beaten stay beaten
+      } else if (n.state === 'ko') { n.t += dt; if (!n.ragdoll && n.t < 5) this.sag(n, dt); if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
       else if (n.state === 'getup') {
-        n.t += dt; const k = smooth(0, 1, n.t / n.blend), f = n.from!; poseNpc(n, dt);
+        n.t += dt; const k = smooth(0, 1, n.t / n.blend), f = n.from!; poseNpc(n, dt); n.r.apply(n, dt);
         n.pose.p.forEach((q, i) => { q.lerpVectors(f.p[i], q.clone(), k); n.pose.q[i].slerpQuaternions(f.q[i], n.pose.q[i].clone(), k); });
-        if (n.t > n.blend) { n.from = null; if (n.hostile) { n.go('chase'); n.cool = 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
-      } else { if (n.hostile) this.g.ai.update(n, dt); else this.g.people.think(n, dt, d); poseNpc(n, dt); }
+        if (n.t > n.blend) { n.from = null; if (n.hostile) { n.go('chase'); n.cool = 1; n.dazed = n.hp < KINDS[n.kind].hp * 0.6 ? 1.6 : 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
+      } else { if (n.hostile) this.g.ai.update(n, dt); else this.g.people.think(n, dt, d); poseNpc(n, dt); n.r.apply(n, dt); }
       this.bodyOf(n, d);
       if (n.gone || (n.hostile && d > 240)) { ragdolls.stop(n); if (n.body) this.g.phys.removeBody(n.body); this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
     }
@@ -228,6 +345,11 @@ export class CombatSystem {
     for (const [, q] of this.order) if (q.kind === 'leaper' && pk < 10) { const c = q.pose.q[1]; this.packs.setMatrixAt(pk++, this.mt.compose(V(0, 0.18, 0.2).multiplyScalar(q.scale).applyQuaternion(c).add(q.pose.p[1]), c, this.ts.setScalar(q.scale))); } this.packs.count = pk; this.packs.instanceMatrix.needsUpdate = true;
     this.shields.count = sh; this.tubes.count = tu; this.shields.instanceMatrix.needsUpdate = this.tubes.instanceMatrix.needsUpdate = true;
   }
+  /** Someone knocked out whose body had to be given up in mid air still comes down. */
+  private sag(n: Npc, dt: number) {
+    const y = this.g.ground.heightAt(n.pose.p[0].x, n.pose.p[0].z); let low = 9; for (const p of n.pose.p) low = Math.min(low, p.y - y); if (low < 0.14) { for (let i = 0; i < n.pose.p.length; i++) { const p = n.pose.p[i], top = y + 0.16; if (p.y > top) p.y += (top - p.y) * Math.min(1, dt * 5); } return; }
+    n.vy = Math.max(-12, Math.min(0, n.vy) - 14 * dt); const f = Math.max(-low + 0.13, n.vy * dt); for (const p of n.pose.p) p.y += f;
+  }
   private mt = new Matrix4(); private tq = new Quaternion(); private ts = V();
   /** Flames eat at whoever is on fire. Civilians beat them out and only get a fright. */
   private scorch(n: Npc, dt: number) {
@@ -236,7 +358,7 @@ export class CombatSystem {
   }
   /** Standing people near the player get a capsule so fists, cars and debris can touch them. */
   private bodyOf(n: Npc, d: number) {
-    const { world } = this.g.phys, need = d < 40 && !n.down;
+    const { world } = this.g.phys, need = d < 40 && !n.down && n.state !== 'ko';
     if (need && !n.body) { const h = 1.72 * n.scale, r = 0.24 * n.scale; n.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(n.pos.x, n.pos.y + h / 2, n.pos.z)); this.g.phys.own(world.createCollider(RAPIER.ColliderDesc.capsule(h / 2 - r, r).setCollisionGroups(GROUPS.npc), n.body), { type: 'npc', ref: n }); }
     else if (!need && n.body) { this.g.phys.removeBody(n.body); n.body = null; }
     n.body?.setNextKinematicTranslation({ x: n.pos.x, y: n.pos.y + 0.86 * n.scale, z: n.pos.z });
@@ -247,7 +369,7 @@ export class CombatSystem {
     this.camps.forEach((c, i) => {
       const d = c.p.distanceTo(p), mine = this.npcs.filter((n) => n.squad === i && n.state !== 'ko');
       if (c.active && !mine.length) { c.active = false; c.cool = 80; }
-      if (!c.active) { c.cool -= dt; if (d < 75 && d > 18 && c.cool <= 0 && this.hostiles.length + c.kinds.length <= this.maxEnemies + 2) { c.active = true; c.kinds.forEach((k, j) => this.spawn(k, c.p.x + Math.cos(j * 1.7) * 2.6, c.p.z + Math.sin(j * 1.7) * 2.6, i)); } }
+      if (!c.active) { c.cool -= dt; if (d < 78 && d > 18 && c.cool <= 0 && this.hostiles.length + c.kinds.length <= this.maxEnemies + 2 && (d > 64 || !this.sees(c.p))) { c.active = true; c.kinds.forEach((k, j) => { const q = this.clear(c.p.x + Math.cos(j * 1.7) * 2.6, c.p.z + Math.sin(j * 1.7) * 2.6); this.spawn(k, q.x, q.z, i); }); } }
     });
   }
 }

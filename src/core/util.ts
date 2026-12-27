@@ -75,6 +75,18 @@ export interface GameEvents {
   ko: { kind: string };
   siren: { p: Vector3 };
   power: { kind: string; p: Vector3; k: number };
+  /** A fist, or the wave of air in front of one, met something. strength 1 is a good punch, about 3 the best there is; dir is the way it travels. */
+  blow: { hand: number; p: Vector3; dir: Vector3; strength: number; energy: number; material: Mat; target: 'person' | 'solid' | 'prop' | 'shard'; zone?: 'head' | 'body' | 'hips' | 'arm' | 'leg'; ko: boolean; charge: number };
+  /** A body was driven into a wall, a car or another person. through: the wall gave way and it kept going. */
+  splat: { p: Vector3; dir: Vector3; strength: number; speed: number; material: Mat; through: boolean };
+  /** Every fifth blow in a row. */
+  finisher: { p: Vector3; dir: Vector3; strength: number; combo: number; power: string };
+  /** An enemy drew back to strike. The blow comes `wait` seconds later. */
+  windup: { p: Vector3; kind: string; wait: number };
+  /** A fist or a power reached full charge. */
+  charged: { hand: number; p: Vector3; power: string; strength: number };
+  /** Enemies stop dead at the sight of something enormous. n of them, strength 0 to 1. */
+  awe: { p: Vector3; n: number; strength: number };
 }
 export type Mat = 'concrete' | 'brick' | 'wood' | 'metal' | 'glass' | 'asphalt' | 'flesh' | 'dirt';
 
