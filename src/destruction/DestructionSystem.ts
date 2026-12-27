@@ -143,7 +143,7 @@ export class DestructionSystem {
   private rebuildCols(p: Panel) {
     for (const c of p.cols) this.g.phys.removeCollider(c);
     p.cols.length = 0;
-    if (p.kind === 'slab' && p.frac < 0.75) { const a = p.o, b = p.o.clone().addScaledVector(p.u, p.w).addScaledVector(p.v, p.h); this.unsettle(p.s, Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z), a.y - 0.4, a.y + 2.8); }
+    if (p.kind === 'slab' && p.frac < 0.99) { const a = p.o, b = p.o.clone().addScaledVector(p.u, p.w).addScaledVector(p.v, p.h); this.unsettle(p.s, Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z), a.y - 0.4, a.y + 2.8, true, (u) => { const x = (u.x - p.o.x) * p.u.x + (u.z - p.o.z) * p.u.z, y = (u.x - p.o.x) * p.v.x + (u.z - p.o.z) * p.v.z; return !!p.shards?.some((s) => s.alive && inside(s.pts, x, y)); }); }
     else if (p.kind === 'wall' && p.state === 'gone' && p.floor) { const a = p.o, b = p.o.clone().addScaledVector(p.u, p.w); this.unsettle(p.s, Math.min(a.x, b.x) - 0.5, Math.max(a.x, b.x) + 0.5, Math.min(a.z, b.z) - 0.5, Math.max(a.z, b.z) + 0.5, a.y + 0.8, a.y + p.h + 0.8, false); } // pieces that had come to lie on its broken top
     if (p.state === 'gone' || !p.shards) return;
     const nx = Math.max(2, Math.round(p.w / 0.9)), ny = Math.max(2, Math.round(p.h / 0.9)), dx = p.w / nx, dy = p.h / ny;
@@ -391,10 +391,11 @@ export class DestructionSystem {
     this.rubble.push({ r: o.ref.range, x: o.p.x, y: o.p.y, z: o.p.z, on: o.on?.type === 'structure' ? o.on.ref : null, area: o.size * o.size, half: o.half });
   }
   /** Rubble lying on a floor that has just gone falls with it. */
-  unsettle(s: Structure, x0: number, x1: number, z0: number, z1: number, y0: number, y1 = 1e9, props = true) {
+  unsettle(s: Structure, x0: number, x1: number, z0: number, z1: number, y0: number, y1 = 1e9, props = true, held?: (u: Rubble) => boolean) {
     const sm = this.g.shards, S = s.spec; if (props) this.dropProps(s, Math.max(x0, S.x - s.w / 2 - 1), Math.min(x1, S.x + s.w / 2 + 1), Math.max(z0, S.z - s.d / 2 - 1), Math.min(z1, S.z + s.d / 2 + 1), y0 - 0.6, y1);
     for (let i = this.rubble.length - 1; i >= 0; i--) {
-      const u = this.rubble[i]; if (u.on !== s || u.x < x0 || u.x > x1 || u.z < z0 || u.z > z1 || u.y < y0 || u.y > y1 || !u.r.count) continue;
+      const u = this.rubble[i]; if (u.on !== s && (u.on || u.heap || u.y < S.y + 1.5 || Math.abs(u.x - S.x) > s.w / 2 + 1.5 || Math.abs(u.z - S.z) > s.d / 2 + 1.5)) continue; // a piece hanging over its edge belongs to it too
+      if (u.x < x0 || u.x > x1 || u.z < z0 || u.z > z1 || u.y < y0 || u.y > y1 || !u.r.count || held?.(u)) continue;
       const slot = sm.slotsLeft > 200 ? sm.takeSlot() : -1; this.rubble[i] = this.rubble[this.rubble.length - 1]; this.rubble.pop(); if (slot < 0) { sm.free(u.r); continue; }
       sm.loosen(u.r, slot, u); this.loose.add(u, V(0, -1, 0), V(this.rng.range(-2, 2), 0, this.rng.range(-2, 2)), UP, u.half, u.area, { range: u.r, slot }); sm.setBody(slot, u, ID);
     }

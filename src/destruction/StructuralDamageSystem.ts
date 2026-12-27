@@ -344,7 +344,8 @@ export class StructuralDamageSystem {
     for (let i = this.blocks.length - 1; i >= 0; i--) {
       const b = this.blocks[i]; if (dt <= 0) continue; b.age += dt;
       const t = b.body.translation(), v = b.body.linvel(); b.still = Math.hypot(v.x, v.y, v.z) < 0.7 ? b.still + dt : 0;
-      if (t.y < -6) { this.remove(b); this.blocks.splice(i, 1); continue; }
+      if (t.y + (b.parts ? 0 : ((b.lo + b.hi) * b.s.spec.fh) / 2 - b.h / 2) < -8) { // the storeys that are left, not the middle of what it was
+        this.remove(b); this.blocks.splice(i, 1); continue; }
       if (!b.parts && !b.hit && b.was.y < -2 && v.y > b.was.y * 0.5) b.hit = b.was.clone(); // stopped by whatever lay in its way: a heap, a car, the section below
       const stuck = b.age > 0.4 && b.still > 0.3; // nothing this heavy comes to rest in one piece
       if (b.parts) { if (b.broken || stuck || b.age > 14) { this.scatter(b); this.blocks.splice(i, 1); continue; } }
