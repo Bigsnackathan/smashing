@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Matrix4, MeshStandardMaterial, Euler, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Matrix4, MeshStandardMaterial, Euler, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { Rng, V, clamp, type Mat } from '../core/util';
 
 export interface PropType {
@@ -249,14 +249,28 @@ export function makePropTypes(): Record<string, PropType> {
   return t;
 }
 
-/** Pushes vertices inwards around an impact, giving each wreck its own dents. All in the prop's local space. */
-export function dent(g: BufferGeometry, p: Vector3, dir: Vector3, r: number, depth: number) {
-  const a = g.attributes.position, v = new Vector3();
-  for (let i = 0; i < a.count; i++) {
-    v.set(a.getX(i), a.getY(i), a.getZ(i)); const d = v.distanceTo(p);
-    if (d > r) continue;
-    const k = (1 - d / r) ** 1.4 * depth * (0.7 + 0.6 * Math.abs(Math.sin(v.x * 17 + v.y * 23 + v.z * 13)));
-    a.setXYZ(i, v.x + dir.x * k, Math.max(0.05, v.y + dir.y * k), v.z + dir.z * k);
+/** One blow to a hull, in the prop's own space. */
+export interface Dent { p: Vector3; dir: Vector3; r: number; depth: number }
+let bent = new Uint8Array(0);
+/**
+ * Pushes vertices inwards around each impact, giving every wreck its own dents. Only the triangles that moved get new normals
+ * and only that stretch of the buffers goes back to the graphics chip: the rest of the car has not changed.
+ */
+export function dent(g: BufferGeometry, blows: readonly Dent[]) {
+  const pos = g.attributes.position as BufferAttribute, nor = g.attributes.normal as BufferAttribute, P = pos.array as Float32Array, N = nor.array as Float32Array, tris = P.length / 9;
+  if (bent.length < tris) bent = new Uint8Array(tris); else bent.fill(0, 0, tris);
+  let lo = tris, hi = -1;
+  for (const { p, dir, r, depth } of blows) for (let i = 0; i < P.length; i += 3) {
+    const x = P[i], y = P[i + 1], z = P[i + 2], dx = x - p.x, dy = y - p.y, dz = z - p.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > r * r) continue;
+    const k = (1 - Math.sqrt(d2) / r) ** 1.4 * depth * (0.7 + 0.6 * Math.abs(Math.sin(x * 17 + y * 23 + z * 13)));
+    P[i] = x + dir.x * k; P[i + 1] = Math.max(0.05, y + dir.y * k); P[i + 2] = z + dir.z * k;
+    const t = (i / 9) | 0; bent[t] = 1; if (t < lo) lo = t; if (t > hi) hi = t;
   }
-  a.needsUpdate = true; g.computeVertexNormals();
+  if (hi < 0) return;
+  for (let t = lo; t <= hi; t++) {
+    if (!bent[t]) continue; const i = t * 9, ax = P[i + 6] - P[i + 3], ay = P[i + 7] - P[i + 4], az = P[i + 8] - P[i + 5], bx = P[i] - P[i + 3], by = P[i + 1] - P[i + 4], bz = P[i + 2] - P[i + 5];
+    let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
+    for (let k = i; k < i + 9; k += 3) { N[k] = x; N[k + 1] = y; N[k + 2] = z; }
+  }
+  for (const a of [pos, nor]) { a.addUpdateRange(lo * 9, (hi - lo + 1) * 9); a.needsUpdate = true; }
 }

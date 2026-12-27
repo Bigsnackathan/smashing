@@ -45,7 +45,16 @@ export class World<O = any> {
   async start(gravity = -9.81, iterations = 4) {
     await RAPIER.init();
     this.world = new RAPIER.World({ x: 0, y: gravity, z: 0 }); this.world.numSolverIterations = iterations;
-    this.events = new RAPIER.EventQueue(true);
+    this.events = new RAPIER.EventQueue(true); this.quiet();
+  }
+  /**
+   * After every step, and after every body taken out, Rapier 0.21 asks each body, collider and joint in the world whether a
+   * soft body has made or torn it: thousands of calls into the solver a frame, for a feature this engine does not use.
+   * Everything made or removed here goes through createX/removeX, and those keep the books on their own.
+   */
+  private quiet() {
+    const w = this.world as unknown as { mapNewSoftBodies?(): void; colliders: { unmapRemovedColliders?(): void } }, idle = () => {};
+    if (w.mapNewSoftBodies) w.mapNewSoftBodies = idle; if (w.colliders.unmapRemovedColliders) w.colliders.unmapRemovedColliders = idle;
   }
   get gravity() { return -this.world.gravity.y; }
 

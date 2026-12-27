@@ -484,7 +484,7 @@ export class DestructionSystem {
       for (const q of slab.panels) if (q.state !== 'gone' && panelDist(q, p) < R) hit.push(q);
     }
     // The nearest walls break now. A blast big enough to take a whole face runs outwards over the next frames, which is also what it can afford.
-    const now = this.g.perf.tier ? 24 : 5, cut = this.cut; cut.n = cut.area = 0; if (hit.length > now) { hit.sort((x, y) => panelDist(x, p) - panelDist(y, p)); for (const q of hit.splice(now)) this.spread.push({ q, p: p.clone(), dir: dir.clone(), R, byPlayer }); }
+    const now = this.g.perf.tier ? 24 : Math.max(2, 7 - this.broke), cut = this.cut; cut.n = cut.area = 0; if (hit.length > now) { hit.sort((x, y) => panelDist(x, p) - panelDist(y, p)); for (const q of hit.splice(now)) this.spread.push({ q, p: p.clone(), dir: dir.clone(), R, byPlayer }); }
     for (const q of hit) this.breach(q, p, dir, R); this.broke += hit.length;
     const loose = cut.n, area = cut.area;
     if (hit.length) this.edges.add(s);

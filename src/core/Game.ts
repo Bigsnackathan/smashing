@@ -104,7 +104,7 @@ export class Game {
   private warmUp() {
     const p = this.player.pos.clone(), at = V(p.x, 420, p.z), slabs = this.destruct.debris;
     this.destruct.loosePlate(at, V(1, 0, 0), V(0, 1, 0), V(0, 0, 1), 9, 9, 0.3, 0, 0, 'concrete', [1, 1, 1], 14, V(), 1, 1);
-    this.fx.dust(at, 1, 1, V(), 'concrete'); this.fx.ring(at, 1, 0.1);
+    this.fx.dust(at, 1, 1, V(), 'concrete'); this.fx.ring(at, 1, 0.1); this.props.warm(); this.ground.warm();
     for (let i = 0; i < 70; i++) { this.update(1 / 72); this.destruct.update(0); }
     for (const d of slabs) { this.shards.free(d.range); this.shards.freeSlot(d.slot); this.phys.removeBody(d.body); }
     slabs.length = 0; for (const o of this.destruct.loose.pieces.splice(0)) this.destruct.loose.onLost(o); this.shards.flush(); this.time = 0; this.player.teleport(p.x, p.y, p.z);
@@ -166,7 +166,7 @@ export class Game {
     this.world.update(raw); this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.response.update(dt); this.clap.update(dt);
     const n = dt > 1 / 45 ? 2 : 1;
     for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat, this.destruct]) if (this.phys.live(c)) s.contact(c); }
-    this.props.update(dt, raw); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.react.update(dt); this.cityView.update(dt);
+    this.props.update(dt); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.react.update(dt); this.cityView.update(dt);
     this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
     this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.input.clearEdges();
   }
