@@ -29,7 +29,7 @@ export class Npc {
   pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; readonly scale: number; look: Look; pose: Pose = newPose();
   phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
   target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
-  leaving = false; /** The push of recent blows, still working its way through the body. */ readonly flinch = V(); /** Where to hide while the gun cools down. */ cover: Vector3 | null = null; vy = 0; jink = 0; burst = 0; burn = 0; shocked = 0; thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
+  leaving = false; /** The push of recent blows, still working its way through the body. */ readonly flinch = V(); /** Where to hide while the gun cools down. */ cover: Vector3 | null = null; vy = 0; /** Standing on something above the street. */ high = false; jink = 0; burst = 0; burn = 0; shocked = 0; thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
   constructor(readonly kind: NpcKind) {
     const k = KINDS[kind]; this.hp = k.hp; this.scale = k.scale * (kind === 'civilian' ? rng.range(0.93, 1.07) : 1);
     const o: Outfit = kind === 'civilian' ? rng.pick(['shirt', 'tee', 'tee', 'suit', 'casual', 'casual', 'office'] as Outfit[]) : kind === 'brute' ? 'brute' : kind === 'thug' || kind === 'runner' ? 'thug' : 'soldier', f = OUTFITS[o], one = () => new Color(1, 1, 1).multiplyScalar(rng.range(0.8, 1.05));

@@ -6,7 +6,7 @@ import { G, GROUPS } from '../physics/PhysicsSystem';
 import { PIVOT } from './HumanoidRenderer';
 import { KINDS, type Npc } from './Npc';
 
-const BODY = humanoid(PIVOT);
+const BODY = humanoid(PIVOT), DOWN = { x: 0, y: -1, z: 0 };
 /** A person handed over to physics. How the body behaves is Physx-1's job; this ties it to one character. */
 export class Ragdoll extends Doll {
   /** Seconds before another knock counts, so sliding along a wall is one hit and not twenty. */
@@ -42,8 +42,24 @@ export class RagdollSystem {
       r.will = n.state === 'ko' || (n.hostile && n.hp <= 0) ? 0 : clamp(0.55 + (0.45 * n.hp) / KINDS[n.kind].hp, 0.5, 1); r.update(dt);
     }
   }
+  /**
+   * Height of the floor under someone on their feet. Whoever got up on a roof or a bridge stays there until he walks off
+   * the edge, and then he falls.
+   */
+  footing(n: Npc, dt: number) {
+    const low = this.g.ground.heightAt(n.pos.x, n.pos.z); if (!n.high) return low;
+    const y = n.pos.y, h = this.g.phys.ray({ x: n.pos.x, y: y + 0.9, z: n.pos.z }, DOWN, 1.5, G.STATIC), top = h ? Math.max(low, y + 0.9 - h.t) : low;
+    if (h && y - top < 0.5) { n.vy = 0; n.high = top > low + 0.3; return top; }
+    n.vy -= this.g.phys.gravity * dt; const to = y + n.vy * dt; if (to > low) return to; const v = -n.vy; n.vy = 0; n.high = false; if (v > 6) { n.pos.y = low; this.g.combat.knock(n, n.vel.clone().setY(-1)); } return low;
+  }
+  /** What a body lies on: a roof counts, not just the street under it. */
+  under(n: Npc, x: number, y: number, z: number) { const low = this.g.ground.heightAt(x, z), h = this.g.phys.ray({ x, y: y + 0.2, z }, DOWN, 2.2, G.STATIC), top = h ? y + 0.2 - h.t : low; n.vy = 0; n.high = top > low + 0.4; return n.high ? top : low; }
   /** Reads the simulated pose back for drawing. */
   update() {
-    for (const r of [...this.list]) { const P = r.npc.pose; r.write(P); if (P.p[0].y < -6 || !Number.isFinite(P.p[0].x)) { r.npc.gone = true; this.stop(r.npc); } }
+    for (const r of [...this.list]) {
+      const P = r.npc.pose; r.write(P); const p = P.p[0]; if (!(p.y > -6) || !Number.isFinite(p.x + p.z)) { r.npc.gone = true; this.stop(r.npc); continue; }
+      const low = this.g.ground.cut(p.x, p.z); let gap = low - p.y > 0.3 ? low - p.y : 0; if (p.y > -4 && p.y - low < 1.3 * r.scale) for (const q of P.p) { const d = this.g.ground.cut(q.x, q.z) - q.y; if (d > 0.5) gap = Math.max(gap, d); }
+      if (gap && p.y > -4) for (const b of r.bodies) { const t = b.translation(), v = b.linvel(); b.setTranslation({ x: t.x, y: t.y + gap + 0.2, z: t.z }, true); b.setLinvel({ x: v.x * 0.5, y: Math.max(0, v.y), z: v.z * 0.5 }, true); } // slipped through the thin skin of a hill
+    }
   }
 }

@@ -150,7 +150,7 @@ export class CombatSystem {
   thrown(n: Npc, v: Vector3) { if (!n.ragdoll) return; n.thrown = true; n.byPlayer = true; for (const b of n.ragdoll.bodies) { b.setLinvel(v, true); for (let k = 0; k < b.numColliders(); k++) b.collider(k).setCollisionGroups(GROUPS.ragdoll); } }
   beginGetup(n: Npc) {
     n.from = newPose(); n.pose.p.forEach((p, i) => { n.from!.p[i].copy(p); n.from!.q[i].copy(n.pose.q[i]); });
-    const c = n.pose.p[0]; n.pos.set(c.x, this.g.ground.heightAt(c.x, c.z), c.z); n.vel.set(0, 0, 0); n.blend = n.ragdoll?.standing ? 0.3 : 1.15; if (n.ragdoll) { const f = V(0, 0, -1).applyQuaternion(n.pose.q[1]); if (Math.hypot(f.x, f.z) > 0.3) n.yaw = Math.atan2(-f.x, -f.z); } this.g.ragdolls.stop(n); n.go('getup');
+    const c = n.pose.p[0]; n.pos.set(c.x, this.g.ragdolls.under(n, c.x, c.y, c.z), c.z); n.vel.set(0, 0, 0); n.blend = n.ragdoll?.standing ? 0.3 : 1.15; if (n.ragdoll) { const f = V(0, 0, -1).applyQuaternion(n.pose.q[1]); if (Math.hypot(f.x, f.z) > 0.3) n.yaw = Math.atan2(-f.x, -f.z); } this.g.ragdolls.stop(n); n.go('getup');
   }
   contact(c: Contact) {
     for (const [a, b] of [[c.a, c.b], [c.b, c.a]] as const) {
