@@ -25,8 +25,8 @@ export class Gait {
     for (let i = 0; i < 2; i++) {
       const s = i ? 1 : -1, hx = x + rx * s * w, hz = z + rz * s * w, p = this.foot[i]; let k = this.step[i];
       if (moving) {
-        const f = (this.phase + i * 0.5) % 1, on = f < this.duty; if (on) { k = -1; } else { if (k < 0) { this.from[i].copy(p); this.turn[i] = this.yaw[i]; } k = (f - this.duty) / (1 - this.duty); }
-        if (!on) { const rest = (1 - k) * (1 - this.duty) * T, a = rest + this.duty * T * 0.5, e = smooth(0, 1, k); p.x = lerp(this.from[i].x, hx + vx * a, e); p.z = lerp(this.from[i].z, hz + vz * a, e); }
+        const f = (this.phase + i * 0.5) % 1, on = f < this.duty; if (on) { k = -1; } else { if (k < 0) { this.from[i].copy(p); this.turn[i] = this.yaw[i]; } k = Math.max(k, (f - this.duty) / (1 - this.duty)); } // a step never runs backwards, however hard he brakes
+        if (!on) { const rest = (1 - k) * (1 - this.duty) * T, a = rest + this.duty * T * 0.5, e = smooth(0, 1, k); const dx = lerp(this.from[i].x, hx + vx * a, e) - p.x, dz = lerp(this.from[i].z, hz + vz * a, e) - p.z, l = Math.hypot(dx, dz), m = Math.min(1, (dt * (Math.max(v, this.late * 0.5) * 3.2 + 5 * size)) / (l || 1)); p.x += dx * m; p.z += dz * m; }
         this.alone[i] = false;
       } else {
         if (k >= 0 && !this.alone[i]) { this.alone[i] = true; this.from[i].copy(p); this.turn[i] = this.yaw[i]; k = Math.min(k, 0.35); } // finish the step he was in

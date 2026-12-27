@@ -89,7 +89,7 @@ this.g.combat.shove(n.aim.clone().multiplyScalar(kb).setY(n.kind === 'brute' && 
         const c = n.target.clone().sub(n.pos).setY(0); want.copy(c.normalize()); speed = 10.5; face = Math.atan2(-want.x, -want.z);
         if (d < reach + 0.35 && !n.hitDone) { n.hitDone = true; if (this.open(n)) { p.hurt(K.damage, want.clone()); 
 this.g.combat.shove(want.clone().multiplyScalar(13 / (1 + s.power)).setY(s.power < 1.4 ? 4 : 0)); } 
-n.cool = 2; }
+n.cool = 2; n.go('chase'); n.vel.multiplyScalar(-0.25); break; } // he stops at you: in a headset he would run straight through your eyes
         if (n.pos.distanceTo(n.target) < 1.2 || n.t > 2.2) { n.cool = 1.6; n.go('chase'); } break;
       }
       case 'flee': { want.copy(dir).negate(); speed = K.speed * 1.15; face = Math.atan2(dir.x, dir.z); if (n.leaving) { const way = this.route(n, d, dt, true); if (way) { want.copy(way).sub(n.pos).setY(0).normalize(); face = Math.atan2(-want.x, -want.z); } if (d > 75 || (n.leaveT > 9 && (d > 22 || n.leaveT > 25) && !this.g.combat.sees(n.pos)) || (n.leaveT > 40 && d > 30)) n.gone = true; break; } if (d > 45) { n.go('idle'); n.home.copy(n.pos); n.aware = 0; } break; }
@@ -156,7 +156,7 @@ g.combat.shove(v.clone().multiplyScalar(7 / (1 + g.scaling.power * 1.4)));
     if (n.avoid && want.lengthSq() > 0.01) { const x = want.x, z = want.z; want.set(x * 0.25 + z * n.avoid, 0, z * 0.25 - x * n.avoid); }
     if (want.lengthSq() > 1) want.normalize();
     // Keep out of each other
-    for (const o of this.g.combat.npcs) { if (o === n || o.down) continue; const dx = n.pos.x - o.pos.x, dz = n.pos.z - o.pos.z, q = dx * dx + dz * dz, m = 0.8 * n.scale; if (q < m * m && q > 1e-5) { const l = Math.sqrt(q); want.x += (dx / l) * 0.8; want.z += (dz / l) * 0.8; } }
+    for (const o of this.g.combat.npcs) { if (o === n || o.down) continue; const dx = n.pos.x - o.pos.x, dz = n.pos.z - o.pos.z, q = dx * dx + dz * dz, m = 0.8 * n.scale; if (q < m * m && q > 1e-5) { const l = Math.sqrt(q); want.x += (dx / l) * 0.8; want.z += (dz / l) * 0.8; const deep = 0.28 * (n.scale + o.scale) - l; if (deep > 0 && n.state !== 'charge') { const g = Math.min(deep, 2.5 * dt); n.pos.x += (dx / l) * g; n.pos.z += (dz / l) * g; } } }
     const { player: p, scaling: S } = this.g, bx = n.pos.x - p.pos.x, bz = n.pos.z - p.pos.z, bl = Math.hypot(bx, bz), room = S.radius + 0.38 * n.scale, close = p.downed <= 0 && Math.abs(p.pos.y - n.pos.y) < Math.max(S.height, 1.8 * n.scale) && bl < room + 0.15;
     if (close && bl > 1e-3) { const into = want.x * bx + want.z * bz; if (into < 0) { want.x -= (bx * into) / (bl * bl); want.z -= (bz * into) / (bl * bl); } }
     const k = damp(7, dt); n.vel.x += (want.x * speed - n.vel.x) * k; n.vel.z += (want.z * speed - n.vel.z) * k;
