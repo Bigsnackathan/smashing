@@ -55,7 +55,7 @@ function skinMaterial(u: CharacterUniforms, map: Texture, relief: Texture, pore:
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
         vec3 skinUnder;
         void RE_Direct_Skin( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
-          float nl = dot(geometryNormal, directLight.direction), lit = saturate(nl), wrap = saturate((nl + 0.38) / 1.38); wrap *= wrap;
+          float nl = dot(geometryNormal, directLight.direction), lit = saturate(nl), wrap = saturate((nl + 0.2) / 1.2); wrap *= wrap;
           reflectedLight.directSpecular += lit * directLight.color * BRDF_GGX(directLight.direction, geometryViewDir, geometryNormal, material);
           reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * (material.diffuseContribution * lit + skinUnder * max(0.0, wrap - lit * 0.72));
         }
@@ -65,7 +65,7 @@ function skinMaterial(u: CharacterUniforms, map: Texture, relief: Texture, pore:
         vec4 rel = texture2D(normalMap, vNormalMapUv); vec3 fine = texture2D(uPore, vNormalMapUv*26.0).xyz;
         float big = smoothstep(0.1, 1.0, uBuild), shade = mix(1.0, rel.z, 0.35 + 0.65*big), vein = rel.w, near = smoothstep(3.2, 0.7, length(vViewPosition));`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float lum = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)), blood = clamp((diffuseColor.r - diffuseColor.g)*2.6 - 0.62, -0.3, 1.0), blotch = n3(vRest*vec3(7.0,9.0,7.0) + 3.0);
+        float lum = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)), blood = clamp((diffuseColor.r - diffuseColor.g - 0.335)*9.0, 0.0, 1.0), blotch = n3(vRest*vec3(7.0,9.0,7.0) + 3.0);
         // The power colours the skin itself: deeper in the folds, warmer where blood runs close, paler over bone and tendon
         float g = dot(uTone, vec3(0.3,0.59,0.11)); vec3 pale = mix(uTone, vec3(g)*vec3(1.16,1.06,0.86), 0.34), warm = mix(uTone, vec3(g)*vec3(1.9,0.72,0.5), 0.4), deep = uTone*uTone*1.5 + uTone*0.18;
         vec3 tone = mix(uTone, pale, smoothstep(0.35, 0.8, blotch)*0.55 + max(0.0, rel.z - 0.9)*2.0*big*0.3); tone = mix(tone, warm, clamp(blood*0.75 + uFlush*0.22, 0.0, 0.85));
@@ -78,7 +78,7 @@ function skinMaterial(u: CharacterUniforms, map: Texture, relief: Texture, pore:
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= mix(0.35, 1.0, shade); reflectedLight.indirectSpecular *= shade*shade;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0); totalEmissiveRadiance += (uTone*0.42 + 0.02) * rim * shade * mix(0.42, 0.12, uSky.w); }
-        float cx = abs(n3(vRest*vec3(9.0,13.0,9.0) + vec3(0.0,-uTime*0.12,0.0)) - 0.5), crack = max(vein*0.8, smoothstep(0.04, 0.0, cx)) * (0.55 + 0.45*sin(uTime*2.2 + vRest.y*9.0));
+        float crack = vein * (0.6 + 0.4*sin(uTime*2.2 + vRest.y*9.0)); // power shows in the veins
         totalEmissiveRadiance += uGlow * crack * uPulse;`);
   };
   m.customProgramCacheKey = () => 'skin' + head;
@@ -93,9 +93,9 @@ function clothMaterial(u: CharacterUniforms, kind: 'shirt' | 'pants' | 'shoes', 
     : kind === 'pants'
     ? `float a = atan(vRest.z, abs(vRest.x) - 0.13), saw = n3(vec3(a*2.6 + sign(vRest.x)*4.0, vRest.y*1.5, 2.0))*0.7 + n3(vec3(a*9.0, vRest.y*7.0, sign(vRest.x)))*0.3;
        float k = uTear < 0.02 ? 1.0 : vRest.y - 0.02 - uTear*0.62 - (saw - 0.5)*(0.05 + 0.24*uTear);
-       // Split seams and worn-through slashes, not round holes
-       vec2 sl = vec2(abs(vRest.x) - 0.125, vRest.y); float side = sign(vRest.x), fray = (n3(vRest*vec3(55.0,14.0,55.0)) - 0.5)*0.018;
-       if (vRest.z < 0.0 && uTear > 0.1) for (int i = 0; i < 3; i++) { vec2 c = i == 0 ? vec2(0.015*side, 0.66) : i == 1 ? vec2(-0.03, 0.585 + 0.03*side) : vec2(0.03, 0.5); vec2 d = sl - c; d.y += d.x*0.35*side; k = min(k, length(d*vec2(0.2, 1.0)) + fray - 0.013*smoothstep(0.1, 0.75, uTear)); }`
+       // A few worn-through slashes, not round holes
+       if (vRest.z < 0.0 && uTear > 0.1) { float side = sign(vRest.x), fray = (n3(vRest*vec3(60.0,18.0,60.0)) - 0.5)*0.014, open = smoothstep(0.1, 0.75, uTear); vec2 sl = vec2(abs(vRest.x) - 0.125, vRest.y), c1 = side > 0.0 ? vec2(0.0, 0.64) : vec2(0.02, 0.56), c2 = side > 0.0 ? vec2(0.01, 0.5) : vec2(-0.01, 0.485);
+         for (int i = 0; i < 2; i++) { vec2 d = sl - (i == 0 ? c1 : c2); d.y += d.x*0.3*side; float h = length(d*vec2(0.3, 1.0)) + fray - 0.0145*open; k = min(k, h); } }`
     : 'float k = 0.5 - uTear;';
   m.onBeforeCompile = (s) => {
     share(s, u); s.uniforms.uTear = kind === 'shirt' ? u.shirt : kind === 'pants' ? u.pants : u.shoes;
@@ -104,7 +104,7 @@ function clothMaterial(u: CharacterUniforms, kind: 'shirt' | 'pants' | 'shoes', 
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${tear}
         if (k < 0.0) discard;
-        float weave = n3(vRest*vec3(420.0,300.0,420.0)), worn = 1.0 - smoothstep(0.0, ${kind === 'shoes' ? '0.0001' : '0.016'}, k);
+        float weave = n3(vRest*vec3(420.0,300.0,420.0)), worn = 1.0 - smoothstep(0.0, ${kind === 'shoes' ? '0.0001' : '0.008'}, k);
         diffuseColor.rgb *= 0.86 + 0.24*weave; ${kind === 'shoes' ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33)))*1.7 + 0.05, 0.6)*(0.7 + 0.7*weave), worn*0.85); if (!gl_FrontFacing) diffuseColor.rgb *= 0.35;'}`)
       // The torn edge curls towards the light, which gives the cloth its thickness
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -118,8 +118,8 @@ function hairMaterial(u: CharacterUniforms) {
   const m = new MeshStandardMaterial({ roughness: 0.55, side: DoubleSide });
   m.onBeforeCompile = (s) => {
     share(s, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aExtra; varying vec3 vLock;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLock = vec3(uv, aExtra);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vLock; ${NOISE}`).replace('#include <map_fragment>', `float strand = n3(vec3(vLock.x*9.0, vLock.y*0.8, vLock.z*57.0))*0.6 + n3(vec3(vLock.x*24.0, vLock.y*1.4, vLock.z*91.0))*0.4;
-        diffuseColor.rgb *= 0.42 * (0.25 + 0.7*smoothstep(0.0, 0.8, vLock.y)) * (0.35 + 1.2*strand) * (0.8 + 0.4*fract(vLock.z*7.31));`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vLock; ${NOISE}`).replace('#include <map_fragment>', `float strand = n3(vec3(vLock.x*11.0, vLock.y*0.6, vLock.z*57.0))*0.6 + n3(vec3(vLock.x*31.0, vLock.y*1.0, vLock.z*91.0))*0.4;
+        diffuseColor.rgb *= 0.34 * (0.25 + 0.7*smoothstep(0.0, 0.8, vLock.y)) * (0.35 + 1.2*strand) * (0.8 + 0.4*fract(vLock.z*7.31));`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.42 + 0.35*strand;');
   };
   m.customProgramCacheKey = () => 'hair'; return m;

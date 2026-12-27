@@ -6,13 +6,13 @@ import { ambient, charts, neighbours, paint, smooth, subdivide, triangles, verte
 
 const ID = { sex: 'male', race: { caucasian: 0.65, african: 0.15, asian: 0.2 } };
 /** How far each part's muscles are pushed past MakeHuman's own strongest shape. */
-const AMP = { hips: 0.35, spine: 0.75, chest: 0.85, clav: 0.8, neck: 0.55, arm: 0.8, armT: 0.8, fore: 0.75, foreT: 0.55, leg: 0.45, shin: 0.35 };
+const AMP = { hips: 0.35, spine: 0.75, chest: 0.85, clav: 0.8, neck: 0.55, arm: 0.4, armT: 0.6, fore: 0.75, foreT: 0.55, leg: 0.45, shin: 0.35 };
 const LEAN = { age: { child: 0.3, young: 0.7 }, muscle: 0.32, weight: -0.35, ideal: 0.8, extra: { 'eyes/*-eye-scale-incr': 0.2, 'eyes/*-eye-bag-decr': 0.7, 'nose/nose-scale-horiz-decr': 0.3, 'chin/chin-jaw-drop-incr': 0.2, 'eyebrows/eyebrows-trans-down': 0.4, 'cheek/*-cheek-volume-decr': 0.4, 'head/head-fat-decr': 0.4 } };
 const STRONG = {
   age: { young: 0.94, old: 0.06 }, muscle: 1.45, weight: 0.12, ideal: 1, extra: {
     'torso/torso-vshape-incr': 0.75, 'torso/torso-muscle-pectoral-incr': 0.8, 'torso/torso-muscle-dorsi-incr': 1.1, 'torso/torso-scale-horiz-incr': 0.35, 'hip/hip-scale-horiz-decr': 0.3,
-    'armslegs/*-upperarm-shoulder-muscle-incr': 1.2, 'armslegs/*-upperarm-muscle-incr': 1.3, 'armslegs/*-lowerarm-muscle-incr': 1.5, 'armslegs/*-lowerarm-scale-horiz-incr': 0.4, 'armslegs/*-upperleg-muscle-incr': 0.7, 'armslegs/*-lowerleg-muscle-incr': 0.6,
-    'armslegs/*-hand-scale-incr': 1.5, 'armslegs/*-hand-fingers-diameter-incr': 1.4, 'armslegs/*-foot-scale-incr': 0.8, 'neck/neck-scale-horiz-incr': 1.5, 'neck/neck-scale-depth-incr': 1, 'neck/neck-scale-vert-decr': 0.6,
+    'armslegs/*-upperarm-shoulder-muscle-incr': 1.15, 'armslegs/*-upperarm-muscle-incr': 0.85, 'armslegs/*-lowerarm-muscle-incr': 1.5, 'armslegs/*-lowerarm-scale-horiz-incr': 0.4, 'armslegs/*-upperleg-muscle-incr': 1.2, 'armslegs/*-lowerleg-muscle-incr': 1.1,
+    'armslegs/*-hand-scale-incr': 1.5, 'armslegs/*-hand-fingers-diameter-incr': 2.6, 'armslegs/*-hand-fingers-length-decr': 0.5, 'armslegs/*-foot-scale-incr': 1, 'neck/neck-scale-horiz-incr': 1.5, 'neck/neck-scale-depth-incr': 1, 'neck/neck-scale-vert-decr': 0.6,
     'eyes/*-eye-scale-decr': 0.12, 'eyes/*-eye-bag-decr': 0.4, 'eyebrows/eyebrows-trans-forward': 0.55, 'eyebrows/eyebrows-trans-down': 0.75, 'eyebrows/eyebrows-angle-down': 0.7, 'forehead/forehead-nubian-incr': 0.2, 'chin/chin-width-incr': 0.65, 'chin/chin-prominent-incr': 0.6, 'chin/chin-bones-incr': 0.7, 'chin/chin-jaw-drop-incr': 0.3,
     'head/head-square': 0.55, 'cheek/*-cheek-bones-incr': 0.7, 'cheek/*-cheek-inner-decr': 0.5, 'cheek/*-cheek-volume-decr': 0.6, 'nose/nose-width1-incr': 0.4, 'nose/nose-width3-incr': 0.3, 'mouth/mouth-scale-horiz-incr': 0.35, 'mouth/mouth-angles-down': 0.35 },
 };
@@ -50,10 +50,16 @@ export async function hero(L, { size, log = console.log }) {
   const headish = L.weightsOf.map((w) => { let s = 0, t = 0; for (const [b, x] of w) { t += x; if (own[b] === B.head || own[b] === B.jaw) s += x; } return t ? s / t : 0; });
   /** What the sliders cannot do: a smaller head on a bigger body, and trapezius muscles that climb to the ears. */
   const push = (p) => {
-    const nk = L.joint(p, 'neck01'), hd = L.joint(p, 'head'), sh = L.joint(p, 'upperarm01.L');
+    const nk = L.joint(p, 'neck01'), hd = L.joint(p, 'head'), sh = L.joint(p, 'upperarm01.L'), wrists = ['L', 'R'].map((s) => { const q = L.joint(p, 'wrist.' + s), e = L.joint(p, 'lowerarm01.' + s); return { p: q, d: q.clone().sub(e).normalize() }; });
+    const digits = ['L', 'R'].flatMap((s) => [1, 2, 3, 4, 5].flatMap((f) => [1, 2, 3].map((k) => { const a = L.joint(p, `finger${f}-${k}.${s}`), d = L.joint(p, `finger${f}-${k}.${s}`, 'tail').sub(a); return { a, d, n: d.lengthSq(), root: k === 1, thumb: f === 1 }; })));
     for (let i = 0; i < p.length; i += 3) {
       const h = headish[i / 3]; if (h > 0) for (const [k, c] of [[0, 0], [1, hd.y - 0.1], [2, hd.z]]) p[i + k] = c + (p[i + k] - c) * (1 - 0.025 * h);
       const x = Math.abs(p[i]), y = p[i + 1], z = p[i + 2], g = fall((x - sh.x * 0.44) / 0.62) * fall((y - (nk.y + 0.1)) / 0.55) * fall((z - nk.z + 0.1) / 0.75) * (1 - h); p[i + 1] += g * 0.5; p[i + 2] -= g * 0.1;
+      // A wrist to match the hand
+      const w = wrists[p[i] > 0 ? 0 : 1], along = (p[i] - w.p.x) * w.d.x + (y - w.p.y) * w.d.y + (z - w.p.z) * w.d.z, thick = 0.46 * fall((along + 0.35) / (along > -0.35 ? 0.5 : 0.75)), off = [p[i] - w.p.x - w.d.x * along, y - w.p.y - w.d.y * along, z - w.p.z - w.d.z * along];
+      if (thick > 0.004 && Math.hypot(...off) < 1) for (let k = 0; k < 3; k++) p[i + k] += off[k] * thick;
+      // and fingers thick enough to fill a fist
+      if (along > 0.55 && along < 3) { let best = 9, q = null; for (const l of digits) { if (l.a.x > 0 !== p[i] > 0) continue; const t = clamp(((p[i] - l.a.x) * l.d.x + (p[i + 1] - l.a.y) * l.d.y + (p[i + 2] - l.a.z) * l.d.z) / l.n), r = [p[i] - l.a.x - l.d.x * t, p[i + 1] - l.a.y - l.d.y * t, p[i + 2] - l.a.z - l.d.z * t], d = Math.hypot(...r); if (d < best) { best = d; q = [r, l.root ? step(0.35, 0.8, t) : 1, l.thumb]; } } if (best < 0.32) for (let k = 0; k < 3; k++) p[i + k] += q[0][k] * q[1] * (q[2] ? 0.2 : 0.34); }
     } return p;
   };
   const withFace = (b, k) => ({ ...b, extra: { ...b.extra, ...Object.fromEntries(Object.entries(SNARL).map(([n, v]) => [n, v * k])) } });
@@ -66,7 +72,7 @@ export async function hero(L, { size, log = console.log }) {
   // --- the skin: muscles pushed further out of a mesh whose edges already follow them
   const body = L.piece('body_male_muscle_13290', S), n = body.main.length, nb = neighbours(n, body.faces), W = body.raw.map(toRig), sum = (w, k) => { let t = 0; for (const [b, x] of w) t += x * (k[RIG[b][0].replace(/[LR]$/, '')] ?? 0); return t; };
   const amp = W.map((w) => sum(w, AMP)), on = amp.map((a) => (a > 0 ? 1 : 0));
-  body.pos = body.pos.map((pos, k) => { const a = smooth(pos, nb, 4, on), b = smooth(a, nb, 14, on), g = k ? 1 : 0.12; return pos.map((v, i) => { const m = amp[(i / 3) | 0] * g; return v + (v - a[i]) * m * 1.15 + (a[i] - b[i]) * m; }); });
+  body.pos = body.pos.map((pos, k) => { const a = smooth(pos, nb, 4, on), b = smooth(a, nb, 14, on), g = k ? 1 : 0.12; return pos.map((v, i) => { const m = amp[(i / 3) | 0] * g; return v + (v - a[i]) * m * 0.3 + (a[i] - b[i]) * m; }); });
   const ctrl = Float64Array.from(body.pos[1]); body.pos = body.pos.map((p) => subdivide(Float64Array.from(p), body.faces, body.uvs).pos.slice(0, n * 3)); // on the smooth surface, not around it
   body.nor = body.pos.map((p) => vertexNormals(p, triangles(body.faces)));
 
@@ -104,7 +110,7 @@ export async function hero(L, { size, log = console.log }) {
   add('shoes', extraOf(dress(mesh(shoes), shoes), () => 0), 2400, 1100);
   const bits = ['eyes_low-poly', 'eyebrows_eyebrow009', 'eyelashes_eyelashes01', 'teeth_teeth_base'].map((f, k) => { const pc = L.piece(f, S); let m = dress(quarter(mesh(pc), k), pc); if (k === 3) m = simplify(m, 700); m.extra = new Float32Array(m.uv.length / 2).fill(k / 4); return m; });
   add('face', join(bits), 1800, 1800, { snarl: true });
-  add('hair', locks(body, hairline, joints, extra), 9000, 9000, { snarl: true }); out.hair.light = out.hair.m.idx.slice(0, 3 * 12 * 390); // the locks come in random order, so a headset simply gets fewer
+  add('hair', locks(body, hairline, joints, extra), 9000, 9000, { snarl: true }); out.hair.light = out.hair.m.idx.slice(0, 3 * 8 * 640); // the locks come in random order, so a headset simply gets fewer
   return { out, rig: { names: RIG.map((r) => r[0]), parent: RIG.map((r) => (r[1] === null ? -1 : B[r[1]])), lean: joints[0], strong: joints[1], leanX: extra[0], strongX: extra[1] }, maps };
 }
 
@@ -133,31 +139,30 @@ function scalp(body, J, X, W) {
   const p = body.pos[0], e = X[0].eyeR; return (v) => { const x = Math.abs(p[v * 3]), y = p[v * 3 + 1] - e[1], z = p[v * 3 + 2] - e[2], b = clamp((z - 0.0) / 0.19); const head = (W[v].get(B.head) ?? 0); if (head < 0.35) return 0;
     const line = z < 0.055 ? 0.062 - 0.012 * step(0.02, 0.05, x) - 0.03 * step(0.035, 0.055, z) : z < 0.075 ? 0.0 : z < 0.105 ? 0.028 : -0.03 - 0.05 * step(0.11, 0.16, z); return step(-0.006, 0.006, y - line) * (b >= 0 ? 1 : 0); };
 }
-/** Thick tapering locks of hair, swept forward and up from the crown. Real geometry: no see-through cards to flicker in a headset. */
+/** Flat tapering locks of hair lying over each other like tiles, swept forward from the crown. Solid geometry: no see-through cards to flicker in a headset. */
 function locks(body, grows, J, X) {
-  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), faces = body.faces.filter((f) => f.v.every((v) => grows(v) > 0.5)), P0 = body.pos[0], area = faces.map((f) => { const a = f.v[0] * 3, b = f.v[2] * 3; return Math.hypot(P0[a] - P0[b], P0[a + 1] - P0[b + 1], P0[a + 2] - P0[b + 2]) ** 2; }), total = area.reduce((a, b) => a + b, 0);
-  const roots = []; for (let tries = 0; tries < 60000 && roots.length < 620; tries++) { let r = rnd() * total, i = 0; while ((r -= area[i]) > 0 && i < faces.length - 1) i++; const f = faces[i], a = rnd(), b = rnd(), w = [(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], c = [0, 1, 2].map((k) => f.v.reduce((s, v, q) => s + P0[v * 3 + k] * w[q], 0)); if (roots.some((o) => Math.hypot(o.c[0] - c[0], o.c[1] - c[1], o.c[2] - c[2]) < 0.0072)) continue; roots.push({ f, w, c, r: [rnd(), rnd(), rnd(), rnd(), rnd()] }); }
-  const SEG = 3, pos = [[], [], []], uv = [], idx = [], ex = [];
-  for (const [ri, o] of roots.entries()) {
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), faces = body.faces.filter((f) => f.v.every((v) => grows(v) > 0.25)), P0 = body.pos[0], area = faces.map((f) => { const a = f.v[0] * 3, b = f.v[2] * 3; return Math.hypot(P0[a] - P0[b], P0[a + 1] - P0[b + 1], P0[a + 2] - P0[b + 2]) ** 2; }), total = area.reduce((a, b) => a + b, 0);
+  const roots = []; for (let tries = 0; tries < 90000 && roots.length < 1050; tries++) { let r = rnd() * total, i = 0; while ((r -= area[i]) > 0 && i < faces.length - 1) i++; const f = faces[i], a = rnd(), b = rnd(), w = [(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], c = [0, 1, 2].map((k) => f.v.reduce((s, v, q) => s + P0[v * 3 + k] * w[q], 0)); if (roots.some((o) => Math.hypot(o.c[0] - c[0], o.c[1] - c[1], o.c[2] - c[2]) < 0.0052)) continue; roots.push({ f, w, c, r: Array.from({ length: 6 }, rnd) }); }
+  const SEG = 4, pos = [[], [], []], nor = [[], [], []], uv = [], idx = [], ex = [];
+  for (const o of roots) {
     const base = pos[0].length / 3;
     for (let k = 0; k < 3; k++) {
-      const p = body.pos[k], N = body.nor[k], at = (A) => [0, 1, 2].map((e) => o.f.v.reduce((s, v, q) => s + A[v * 3 + e] * o.w[q], 0)), c = at(p), nr = at(N), x = X[Math.min(k, 1)], ey = (x.eyeL[1] + x.eyeR[1]) / 2, ez = x.eyeR[2], h = clamp((c[1] - ey - 0.02) / 0.1), zz = clamp((c[2] - ez) / 0.19), wild = k ? 1.35 : 1;
-      // Down the sides and back, forward and across on top, lifting off the forehead
-      const top = step(0.35, 0.85, h), flow = [(-0.35 + (o.r[0] - 0.5) * 1.1) * top + Math.sign(c[0]) * 0.1 * (1 - top), -1.0 * (1 - top) + 0.16 * top + 0.5 * top * step(0.35, 0.0, zz) * wild, (-0.85 * top + (0.35 - 0.6 * step(0.5, 0.1, zz)) * (1 - top)) + (o.r[1] - 0.5) * 0.5];
-      const len = (0.03 + 0.036 * top + 0.008 * step(0.6, 1, zz)) * (0.75 + 0.55 * o.r[2]) * (k ? 1.2 : 1), wd = (0.0062 + 0.0034 * o.r[3]) * (0.85 + 0.35 * top) * (k ? 1.1 : 1), lift = 0.1 + 0.62 * top * (0.55 + 0.7 * o.r[4]) * wild; let q = c.map((v, e) => v - nr[e] * 0.004), d = nr.map((v, e) => v * lift + flow[e] * 0.55);
-      const dn = nr[0] * flow[0] + nr[1] * flow[1] + nr[2] * flow[2], tg = flow.map((v, e) => v - nr[e] * Math.min(0, dn));
+      const p = body.pos[k], N = body.nor[k], at = (A) => [0, 1, 2].map((e) => o.f.v.reduce((s, v, q) => s + A[v * 3 + e] * o.w[q], 0)), c = at(p), x = X[Math.min(k, 1)], ey = x.eyeR[1], ez = x.eyeR[2], mid = [0, ey + 0.028, ez + 0.092], wild = k ? 1.5 : 1;
+      const out = (q) => { const r = [0, 1, 2].map((e) => q[e] - mid[e]), l = Math.hypot(...r); return { r: r.map((v) => v / l), l }; }, h = clamp((c[1] - ey - 0.03) / 0.085), zz = clamp((c[2] - ez) / 0.19), top = step(0.3, 0.8, h), nr = at(N);
+      // Forward off the crown and to one side, down over the temples and the neck
+      const a = (o.r[0] - 0.5) * 0.9, flow = [(-0.42 + a) * top + Math.sign(c[0]) * 0.05, -0.55 - 0.45 * (1 - top), -0.95 * top + (zz > 0.6 ? 0.15 : -0.35) * (1 - top) + a * 0.3];
+      const len = (0.026 + 0.034 * top + 0.012 * step(0.7, 1, zz)) * (0.7 + 0.6 * o.r[2]) * (k ? 1.15 : 1), wd = (0.0044 + 0.0026 * o.r[3]) * (0.85 + 0.4 * top) * (k ? 1.08 : 1), lift = (0.12 + 0.55 * top * o.r[4] ** 2 + 0.3 * top * step(0.25, 0, zz)) * wild, thick = 0.003 + 0.011 * top * o.r[5] + 0.003 * (1 - top) * o.r[5];
+      let q = c.map((v, e) => v + nr[e] * 0.0005), l0 = out(q).l;
       for (let s = 0; s <= SEG; s++) {
-        const t = s / SEG, l = Math.hypot(...d) || 1; d = d.map((v) => v / l); let side = [d[1] * nr[2] - d[2] * nr[1], d[2] * nr[0] - d[0] * nr[2], d[0] * nr[1] - d[1] * nr[0]]; const sl = Math.hypot(...side) || 1; side = side.map((v) => v / sl); const w = wd * (t < 0.4 ? 0.8 + t * 0.5 : 1 - ((t - 0.34) / 0.66) ** 1.25) + 0.0003, up = [side[1] * d[2] - side[2] * d[1], side[2] * d[0] - side[0] * d[2], side[0] * d[1] - side[1] * d[0]], sg = up[0] * nr[0] + up[1] * nr[1] + up[2] * nr[2] < 0 ? -1 : 1;
-        for (const j of [-1, 0, 1]) { for (let e = 0; e < 3; e++) pos[k].push(q[e] + side[e] * j * w + up[e] * sg * (j ? 0 : w * 0.42)); if (!k) { uv.push((j + 1) / 2, t); ex.push(o.r[0]); } }
-        q = q.map((v, e) => v + d[e] * (len / SEG)); const g = 0.75; d = d.map((v, e) => v * (1 - 0.42 * g) + tg[e] * 0.42 * g - (e === 1 ? 0.05 : 0));
+        const t = s / SEG, n = out(q).r, fd = flow[0] * n[0] + flow[1] * n[1] + flow[2] * n[2]; let d = flow.map((v, e) => v - n[e] * fd); const dl = Math.hypot(...d) || 1; d = d.map((v) => v / dl); const side = [d[1] * n[2] - d[2] * n[1], d[2] * n[0] - d[0] * n[2], d[0] * n[1] - d[1] * n[0]], w = wd * (t < 0.35 ? 0.75 + t * 0.7 : 1 - ((t - 0.3) / 0.7) ** 1.5) + 0.0002;
+        const rise = Math.min(1, t * 3) * thick + lift * len * t * t * 0.9, tilt = (o.r[1] - 0.5) * 0.9; for (const j of [-1, 1]) { for (let e = 0; e < 3; e++) { pos[k].push(q[e] + n[e] * (rise + j * w * tilt * 0.4) + side[e] * j * w); nor[k].push(n[e] * 0.8 + side[e] * j * 0.32 - side[e] * tilt * 0.45 + d[e] * 0.25 * (t - 0.2) - nr[e] * 0); } if (!k) { uv.push((j + 1) / 2, t); ex.push(o.r[0]); } }
+        q = q.map((v, e) => v + d[e] * (len / SEG)); const r2 = out(q); q = q.map((v, e) => v + r2.r[e] * (l0 * 0.35 + r2.l * 0.65 - r2.l) * 0.5); l0 = Math.max(l0, 0);
       }
     }
-    for (let s = 0; s < SEG; s++) for (const j of [0, 1]) { const a = base + s * 3 + j; if (s === SEG - 1 && j === 5) continue; idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); } void ri;
+    for (let s = 0; s < SEG; s++) { const a = base + s * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
-  const m = { pos: pos.map((a) => new Float32Array(a)), uv: new Float32Array(uv), idx: new Uint32Array(idx), extra: new Float32Array(ex), src: ex.map((_, i) => i), weights: ex.map(() => new Map([[B.head, 1]])) };
-  // Shaded partly like the head they sit on, so the hair reads as one mass and not as scales
-  m.nor = m.pos.map((p, k) => { const N = vertexNormals(p, m.idx), x = X[Math.min(k, 1)], c = [0, (x.eyeL[1] + x.eyeR[1]) / 2 + 0.03, x.eyeR[2] + 0.095]; for (let i = 0; i < N.length; i += 3) { const r = [0, 1, 2].map((e) => p[i + e] - c[e]), l = Math.hypot(...r); const f = N[i] * r[0] + N[i + 1] * r[1] + N[i + 2] * r[2] < 0 ? -1 : 1; let q = 0; for (let e = 0; e < 3; e++) { N[i + e] = N[i + e] * f * 0.4 + (r[e] / l) * 0.72; q += N[i + e] ** 2; } q = Math.sqrt(q); for (let e = 0; e < 3; e++) N[i + e] /= q; } return Float32Array.from(N); });
-  return m;
+  for (const a of nor) for (let i = 0; i < a.length; i += 3) { const l = Math.hypot(a[i], a[i + 1], a[i + 2]); a[i] /= l; a[i + 1] /= l; a[i + 2] /= l; }
+  return { pos: pos.map((a) => new Float32Array(a)), nor: nor.map((a) => new Float32Array(a)), uv: new Float32Array(uv), idx: new Uint32Array(idx), extra: new Float32Array(ex), src: ex.map((_, i) => i), weights: ex.map(() => new Map([[B.head, 1]])) };
 }
 
 /** Fewer triangles where the big body is flat, keeping texture seams, open edges and shading. */
