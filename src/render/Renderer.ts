@@ -7,6 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 import { SUN } from './CityMaterial';
+import type { Comic } from './Comic';
 import { Sky } from './Sky';
 export { SUN };
 
@@ -20,6 +21,8 @@ export class RenderSystem {
   readonly sky: Sky;
   /** Set while something other than the player's eyes shows the scene, such as the start page. */
   view: PerspectiveCamera | null = null;
+  /** Set while the start page is up: prints the view as a comic cover. */
+  comic: Comic | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -66,6 +69,7 @@ export class RenderSystem {
   }
   draw(rich: boolean) {
     this.rest(); const cam = this.view ?? this.camera; if (this.pass) this.pass.camera = cam;
+    if (this.view && this.comic) { this.comic.draw(this.renderer, this.scene, this.view); return; }
     if (!rich || !this.composer || this.renderer.xr.isPresenting) { this.renderer.render(this.scene, cam); return; }
     this.composer.render();
   }

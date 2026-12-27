@@ -50,7 +50,9 @@ While nobody is chasing you, one move at a time is shown low in view, first walk
 
 ## The interface
 
-Drawn first in Figma. One typeface does all the work: letters are narrow when something is idle and wide when it is chosen or hit. Everything takes the colour of your hero. The start page is the running game, with your hero standing in it. In VR the menu is a panel curved around you.
+A comic book that has been punched. Titles and hit messages are carved from cracked stone, buttons are cut from rock, and everything glows in the colour of your hero. The start page is a living comic cover: the running game, relit and inked by `src/render/Comic.ts`, with your hero raging in it. Pausing turns the fight into a comic panel too. In VR the menu is a slab curved around you, and health and rage sit on your wrist.
+
+The drawing tools are in `src/ui/ink.ts` and `src/ui/art.ts` and are shared by the page and the headset. The portraits are printed by the game itself: `npm run build && node tests/e2e/portraits.mjs`.
 
 ## Fighting
 
@@ -157,6 +159,6 @@ People: [MakeHuman](http://www.makehumancommunity.org) body, clothing and skin d
 
 Walls: [Poly Haven](https://polyhaven.com) photos, CC0, listed in [CREDITS.md](public/tex/CREDITS.md). Rigid body solver: [Rapier](https://rapier.rs).
 
-Lettering: [Anybody](https://github.com/Etcetera-Type-Co/Anybody) by Etcetera Type Company, [SIL Open Font License](public/font/LICENSE.txt). The music is composed and played live in the browser by `src/audio/Score.ts`.
+Lettering: [Bowlby One](https://fonts.google.com/specimen/Bowlby+One) by Vernon Adams and [Barlow Condensed](https://github.com/jpt/barlow) by Jeremy Tribby, [SIL Open Font License](public/font/LICENSE.txt). The music is composed and played live in the browser by `src/audio/Score.ts`.
 
 Sounds are mixed by `tools/build-sounds.py` from CC0 recordings by [Kenney](https://kenney.nl) and contributors to [OpenGameArt](https://opengameart.org) and [Freesound](https://freesound.org), as packed in the npm package `game-sound-effects`. Background reading for the mix: [an interview with the 2003 film's sound crew](https://www.mixonline.com/?p=97341).

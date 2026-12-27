@@ -1,9 +1,11 @@
-import { AdditiveBlending, DoubleSide, CanvasTexture, CylinderGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry, Vector3 } from 'three';
+import { AdditiveBlending, DoubleSide, CanvasTexture, CylinderGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, SphereGeometry, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { UP, V } from '../core/util';
 import { CHOICES, type PowerType, type SettingsData } from '../core/Settings';
 import { EXTRA, LEVELS } from '../combat/Response';
-import { CHALK, THEME, plain, type } from './theme';
+import { FACES, panel, put, say } from './art';
+import { INK, PAPER, dots, inside, mix, rays, rock, shape, shard, stamp } from './ink';
+import { THEME, plain } from './theme';
 import { HAIRS, PANTS, POWERS, SHIRTS } from '../powers/Powers';
 
 interface Hit { x: number; y: number; w: number; h: number; act: () => void }
@@ -17,7 +19,7 @@ export class Menu {
   /** Places offered for fast travel. */
   places: { name: string; p: Vector3 }[] = [];
   constructor(private g: Game) {
-    this.cv.width = W; this.cv.height = H; this.tex = new CanvasTexture(this.cv); const mat = (o: object) => new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, ...o });
+    this.cv.width = W; this.cv.height = H; this.tex = new CanvasTexture(this.cv); this.tex.colorSpace = SRGBColorSpace; this.tex.anisotropy = 4; const mat = (o: object) => new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, ...o });
     this.mesh = new Mesh(curved(), mat({ map: this.tex, side: DoubleSide })); this.beam = new Mesh(new CylinderGeometry(0.0025, 0.004, 1, 6).rotateX(Math.PI / 2).translate(0, 0, -0.5), mat({ color: 0xffffff, opacity: 0.55, blending: AdditiveBlending })); this.dot = new Mesh(new SphereGeometry(0.009, 10, 8), mat({ color: 0xffffff }));
     this.mesh.renderOrder = 30; this.beam.renderOrder = 31; this.dot.renderOrder = 32; for (const m of [this.mesh, this.beam, this.dot]) { m.visible = false; m.frustumCulled = false; g.render.scene.add(m); }
   }
@@ -25,6 +27,8 @@ export class Menu {
     this.open = on; this.was = [true, true]; this.armed = 0.25; for (const m of [this.mesh, this.beam, this.dot]) m.visible = on; if (!on) return;
     const { player: p, scaling: s } = this.g, S = s.rigScale, f = V(p.gaze.x, 0, p.gaze.z).normalize(); this.mesh.position.copy(p.eye).addScaledVector(f, 1.55 * S).add(V(0, -0.1 * S, 0)); this.mesh.scale.setScalar(S); this.mesh.quaternion.setFromAxisAngle(UP, Math.atan2(-f.x, -f.z)); this.paint();
   }
+  /** Paints every tab once before play starts, so the menu opens without a hitch. */
+  warm() { const was = this.tab; for (const t of ['world', 'set', 'hero']) { this.tab = t; this.paint(); } this.tab = was; }
   update(raw: number) {
     const { g } = this; if (g.input.menu && g.vr.active && !g.challenges.active) { this.toggle(); g.input.menu = false; } if (!this.open) return; if (!g.vr.active) { this.toggle(false); return; }
     this.armed -= raw; const p = g.player, S = g.scaling.rigScale, q = this.mesh.quaternion.clone().invert(); if (p.eye.distanceTo(this.mesh.position) > 4.5 * S) { this.toggle(false); return; }
@@ -39,24 +43,30 @@ export class Menu {
   at(x: number, y: number) { const a = (x / W - 0.5) * PW / BEND; return V(Math.sin(a) * BEND, (0.5 - y / H) * PH, BEND - Math.cos(a) * BEND).multiplyScalar(this.mesh.scale.x).applyQuaternion(this.mesh.quaternion).add(this.mesh.position); }
   private paint() {
     const { g } = this, c = this.cv.getContext('2d')!, v = g.settings.v, th = THEME[v.power], set = <K extends keyof SettingsData>(k: K, x: SettingsData[K]) => g.settings.set(k, x); let n = 0; this.hits = [];
-    c.clearRect(0, 0, W, H); c.save(); c.beginPath(); c.roundRect(0, 0, W, H, 16); c.clip(); c.fillStyle = th.deep; c.fillRect(0, 0, W, H); c.textBaseline = 'middle';
+    // A slab of rock with light bursting through it, held together by ink
+    c.clearRect(0, 0, W, H); c.save(); c.textBaseline = 'alphabetic'; stamp(c, 'slab' + v.power, 0, 0, W, H, (c) => {
+      const frame = shard(10, 10, W - 20, H - 20, 21, 0.012, 1.6), q = c.createLinearGradient(0, 0, 0, H); q.addColorStop(0, mix(th.deep, th.body, 0.75)); q.addColorStop(1, mix(th.deep, INK, 0.35)); shape(c, frame, th.deep, 9, th.hot); shape(c, frame, th.deep, 5);
+      inside(c, frame, () => { c.fillStyle = q; c.fillRect(0, 0, W, H); rays(c, W / 2, 330, 1100, 34, 8, mix(th.deep, INK, 0.3) + '99'); dots(c, 0, 0, W, H, 16, -Math.PI / 2, mix(th.deep, th.body, 0.45) + '88', 0.8); });
+    });
+    const block = (x: number, y: number, w: number, h: number, mood: 'hot' | 'over' | 'dark', seed: number) => stamp(c, [v.power, w, h, mood, seed].join(), x - 8, y - 8, w + 16, h + 16, (c) => rock(c, 8, 8, w, h, th, { mood, seed, slant: 0.14, depth: 7 }));
+    const card = (k: PowerType, x: number, y: number, w: number, h: number, name: number, on: boolean, over: boolean) => { const o = { on, over, slant: 0.07, name, focus: 0.3 }; if (FACES[k].complete) stamp(c, ['card', k, w, on, over].join(), x - 10, y - 10, w + 20, h + 20, (c) => panel(c, k, 10, 10, w, h, o)); else panel(c, k, x, y, w, h, o); };
     const hot = (x: number, y: number, w: number, h: number, act: () => void) => { this.hits.push({ x, y, w, h, act }); return n++ === this.over; };
-    const ring = (x: number, y: number, w: number, h: number) => { c.strokeStyle = CHALK; c.lineWidth = 5; c.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5); };
-    const cell = (x: number, y: number, w: number, h: number, label: string, on: boolean, act: () => void, size = 32) => { const o = hot(x, y, w, h, act); c.fillStyle = on ? CHALK : o ? 'rgba(244,247,239,0.28)' : 'rgba(244,247,239,0.12)'; c.fillRect(x, y, w, h); if (o) ring(x, y, w, h); c.fillStyle = on ? th.deep : CHALK; c.textAlign = 'center'; type(c, size, on ? 850 : 650); c.fillText(label, x + w / 2, y + h / 2 + 2, w - 20); };
-    const head = (t: string, y: number, x = 40) => { c.textAlign = 'left'; c.fillStyle = th.hot; type(c, 30, 700); c.fillText(t, x, y); return x + c.measureText(t).width; };
-    // Tabs: the one you are on is wide and in your colour
-    let tx = 0; ([['hero', 'Hero'], ['world', 'World'], ['set', 'Settings'], ['', 'Close']] as const).forEach(([k, l]) => { const on = this.tab === k, w = on ? 480 : 240, o = hot(tx, 0, w, 100, () => { if (k) this.tab = k; else this.toggle(false); }); if (on || o) { c.fillStyle = on ? th.body : 'rgba(244,247,239,0.2)'; c.fillRect(tx, 0, w, 100); } if (o) ring(tx, 0, w, 100); c.textAlign = 'left'; c.fillStyle = CHALK; type(c, 42, on ? 900 : 700, on ? 'wide' : 'normal'); c.fillText(l, tx + 40, 53, w - 60); tx += w; });
+    const cell = (x: number, y: number, w: number, h: number, label: string, on: boolean, act: () => void, size = 34) => { const o = hot(x, y, w, h, act); block(x, y, w, h, on ? 'hot' : o ? 'over' : 'dark', 3 + (n % 6) * 7); say(c, label, x + w / 2, y + h / 2 + size * 0.27, size, on ? INK : PAPER, 'center', w - 34, 800); };
+    const head = (t: string, y: number, x = 40) => { say(c, t, x, y + 11, 38, th.hot, 'left', undefined, 800); return x + c.measureText(t).width; };
+    let tx = 30; ([['hero', 'Hero', 270], ['world', 'World', 290], ['set', 'Settings', 370], ['', 'Close', 210]] as const).forEach(([k, l, w]) => { const on = this.tab === k, o = hot(tx, 22, w - 8, 92, () => { if (k) this.tab = k; else this.toggle(false); }); if (on) put(c, l.toUpperCase(), tx + w / 2, 96, 66, th, w - 30, 'center', { glow: 14 }); else { block(tx, 26, w - 8, 80, o ? 'over' : 'dark', 60 + w); say(c, l, tx + w / 2 - 4, 76, 42, PAPER, 'center', w - 40, 800); } tx += w; });
     if (this.tab === 'hero') {
-      let y = 100; (Object.keys(POWERS) as PowerType[]).forEach((k) => { const on = v.power === k, h = on ? 206 : 112, o = hot(0, y, W, h, () => set('power', k)); c.fillStyle = THEME[k].body; c.fillRect(0, y, W, h); if (o) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(0, y, W, h); ring(0, y, W, h); } c.textAlign = 'left'; c.fillStyle = CHALK; type(c, on ? 86 : 60, 900, on ? 'wide' : 'tight'); c.fillText(POWERS[k].name, 40, y + (on ? 78 : h / 2 + 3), 1120); if (on) { type(c, 34, 600); c.fillText(POWERS[k].line, 40, y + 162, 1120); } y += h; });
-      const sw = (x: number, y: number, title: string, list: number[], k: 'tone' | 'hair' | 'shirt' | 'pants') => { head(title, y + 32, x); list.forEach((q, i) => { const X = x + 156 + i * 58, o = hot(X, y, 54, 62, () => set(k, i)); c.fillStyle = hex(q); c.fillRect(X, y, 54, 62); if (v[k] === i || o) { c.strokeStyle = CHALK; c.lineWidth = v[k] === i ? 8 : 4; c.strokeRect(X + 4, y + 4, 46, 54); if (v[k] === i) { c.strokeStyle = th.deep; c.lineWidth = 3; c.strokeRect(X + 9, y + 9, 36, 44); } } }); };
-      sw(40, 666, 'Skin', POWERS[v.power].skin, 'tone'); sw(620, 666, 'Hair', HAIRS, 'hair'); sw(40, 750, 'Shirt', SHIRTS, 'shirt'); sw(620, 750, 'Trousers', PANTS, 'pants');
+      const ids = Object.keys(POWERS) as PowerType[]; let x = 34; ids.forEach((k) => { const on = v.power === k, w = on ? 342 : 262, h = on ? 460 : 420, y = on ? 124 : 148, o = hot(x + 10, y, w - 20, h, () => set('power', k)); if (!on) card(k, x, y, w + 14, h, 48, false, o); x += w + 2; });
+      x = 34; ids.forEach((k) => { const on = v.power === k, w = on ? 342 : 262; if (on) card(k, x - 6, 124, w + 26, 460, 62, true, false); x += w + 2; });
+      say(c, POWERS[v.power].line, W / 2, 628, 40, PAPER, 'center', 1100, 800);
+      const sw = (X0: number, y: number, title: string, list: number[], k: 'tone' | 'hair' | 'shirt' | 'pants') => { head(title, y + 32, X0); list.forEach((q, i) => { const X = X0 + 150 + i * 58, o = hot(X, y, 56, 66, () => set(k, i)), on = v[k] === i; shape(c, shard(X + 6, y + 8, 46, 50, 3, 0.1, 0), hex(q), on ? 7 : 4, on ? th.hot : o ? PAPER : INK); if (on) shape(c, shard(X + 6, y + 8, 46, 50, 3, 0.1, 0), hex(q), 3); }); };
+      sw(50, 656, 'Skin', POWERS[v.power].skin, 'tone'); sw(620, 656, 'Hair', HAIRS, 'hair'); sw(50, 740, 'Shirt', SHIRTS, 'shirt'); sw(620, 740, 'Trousers', PANTS, 'pants');
     } else if (this.tab === 'world') {
-      const q4 = (i: number, y: number, h: number, l: string, on: boolean, act: () => void) => cell(40 + (i % 4) * 282, y + Math.floor(i / 4) * (h + 10), 274, h, l, on, act, 30);
-      head('Pick a fight', 142); [...LEVELS.slice(1), ...EXTRA].forEach((l, i) => q4(i, 172, 74, plain(l), g.response.level === i + 1, () => { g.response.summon(i + 1); this.toggle(false); })); q4(7, 172, 74, 'Send all home', false, () => { g.response.calm(); this.toggle(false); });
-      if (this.places.length) head('Travel to', 372); this.places.slice(0, 20).forEach((q, i) => q4(i, 402, 72, q.name, false, () => { g.travel(q.p); this.toggle(false); }));
+      const q4 = (i: number, y: number, h: number, l: string, on: boolean, act: () => void) => cell(40 + (i % 4) * 282, y + Math.floor(i / 4) * (h + 8), 274, h, l, on, act);
+      head('Pick a fight', 146); [...LEVELS.slice(1), ...EXTRA].forEach((l, i) => q4(i, 174, 76, plain(l), g.response.level === i + 1, () => { g.response.summon(i + 1); this.toggle(false); })); q4(7, 174, 76, 'Send all home', false, () => { g.response.calm(); this.toggle(false); });
+      if (this.places.length) head('Travel to', 370); this.places.slice(0, 20).forEach((q, i) => q4(i, 398, 74, q.name, false, () => { g.travel(q.p); this.toggle(false); }));
     } else {
       const rows: (typeof CHOICES[number]['key'])[][] = [['response'], ['difficulty'], ['sky'], ['turn', 'comfort'], ['tips', 'music']];
-      rows.forEach((r, j) => r.forEach((key, m) => { const q = CHOICES.find((k) => k.key === key)!, y = 116 + j * 144, span = (1120 - (r.length - 1) * 40) / r.length, x0 = 40 + m * (span + 40), note = q.options.find((o) => o.value === v[key])?.note, x = head(q.title, y + 24, x0); if (note) { type(c, 28, 500); c.fillStyle = CHALK; c.fillText(note, x + 28, y + 24); } const w = Math.min(280, (span - (q.options.length - 1) * 8) / q.options.length); q.options.forEach((o, i) => cell(x0 + i * (w + 8), y + 50, w, 76, o.label, v[key] === o.value, () => set(key, o.value as never))); }));
+      rows.forEach((r, j) => r.forEach((key, m) => { const q = CHOICES.find((k) => k.key === key)!, y = 122 + j * 139, span = (1120 - (r.length - 1) * 40) / r.length, x0 = 40 + m * (span + 40), note = q.options.find((o) => o.value === v[key])?.note, x = head(q.title, y + 24, x0); if (note) say(c, note, x + 24, y + 34, 30, PAPER, 'left', x0 + span - x - 30); const w = Math.min(280, (span - (q.options.length - 1) * 6) / q.options.length); q.options.forEach((o, i) => cell(x0 + i * (w + 6), y + 46, w, 80, o.label, v[key] === o.value, () => set(key, o.value as never))); }));
     }
     c.restore(); this.tex.needsUpdate = true;
   }

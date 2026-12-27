@@ -1,6 +1,7 @@
 import { Bone, Group, Matrix4, Mesh, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { UP, V, clamp, damp, lerp, wrapAngle } from '../core/util';
+import { HERO } from '../render/Comic';
 import { J, buildCharacter } from './CharacterModel';
 
 import { HAIRS, PANTS, SHIRTS } from '../powers/Powers';
@@ -24,6 +25,8 @@ export class Avatar {
   private bodyYaw = 0; private phase = 0; private crouch = 1; private lean = 0; private tuck = 0; private prone = 0; private breath = 0; private impact = 0; private twist = 0;
   private fist = [0, 0];
   readonly HEAD_LAYER = 5;
+  /** The pose struck on the start page: where each fist goes in body space, how far he hunches and turns. */
+  cover: { hands: [Vector3, Vector3]; fists: [number, number]; hunch: number; twist: number; wide: number; bulk?: number } | null = null;
   mirror: { plane: { z: number; x0: number; x1: number }; root: Group } | null = null;
   private inv = new Matrix4();
 
@@ -32,7 +35,7 @@ export class Avatar {
     this.b = this.c.rig.bones;
     this.group.add(this.c.rig.bones.hips);
     for (const m of [...this.c.parts, ...this.c.heads]) this.g.render.scene.add(m);
-    for (const h of this.c.heads) h.layers.set(this.HEAD_LAYER);
+    for (const h of this.c.heads) h.layers.set(this.HEAD_LAYER); for (const m of [...this.c.parts, ...this.c.heads]) m.layers.enable(HERO);
     this.g.render.scene.add(this.group);
     this.bodyYaw = this.g.player.yaw;
     g.bus.on('land', (e) => { if (e.stage > 0.4) this.impact = Math.max(this.impact, clamp(e.speed / 26, 0, 1)); });
@@ -53,6 +56,12 @@ export class Avatar {
   private jointPos(name: string) { return new Vector3().setFromMatrixPosition(this.b[name].matrixWorld).applyMatrix4(this.inv); }
   private basis(x: Vector3, y: Vector3) { const z = x.clone().cross(y).normalize(), y2 = z.clone().cross(x).normalize(); return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y2, z)); }
 
+  /** Where the visible fists are, in the world. */
+  fistsAt() { return ['handL', 'handR'].map((n) => new Vector3().setFromMatrixPosition(this.b[n].matrixWorld)); }
+
+  /** A point of the head, in the world. x to his right, y up from the jaw joint, -z ahead. */
+  headAt(x: number, y: number, z: number) { return V(x, y, z).applyMatrix4(this.b.head.matrixWorld); }
+
   update(dt: number) {
     const { player: p, scaling: s, transform: t, render } = this.g, b = this.b, S = s.scale;
     const u = this.c.uniforms;
@@ -60,7 +69,7 @@ export class Avatar {
     u.flush.value += ((t.busy ? 0.9 : t.rage * 0.35) - u.flush.value) * damp(3, dt);
     const P = this.g.powers, v = this.g.settings.v, d = P.def; u.tone.value.setHex(d.skin[v.tone] ?? d.skin[1]); u.glow.value.setHex(d.glow); u.time.value += dt; u.pulse.value += ((P.green ? t.rage * 0.2 : 0.3 + P.charge * 2 + (P.flying ? 0.35 : 0)) - u.pulse.value) * damp(4, dt); this.c.hair.color.setHex(HAIRS[v.hair]); this.c.shirt.color.setHex(SHIRTS[v.shirt]); this.c.pants.color.setHex(PANTS[v.pants]);
     const muscle = clamp(s.power * (P.green ? 1 : 0.6) * 0.52 + (s.power > 1 ? (s.power - 1) * -0.04 : 0), 0, 1) + t.strain * 0.07 * Math.min(1, s.power + 0.2);
-    for (const m of [...this.c.parts, ...this.c.heads]) if (m.morphTargetInfluences?.length) m.morphTargetInfluences[0] = muscle;
+    for (const m of [...this.c.parts, ...this.c.heads]) if (m.morphTargetInfluences?.length) m.morphTargetInfluences[0] = muscle * (this.cover?.bulk ?? 1);
     for (const o of [this.c.parts, this.mirror?.root.children ?? []]) for (const m of o) if (m.name === 'shirt') m.visible = u.shirt.value <= 1.05; else if (m.name === 'shoes') m.visible = !u.shoes.value; // nothing left to draw
     const third = p.thirdPerson && !this.g.vr.active;
     if (third) render.camera.layers.enable(this.HEAD_LAYER); else render.camera.layers.disable(this.HEAD_LAYER);
@@ -95,6 +104,7 @@ export class Avatar {
     const Ry = (a: number) => new Quaternion().setFromAxisAngle(UP, a);
     b.spine.quaternion.premultiply(Ry(this.twist * 0.4));
     b.chest.quaternion.copy(Ry(this.twist * 0.6)).multiply(Rx(-this.lean * 0.2 + bend * 0.1 - pose * 0.32 - br));
+    if (this.cover) { b.spine.quaternion.multiply(Rx(-this.cover.hunch * 0.5)); b.chest.quaternion.premultiply(Ry(this.cover.twist)).multiply(Rx(-this.cover.hunch * 0.5)); }
     b.chest.scale.setScalar(1 + br * 0.5); b.neck.quaternion.identity();
     b.hips.updateMatrixWorld(true); this.group.updateMatrixWorld(true); this.inv.copy(this.group.matrixWorld).invert();
     const yInv = new Quaternion().setFromAxisAngle(UP, -this.bodyYaw), hq = yInv.clone().multiply(p.headQuat);
@@ -109,6 +119,7 @@ export class Avatar {
         const k = Math.abs(pose), to = pose > 0 ? V(sg * 0.12, 1.12 - drop, -0.3) : V(sg * 0.55, 1.28, -0.16);
         target = target.lerp(to, smoothK(k));
       }
+      if (this.cover) { target = this.cover.hands[i].clone().add(V(0, br * 0.5, 0)); const out = target.clone().sub(solveJoint(A, target, l1, l2, V(sg * 0.75, -0.9, 0.5), V())).normalize(); q = new Quaternion().setFromUnitVectors(V(0, -1, 0), out); }
       const dir = i ? 1 : -1, gx = V(0, -1, 0).applyQuaternion(q), gy = V(dir, 0, 0).applyQuaternion(q); // knuckles, back of hand
       const wrist = target.clone().addScaledVector(gx, -0.055);
       const E = solveJoint(A, wrist, l1, l2, V(sg * 0.75, -0.9, 0.5), V());
@@ -120,7 +131,7 @@ export class Avatar {
       b['arm' + T].updateMatrixWorld(true);
       b['hand' + T].position.copy(b['fore' + T].worldToLocal(wrist.clone().applyMatrix4(this.group.matrixWorld)));
       const inp = this.g.input.hands[i], hold = this.g.interact.held(i), want = hold ? 0.62 : Math.max(inp.grip, inp.trigger * 0.9, h.relVel.length() > 2.5 * S ? 1 : 0.18, t.busy ? 1 : 0, !this.g.vr.active && !this.g.desktop.relaxed && !this.g.input.hands[i].cast ? 0.95 : 0);
-      this.fist[i] += (want - this.fist[i]) * damp(18, dt);
+      this.fist[i] += ((this.cover?.fists[i] ?? want) - this.fist[i]) * damp(18, dt);
       const c = this.fist[i], Rz = (a: number) => new Quaternion().setFromAxisAngle(V(0, 0, 1), a);
       b['fing' + T].quaternion.copy(Rz(-sg * c * 1.55)); b['tip' + T].quaternion.copy(Rz(-sg * c * 1.7)); b['thumb' + T].quaternion.identity().slerp(sg > 0 ? THUMB_R : THUMB_L, c);
     }
@@ -133,7 +144,7 @@ export class Avatar {
     for (let i = 0; i < 2; i++) {
       const T = i ? 'R' : 'L', sg = i ? 1 : -1, H = this.jointPos('leg' + T), ph = this.phase + (i ? Math.PI : 0), sw = Math.sin(ph), lift = Math.max(0, Math.cos(ph));
       const foot = V(H.x + sg * (0.015 + s.power * 0.035) + mvx * sw * stride * moving, 0.085 + lift * lerp(0.09, 0.38, run) * moving, b.hips.position.z * 0.8 - mvf * sw * stride * moving - 0.01);
-      const wide = Math.abs(pose) * 0.1; foot.x += sg * wide;
+      const wide = Math.abs(pose) * 0.1 + (this.cover?.wide ?? 0); foot.x += sg * wide;
       foot.lerp(V(H.x + sg * 0.04, H.y - (i ? 0.52 : 0.68), H.z + (i ? -0.16 : 0.2)), this.tuck * (this.g.powers.flying ? 0 : 1)); if (this.g.powers.flying) foot.copy(V(H.x + sg * 0.03, H.y - Math.cos(this.prone) * (i ? 0.78 : 0.7), H.z + Math.sin(this.prone) * 0.78 + 0.1 + Math.sin(this.breath * 1.3 + i) * 0.03));
       const K = solveJoint(H, foot, 0.41, 0.407, V(sg * 0.12, 0.1, -1), V());
       const legQ = (d: Vector3) => { const X = d.clone().cross(V(0, 0, -1)); X.negate(); if (X.lengthSq() < 1e-5) X.set(1, 0, 0); X.normalize(); if (X.x < 0) X.negate(); const Yy = d.clone().negate(), Z = X.clone().cross(Yy).normalize(); return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(Yy.clone().cross(Z).normalize(), Yy, Z)); };

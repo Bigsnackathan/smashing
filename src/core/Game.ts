@@ -1,3 +1,6 @@
+import { Comic } from '../render/Comic';
+import { COVER } from '../ui/cover';
+import { THEME } from '../ui/theme';
 import { Object3D, PerspectiveCamera, Vector3 } from 'three';
 import { Bus, V, clamp } from './util';
 import { RenderSystem } from '../render/Renderer';
@@ -167,16 +170,23 @@ export class Game {
   private attract = true; private calmStart = false; private still = new PerspectiveCamera(36, 1, 0.1, 7000); private kick = 0;
   /** The start page looks at the chosen hero standing in the running city. A paused game only keeps him breathing. */
   preview(raw: number) {
-    if (!this.avatar || !this.calmStart) return; if (!this.attract) { this.time += raw; this.avatar.update(raw); return; }
+    if (!this.avatar || !this.calmStart) return; if (!this.attract) { this.time += raw; this.avatar.update(raw); this.freeze(); return; }
     const { player: p, powers: w, transform: t, scaling: s, still: c, glow } = this; if (w.green && t.stage !== 2) { t.stage = 2; s.power = 2; s.scale = 1.718; t.shirtTear = 0.62; t.pantsTear = 0.5; }
-    p.thirdPerson = true; this.desktop.yaw = Math.sin(this.time * 0.35) * 0.16; this.desktop.pitch = 0.03; this.update(raw); this.kick = Math.max(0, this.kick - raw * 2.2);
-    const S = s.scale, tall = innerWidth < innerHeight, a = Math.sin(this.time * 0.11) * 0.16 + (tall ? 0.12 : 0.42), R = (tall ? 6.8 : 4.1) * S * (1 - this.kick * 0.1), W = innerWidth, H = innerHeight; c.aspect = W / H; c.setViewOffset(W, H, tall ? 0 : -W * 0.27, H * (tall ? -0.03 : 0.2), W, H);
-    c.position.set(p.pos.x + Math.sin(a) * R, p.pos.y + 0.62 * S, p.pos.z - Math.cos(a) * R); c.lookAt(p.pos.x, p.pos.y + 1.06 * S, p.pos.z); c.updateMatrixWorld(); c.layers.enable(this.avatar.HEAD_LAYER);
-    const h = p.hands.map((q) => q.world.clone()), up = V(0, 1.2, 0); if (w.type === 'red') for (const q of h) glow.flame(q, 0.16, up); if (w.type === 'blue' && Math.random() < raw * 9) { const q = h[Math.random() < 0.5 ? 0 : 1]; glow.bolt(q, q.clone().add(V(Math.random() - 0.5, Math.random() * 1.1 - 0.4, Math.random() - 0.5)), 0.012, 0x7ec8ff, 0.16, 0.3); } if (w.type === 'purple') for (const q of h) if (Math.random() < raw * 30) glow.mote(q.clone().add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.3)), V(0, 0.4, 0), 0.05, 0.01, 0.7, 0xf3e2ff, 0x8a3cf0, 0.2, 1);
+    p.thirdPerson = true; this.desktop.yaw = Math.sin(this.time * 0.35) * 0.16; this.desktop.pitch = COVER[w.type].nod; this.update(raw); this.kick = Math.max(0, this.kick - raw * 2.2);
+    const S = s.scale, W = innerWidth, H = innerHeight, tall = W < H, sway = Math.sin(this.time * 0.35), q = COVER[w.type], u = this.ink(); const up1 = Math.min(1, this.kick * 1.5); this.avatar.cover = { ...q, hands: [q.hands[0].clone().lerp(V(-0.24, 1.8, -0.3), up1), q.hands[1].clone().lerp(V(0.24, 1.8, -0.3), up1)] };
+    const R = q.far * S * (tall ? 1.5 : 1) * (1 - this.kick * 0.14), a = q.side + sway * 0.05; c.aspect = W / H; c.fov = q.fov; c.setViewOffset(W, H, tall ? 0 : -W * 0.2, H * (tall ? 0.06 : 0.02), W, H);
+    c.position.set(p.pos.x + Math.sin(a) * R, p.pos.y + q.eye * S, p.pos.z - Math.cos(a) * R); c.lookAt(p.pos.x, p.pos.y + q.look * S, p.pos.z); c.updateMatrixWorld(); c.layers.enable(this.avatar.HEAD_LAYER);
+    [-1, 1].forEach((k, i) => { const e = this.avatar.headAt(k * 0.031, 0.034, -0.1).project(c); u.eyes.value[i].set(e.x * 0.5 + 0.5, e.y * 0.5 + 0.5, 0.009 * (1.25 / q.far) * (tall ? 0.8 : 1)); });
+    u.hero.value.copy(p.pos); u.reach.value = S; u.kick.value = this.kick;
+    const h = this.avatar.fistsAt(), up = V(0, 1.2, 0); if (w.type === 'red') for (const q of h) for (let i = 0; i < 2; i++) glow.flame(q.clone().add(V((Math.random() - 0.5) * 0.22, 0.05, (Math.random() - 0.5) * 0.22)), 0.34, up); if (w.type === 'blue' && Math.random() < raw * 9) { const q = h[Math.random() < 0.5 ? 0 : 1]; glow.bolt(q, q.clone().add(V(Math.random() - 0.5, Math.random() * 1.1 - 0.4, Math.random() - 0.5)), 0.012, 0x7ec8ff, 0.16, 0.3); } if (w.type === 'purple') for (const q of h) if (Math.random() < raw * 30) glow.mote(q.clone().add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.3)), V(0, 0.4, 0), 0.05, 0.01, 0.7, 0xf3e2ff, 0x8a3cf0, 0.2, 1);
   }
+  /** The cover printer, loaded with the hero's colours. */
+  private ink() { const u = (this.render.comic ??= new Comic()).u, th = THEME[this.powers.type]; u.time.value = this.time; for (const k of ['body', 'deep', 'hot'] as const) u[k].value.set(th[k]).convertLinearToSRGB(); return u; }
+  /** A paused fight becomes a comic panel seen through his own eyes. */
+  private freeze() { const u = this.ink(), { player: p, scaling: s } = this; u.kick.value = -0.6; u.reach.value = s.scale; u.hero.value.copy(p.eye).addScaledVector(p.gaze, 8).setY(p.eye.y - s.scale * 0.75); for (const e of u.eyes.value) e.set(-9, -9, 0.001); }
   /** A new pick lands with a jolt of its own power. */
   private showOff() { if (!this.attract || !this.calmStart) return; const { player: p, powers: w } = this, m = p.pos.clone().setY(p.pos.y + 1.2); this.kick = 1; this.glow.burst(m, 26, 7, 0.22, 0.5, w.def.hot, w.def.glow, 1); this.fx.ring(p.pos, 4, 0.35); if (w.type === 'blue') this.glow.bolt(m.clone().add(V(1, 40, 6)), p.pos.clone(), 0.14, 0x9ad8ff, 0.3, 0.3); }
   /** Leaves the start page: the hero turns to face the plaza and the skyline. */
-  begin() { if (!this.attract) return; this.attract = false; this.powers.become(this.settings.v.power); const p = this.player; p.thirdPerson = false; p.yaw = this.desktop.yaw = Math.PI; this.desktop.pitch = 0.04; p.teleport(p.pos.x, p.pos.y, p.pos.z); }
-  draw() { this.render.renderer.info.reset(); this.render.view = this.paused && this.attract && this.calmStart ? this.still : null; this.render.draw(this.perf.tier > 0 && this.perf.quality > 0.55 && !this.vr.active); }
+  begin() { if (!this.attract) return; this.attract = false; if (this.avatar) this.avatar.cover = null; this.powers.become(this.settings.v.power); const p = this.player; p.thirdPerson = false; p.yaw = this.desktop.yaw = Math.PI; this.desktop.pitch = 0.04; p.teleport(p.pos.x, p.pos.y, p.pos.z); this.menu.warm(); }
+  draw() { this.render.renderer.info.reset(); this.render.view = this.paused && this.calmStart && !this.vr.active ? (this.attract ? this.still : this.render.camera) : null; this.render.draw(this.perf.tier > 0 && this.perf.quality > 0.55 && !this.vr.active); }
 }
