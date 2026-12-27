@@ -66,6 +66,8 @@ export class World<O = any> {
   /** Overridable, so a game can store velocities in its own vector class. */
   protected newVec(): Vec { return v3(); }
 
+  /** Still in the world. A lookup by handle alone finds whatever took a removed body's place in memory, and touching the old one then kills the engine. */
+  exists(b: Body) { return this.world.getRigidBody(b.handle) === b; }
   private glides: { b: Body; p: Vec; q: Quat; to: Vec; tq: Quat }[] = [];
   /**
    * Call before step i of the n steps a long frame is cut into. Bodies moved by hand then cover their way evenly, instead of
@@ -76,7 +78,7 @@ export class World<O = any> {
     if (i === 0) { L.length = 0; this.world.bodies.forEach((b) => { if (!b.isKinematic() || b.isSleeping()) return; const p = b.translation(), to = b.nextTranslation(), q = b.rotation(), tq = b.nextRotation(); if (Math.abs(p.x - to.x) + Math.abs(p.y - to.y) + Math.abs(p.z - to.z) + Math.abs(1 - Math.abs(q.x * tq.x + q.y * tq.y + q.z * tq.z + q.w * tq.w)) > 1e-4) L.push({ b, p, q, to, tq }); }); }
     const k = (i + 1) / n;
     for (const g of L) {
-      if (!this.world.getRigidBody(g.b.handle)) continue; const { p, q, to, tq } = g, s = q.x * tq.x + q.y * tq.y + q.z * tq.z + q.w * tq.w < 0 ? -1 : 1;
+      if (!this.exists(g.b)) continue; const { p, q, to, tq } = g, s = q.x * tq.x + q.y * tq.y + q.z * tq.z + q.w * tq.w < 0 ? -1 : 1;
       const x = q.x + (tq.x * s - q.x) * k, y = q.y + (tq.y * s - q.y) * k, z = q.z + (tq.z * s - q.z) * k, w = q.w + (tq.w * s - q.w) * k, l = Math.hypot(x, y, z, w) || 1;
       g.b.setNextKinematicTranslation(v3(p.x + (to.x - p.x) * k, p.y + (to.y - p.y) * k, p.z + (to.z - p.z) * k)); g.b.setNextKinematicRotation({ x: x / l, y: y / l, z: z / l, w: w / l });
     }
@@ -87,7 +89,7 @@ export class World<O = any> {
     if (dt <= 0) { this.contacts.length = 0; return; } // a frozen frame has no collisions, and must not repeat the last ones
     const t0 = performance.now(); this.world.timestep = Math.min(dt, 1 / 30);
     for (const [h, t] of this.tracks) {
-      if (!this.world.getRigidBody(h)) { this.tracks.delete(h); this.preVel.delete(h); continue; }
+      if (!this.exists(t.b)) { this.tracks.delete(h); this.preVel.delete(h); continue; }
       if (t.b.isSleeping()) { set(t.v, 0, 0, 0); set(t.w, 0, 0, 0); continue; }
       t.b.linvel(t.v); t.b.angvel(t.w); let s = len(t.v);
       if (!(s < 1e6) || !(len(t.w) < 1e6)) { t.b.setLinvel(v3(), true); t.b.setAngvel(v3(), true); set(t.v, 0, 0, 0); set(t.w, 0, 0, 0); s = 0; }

@@ -39,6 +39,11 @@ describe('never breaks down', () => {
     const w = await world(), b = w.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 3, 0)), at: number[] = []; b.setNextKinematicTranslation({ x: 1, y: 3, z: 0 });
     for (let i = 0; i < 2; i++) { w.glide(i, 2); w.step(DT); at.push(b.translation().x); } expect(at[0]).toBeCloseTo(0.5, 2); expect(at[1]).toBeCloseTo(1, 2);
   });
+  it('survives a hand-moved body being replaced between two steps of a long frame', async () => {
+    const w = await world(), b = w.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 3, 0)); b.setNextKinematicTranslation({ x: 1, y: 3, z: 0 });
+    w.glide(0, 2); w.step(DT); w.removeBody(b); const c = box(w, 9, 3); // the new body gets the place in memory the old one had
+    expect(() => { w.glide(1, 2); w.step(DT); }).not.toThrow(); expect(c.translation().x).toBeCloseTo(9, 1);
+  });
   it('knows a sleeping body with nothing under it from one that lies on the floor', async () => {
     const w = await world(), up = box(w, 0, 6), low = box(w, 4, 0.5); w.step(DT); up.setTranslation({ x: 0, y: 6, z: 0 }, false); for (const b of [up, low]) { b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } expect(w.hangs(up, 1.2)).toBe(true); expect(w.hangs(low, 1.2)).toBe(false);
   });

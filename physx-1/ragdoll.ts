@@ -273,8 +273,8 @@ export class Ragdoll {
   /** A hand that passes something loose while falling grabs it, until the arm is out of strength. */
   private hang(dt: number, awake: number) {
     for (let i = 0; i < 2; i++) {
-      const h = this.holds[i]; if (!h) continue; h.t -= dt; const b = this.world.world.getRigidBody(h.body.handle);
-      if (!b || awake < 0.3 || h.t < 0 || dist(b.linvel(), this.U[this.plan.arms[i][1]]) > 9) this.release(i);
+      const h = this.holds[i]; if (!h) continue; h.t -= dt; const b = h.body;
+      if (!this.world.exists(b) || awake < 0.3 || h.t < 0 || dist(b.linvel(), this.U[this.plan.arms[i][1]]) > 9) this.release(i);
     }
     if (!this.o.grab || this.grabbed > 1 || awake < 0.5 || (this.reflex !== 'flail' && this.reflex !== 'brace') || this.heldAt) return;
     for (let i = 0; i < 2; i++) {
@@ -285,7 +285,7 @@ export class Ragdoll {
     }
   }
   get hanging() { return !!(this.holds[0] || this.holds[1]); }
-  private release(i: number) { const h = this.holds[i]; if (!h) return; this.holds[i] = null; if (this.world.world.getImpulseJoint(h.joint.handle)) this.world.world.removeImpulseJoint(h.joint, true); }
+  private release(i: number) { const h = this.holds[i]; if (!h) return; this.holds[i] = null; if (this.world.world.getImpulseJoint(h.joint.handle) === h.joint) this.world.world.removeImpulseJoint(h.joint, true); }
   /** Copies the simulated pose out for drawing. */
   write(pose: PoseLike) { for (let i = 0; i < this.n; i++) { copy(pose.p[i], this.bodies[i].translation()); const q = this.bodies[i].rotation(), o = pose.q[i]; o.x = q.x; o.y = q.y; o.z = q.z; o.w = q.w; } }
 }
