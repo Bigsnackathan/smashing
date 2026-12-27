@@ -4,6 +4,14 @@ import { cross, dot, len, set, v3, type Quat, type Vec } from './math';
 export { RAPIER };
 export type Body = RAPIER.RigidBody;
 export type Collider = RAPIER.Collider;
+/** Collider for a cloud of points, or null when they have no volume. Rapier itself only finds that out when the collider is made, and throws. */
+export function hull(pts: Float32Array): RAPIER.ColliderDesc | null {
+  let x = pts[0], y = pts[1], z = pts[2], X = x, Y = y, Z = z;
+  for (let i = 0; i < pts.length; i += 3) { if (!Number.isFinite(pts[i] + pts[i + 1] + pts[i + 2])) return null; x = Math.min(x, pts[i]); X = Math.max(X, pts[i]); y = Math.min(y, pts[i + 1]); Y = Math.max(Y, pts[i + 1]); z = Math.min(z, pts[i + 2]); Z = Math.max(Z, pts[i + 2]); }
+  const d = RAPIER.ColliderDesc.convexHull(pts); if (!d) return null;
+  if (Math.min(X - x, Y - y, Z - z) < 0.02 || pts.length < 24) { const raw = d.shape.intoRaw(); if (!raw) return null; raw.free(); } // only suspicious ones are worth building twice
+  return d;
+}
 /** Packs which groups a collider is in and which it touches. */
 export const groups = (member: number, filter: number) => ((member << 16) | filter) >>> 0;
 /** Query filter: which kinds of collider a query sees. */
@@ -58,14 +66,31 @@ export class World<O = any> {
   /** Overridable, so a game can store velocities in its own vector class. */
   protected newVec(): Vec { return v3(); }
 
+  private glides: { b: Body; p: Vec; q: Quat; to: Vec; tq: Quat }[] = [];
+  /**
+   * Call before step i of the n steps a long frame is cut into. Bodies moved by hand then cover their way evenly, instead of
+   * racing through all of it in the first step and hitting things at a multiple of their speed.
+   */
+  glide(i: number, n: number) {
+    const L = this.glides;
+    if (i === 0) { L.length = 0; this.world.bodies.forEach((b) => { if (!b.isKinematic() || b.isSleeping()) return; const p = b.translation(), to = b.nextTranslation(), q = b.rotation(), tq = b.nextRotation(); if (Math.abs(p.x - to.x) + Math.abs(p.y - to.y) + Math.abs(p.z - to.z) + Math.abs(1 - Math.abs(q.x * tq.x + q.y * tq.y + q.z * tq.z + q.w * tq.w)) > 1e-4) L.push({ b, p, q, to, tq }); }); }
+    const k = (i + 1) / n;
+    for (const g of L) {
+      if (!this.world.getRigidBody(g.b.handle)) continue; const { p, q, to, tq } = g, s = q.x * tq.x + q.y * tq.y + q.z * tq.z + q.w * tq.w < 0 ? -1 : 1;
+      const x = q.x + (tq.x * s - q.x) * k, y = q.y + (tq.y * s - q.y) * k, z = q.z + (tq.z * s - q.z) * k, w = q.w + (tq.w * s - q.w) * k, l = Math.hypot(x, y, z, w) || 1;
+      g.b.setNextKinematicTranslation(v3(p.x + (to.x - p.x) * k, p.y + (to.y - p.y) * k, p.z + (to.z - p.z) * k)); g.b.setNextKinematicRotation({ x: x / l, y: y / l, z: z / l, w: w / l });
+    }
+    if (i === n - 1) L.length = 0;
+  }
+
   step(dt: number) {
-    if (dt <= 0) return;
+    if (dt <= 0) { this.contacts.length = 0; return; } // a frozen frame has no collisions, and must not repeat the last ones
     const t0 = performance.now(); this.world.timestep = Math.min(dt, 1 / 30);
     for (const [h, t] of this.tracks) {
       if (!this.world.getRigidBody(h)) { this.tracks.delete(h); this.preVel.delete(h); continue; }
       if (t.b.isSleeping()) { set(t.v, 0, 0, 0); set(t.w, 0, 0, 0); continue; }
       t.b.linvel(t.v); t.b.angvel(t.w); let s = len(t.v);
-      if (!(s < 1e6)) { t.b.setLinvel(v3(), true); t.b.setAngvel(v3(), true); set(t.v, 0, 0, 0); s = 0; }
+      if (!(s < 1e6) || !(len(t.w) < 1e6)) { t.b.setLinvel(v3(), true); t.b.setAngvel(v3(), true); set(t.v, 0, 0, 0); set(t.w, 0, 0, 0); s = 0; }
       if (s > this.maxSpeed) { const k = this.maxSpeed / s; set(t.v, t.v.x * k, t.v.y * k, t.v.z * k); t.b.setLinvel(t.v, true); }
       const fast = s * dt > t.size; if (fast !== t.ccd) { t.b.enableCcd(fast); t.ccd = fast; }
     }
@@ -97,6 +122,16 @@ export class World<O = any> {
     if (!t) b.linvel(v); else { const o = b.worldCom(); set(this.r, this.p.x - o.x, this.p.y - o.y, this.p.z - o.z); cross(this.x, t.w, this.r); set(v, t.v.x + this.x.x, t.v.y + this.x.y, t.v.z + this.x.z); }
     const m = b.mass(); if (!m) return 0; if (!t) return 1 / m;
     const I = b.principalInertia(), i = (I.x + I.y + I.z) / 3; cross(this.x, this.r, this.n); return 1 / m + (i > 0 ? dot(this.x, this.x) / i : 0);
+  }
+
+  /**
+   * True when nothing holds a sleeping body up. Taking a floor away wakes what lies on it only if the two have already been
+   * in contact, so a body that was put to sleep where it was made would stay in the air for ever. Ask now and then, and wake it.
+   */
+  hangs(b: Body, reach: number) {
+    if (!b.isSleeping() || this.ray(b.translation(), v3(0, -1, 0), reach, 0xffff, b)) return false; let held = false;
+    for (let i = 0; i < b.numColliders() && !held; i++) { const c = b.collider(i); this.world.contactPairsWith(c, (o) => { if (!held) this.world.contactPair(c, o, (m) => { if (m.numContacts()) held = true; }); }); }
+    return !held;
   }
 
   private balls = new Map<number, RAPIER.Ball>(); private static ID: Quat = { x: 0, y: 0, z: 0, w: 1 };

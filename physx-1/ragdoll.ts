@@ -35,6 +35,8 @@ export interface RagdollOptions {
   owner: (part: number) => any; velocity?: Vec; solverIterations?: number;
 }
 interface Hold { joint: RAPIER.ImpulseJoint; body: Body; t: number }
+/** No body is ever thrown faster than this, in m/s. */
+const FASTEST = 70;
 
 /**
  * A body that reacts instead of just falling. Every joint has muscles with a limited torque and an end stop, both pushing
@@ -89,7 +91,9 @@ export class Ragdoll {
    * and legs get swept. Light blows leave the muscles working and the body tries to stay on its feet.
    */
   hit(vel: Vec, at?: Vec | null, stun = 0.12) {
-    this.read(); const sp = len(vel); let near = -1;
+    this.read(); const u = this.vel, all = Math.hypot(u.x + vel.x, u.y + vel.y, u.z + vel.z), top = Math.max(FASTEST, len(u)); if (!Number.isFinite(all)) return;
+    if (all > top) { const k = top / all; vel = v3((u.x + vel.x) * k - u.x, (u.y + vel.y) * k - u.y, (u.z + vel.z) * k - u.z); } // blows that land together add up, but nobody is shot out of a cannon
+    const sp = len(vel); let near = -1;
     if (at) { let best = 1e9; for (let i = 0; i < this.n; i++) { const e = this.tip(i, tmp), d = segment(at, this.P[i], e); if (d < best) { best = d; near = i; } } }
     const J = this.mass, part = near >= 0 ? Math.min(0.42, (Math.min(1.6, 9 / (sp + 0.1)) * this.m[near]) / J) : 0; // the struck bone leaves up to 9 m/s faster than the rest
     this.bodies.forEach((b, i) => { const k = this.m[i] * (1 - part); b.applyImpulse(v3(vel.x * k, vel.y * k, vel.z * k), true); });
@@ -110,13 +114,22 @@ export class Ragdoll {
     set(this.com, 0, 0, 0); set(this.vel, 0, 0, 0);
     for (let i = 0; i < this.n; i++) { const b = this.bodies[i]; b.translation(this.P[i]); b.rotation(this.Q[i] as any); b.worldCom(this.C[i]); b.linvel(this.U[i]); b.angvel(this.W[i]); add(this.com, this.C[i], this.m[i] / this.mass || 0); add(this.vel, this.U[i], this.m[i] / this.mass || 0); }
   }
+  /** A bone caught between two heavy things can be shot out at any speed. No limb leaves its body faster than a whip would. */
+  private tame() {
+    const all = len(this.vel); if (all > FASTEST) { const k = FASTEST / all; set(this.vel, this.vel.x * k, this.vel.y * k, this.vel.z * k); for (let i = 0; i < this.n; i++) { const u = this.U[i]; set(u, u.x * k, u.y * k, u.z * k); this.bodies[i].setLinvel(u, true); } }
+    for (let i = 0; i < this.n; i++) {
+      const u = this.U[i], v = this.vel, x = u.x - v.x, y = u.y - v.y, z = u.z - v.z, l = Math.hypot(x, y, z), w = len(this.W[i]);
+      if (l > 32) { const k = 32 / l; set(u, v.x + x * k, v.y + y * k, v.z + z * k); this.bodies[i].setLinvel(u, true); }
+      if (w > 50) { const k = 50 / w, a = this.W[i]; set(a, a.x * k, a.y * k, a.z * k); this.bodies[i].setAngvel(a, true); }
+    }
+  }
   private tip(i: number, o: Vec) { const e = this.plan.parts[i].end, s = this.scale; rot(o, this.Q[i], set(t2, e.x * s, e.y * s, e.z * s)); return add(o, this.P[i]); }
 
   update(dt: number) {
     if (dt <= 0 || !this.bodies.length) return;
     this.age += dt; this.clock += dt; this.stun = Math.max(0, this.stun - dt); this.pain = Math.max(0, this.pain - dt * 0.12);
     const sp = len(this.vel); if (this.bodies[this.plan.pelvis].isSleeping() && this.riseT < 0) { this.rest += dt; return; }
-    this.read(); for (let i = 0; i < this.n; i++) { set(this.F[i], 0, 0, 0); set(this.T[i], 0, 0, 0); this.tone[i] = 0; }
+    this.read(); this.tame(); for (let i = 0; i < this.n; i++) { set(this.F[i], 0, 0, 0); set(this.T[i], 0, 0, 0); this.tone[i] = 0; }
     const s = this.scale, pl = this.plan, hip = this.P[pl.pelvis], down = this.world.ray(hip, v3(0, -1, 0), 40, this.o.floor); if (down) this.floorY = hip.y - down.t; else if (this.age > 0.1) this.floorY = hip.y - 40; // queries only see new colliders after the first step
     const h = hip.y - this.floorY; this.onFloor = h < 1.05 * s || this.steps.some((_, i) => this.tip(pl.legs[i][1], tmp).y < this.floorY + 0.14 * s);
     this.rest = sp < 0.6 && !this.heldAt ? this.rest + dt : 0;
