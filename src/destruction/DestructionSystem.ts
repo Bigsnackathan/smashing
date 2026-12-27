@@ -255,24 +255,24 @@ export class DestructionSystem {
     for (const s of list) this.spawnDebris(fake, s, vel.clone().add(V(this.rng.range(-1, 1), this.rng.range(-0.4, 0.8), this.rng.range(-1, 1))), glassLayer);
   }
 
+  private px = new Float64Array(256);
+  /** One piece as triangles: its face, its back and its broken sides. Thousands of these are written while a street comes apart, so nothing is made here. */
   writePrism(p: Panel, s: Shard, body: number, origin: Vector3 | null, glass = 0) {
     body |= p.wound << 11;
-    const sm = this.g.shards, n = s.pts.length / 2, tint = p.s.spec.tint, rough: RGB = p.s.spec.material === 'brick' ? [1.05, 0.72, 0.6] : [1, 0.98, 0.95];
-    const rl = p.s.spec.material === 'wood' ? L.WOOD : p.s.spec.material === 'metal' ? L.METAL : L.RUBBLE;
-    const ox = origin?.x ?? 0, oy = origin?.y ?? 0, oz = origin?.z ?? 0, { o, u, v, n: N } = p;
-    const shrink = 0.985, back = 0.9;
-    const at = (i: number, b: boolean, d: number, nx: number, ny: number, nz: number, uu: number, vv: number, layer: number, c: RGB, g = 0) => {
-      const k = (i % n) * 2, f = b ? back : shrink, x = s.cx + (s.pts[k] - s.cx) * f, y = s.cy + (s.pts[k + 1] - s.cy) * f;
-      sm.vert(o.x + u.x * x + v.x * y - N.x * d - ox, o.y + u.y * x + v.y * y - N.y * d - oy, o.z + u.z * x + v.z * y - N.z * d - oz, nx, ny, nz, uu, vv, layer, c, p.rnd, body, g);
-    };
-    const F = (i: number) => at(i, false, 0, N.x, N.y, N.z, (s.pts[(i % n) * 2] / p.w) * p.uvw, (s.pts[(i % n) * 2 + 1] / p.h) * p.uvh, p.layer, p.kind === 'slab' ? [0.95, 0.95, 0.95] : tint, glass);
-    const B = (i: number) => at(i, true, p.t, -N.x, -N.y, -N.z, s.pts[(i % n) * 2] / 4, s.pts[(i % n) * 2 + 1] / 4, p.inner, [0.85, 0.85, 0.85]);
-    for (let i = 1; i < n - 1; i++) { F(0); F(i); F(i + 1); B(0); B(i + 1); B(i); }
+    const sm = this.g.shards, P = s.pts, n = P.length / 2, { material } = p.s.spec, face = p.kind === 'slab' ? SLAB : p.s.spec.tint, rough = material === 'brick' ? BRICK : ROUGH, rl = material === 'wood' ? L.WOOD : material === 'metal' ? L.METAL : L.RUBBLE;
+    const { o, u, v, n: N, t, rnd, layer, inner } = p, ox = o.x - (origin?.x ?? 0), oy = o.y - (origin?.y ?? 0), oz = o.z - (origin?.z ?? 0); if (this.px.length < n * 6) this.px = new Float64Array(n * 6); const C = this.px;
+    for (let i = 0; i < n; i++) for (let b = 0; b < 2; b++) { // the back is a little smaller, so pieces never look like cut-out card
+      const f = b ? 0.9 : 0.985, d = b ? t : 0, x = s.cx + (P[i * 2] - s.cx) * f, y = s.cy + (P[i * 2 + 1] - s.cy) * f, k = (i * 2 + b) * 3;
+      C[k] = ox + u.x * x + v.x * y - N.x * d; C[k + 1] = oy + u.y * x + v.y * y - N.y * d; C[k + 2] = oz + u.z * x + v.z * y - N.z * d;
+    }
+    const kx = p.uvw / p.w, ky = p.uvh / p.h;
+    for (let i = 1; i < n - 1; i++) {
+      for (let q = 0; q < 3; q++) { const j = q ? i + q - 1 : 0, k = j * 6; sm.vert(C[k], C[k + 1], C[k + 2], N.x, N.y, N.z, P[j * 2] * kx, P[j * 2 + 1] * ky, layer, face, rnd, body, glass); }
+      for (let q = 0; q < 3; q++) { const j = q ? i + 2 - q : 0, k = j * 6 + 3; sm.vert(C[k], C[k + 1], C[k + 2], -N.x, -N.y, -N.z, P[j * 2] / 4, P[j * 2 + 1] / 4, inner, BACK, rnd, body); }
+    }
     for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n, ex = s.pts[j * 2] - s.pts[i * 2], ey = s.pts[j * 2 + 1] - s.pts[i * 2 + 1], l = Math.hypot(ex, ey) || 1, a = ey / l, b = -ex / l;
-      const nx = u.x * a + v.x * b, ny = u.y * a + v.y * b, nz = u.z * a + v.z * b, q = i * 0.37;
-      const S = (k: number, bk: boolean) => at(k === 0 ? i : j, bk, bk ? p.t : 0, nx, ny, nz, q + (k ? l / 2.2 : 0), q + (bk ? p.t / 2.2 : 0), rl, rough);
-      S(0, false); S(0, true); S(1, true); S(0, false); S(1, true); S(1, false);
+      const j = (i + 1) % n, ex = P[j * 2] - P[i * 2], ey = P[j * 2 + 1] - P[i * 2 + 1], l = Math.hypot(ex, ey) || 1, a = ey / l, b = -ex / l, nx = u.x * a + v.x * b, ny = u.y * a + v.y * b, nz = u.z * a + v.z * b, q = i * 0.37;
+      for (let c = 0; c < 6; c++) { const end = c === 2 || c > 3, back = c === 1 || c === 2 || c === 4, k = (end ? j : i) * 6 + (back ? 3 : 0); sm.vert(C[k], C[k + 1], C[k + 2], nx, ny, nz, q + (end ? l / 2.2 : 0), q + (back ? t / 2.2 : 0), rl, rough, rnd, body); }
     }
   }
   fracturePanel(p: Panel, ix: number, iy: number, r: number) {
@@ -647,7 +647,7 @@ export class DestructionSystem {
 }
 
 export interface Snapshot { top: number; core: number[]; roofGone: boolean; furnished: number[]; tonnes: number; byPlayer: boolean; dark: boolean; lost: (true | boolean[] | null)[]; panels: [level: number, side: number, bay: number, state: Panel['state'], wound: number, frac: number, shards: Shard[] | null][] }
-const NONE: [number, number, number, number][] = [];
+const NONE: [number, number, number, number][] = [], SLAB: RGB = [0.95, 0.95, 0.95], BACK: RGB = [0.85, 0.85, 0.85], BRICK: RGB = [1.05, 0.72, 0.6], ROUGH: RGB = [1, 0.98, 0.95];
 interface Rubble { /** Set while the building it lies in is put away. */ was?: string; r: Range; x: number; y: number; z: number; on: Structure | null; area: number; half: number; heap?: Heap }
 interface LooseRef { range: Range; slot: number }
 const DOWN = { x: 0, y: -1, z: 0 }, ZERO = V(), DOWNV = V(0, -1, 0);

@@ -21,9 +21,11 @@ export class Hud {
     this.wrist = mk(this.wt, 0.13, 0.081); this.toastM = mk(this.tt, 1.6, 0.625); this.toastM.visible = false; (this.toastM.material as MeshBasicMaterial).depthTest = false;
     this.tipM = mk(this.pt, 1.12, 0.219); this.tipM.visible = false; (this.tipM.material as MeshBasicMaterial).depthTest = false;
     this.vision = new Vision(g);
-    g.bus.on('toast', (e) => { if (this.queue.length < 3) { this.queue.push(e); prepare(plain(e.text), this.theme); this.toastT = Math.max(this.toastT, 0.03); } });
+    g.bus.on('toast', (e) => { if (this.queue.length < 3) { this.queue.push(e); this.ahead.push([plain(e.text), 2]); this.toastT = Math.max(this.toastT, 0.05); } });
     for (const id of ['hud', 'h-vitals', 'h-info', 'h-toast', 'h-say', 'h-charge', 'h-tip', 'cross']) { const e = document.getElementById(id); if (e) this.dom[id] = e; }
   }
+  /** Words to carve in a frame of their own: the one that brought the news is usually the frame in which something blew up. */
+  private ahead: [string, number][] = [];
   /** Light column that marks something worth walking to. */
   ping(p: Vector3, secs: number) { this.pings.push({ m: this.beacon(0xff7a3a), t: secs, p }); }
   beacon(col: number) { const m = new Mesh(new CylinderGeometry(1.1, 1.1, 60, 20, 1, true), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { c: { value: [(col >> 16) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255] } }, vertexShader: 'varying float h, e; void main(){ h = uv.y; vec3 q = normalize((modelMatrix*vec4(0.0,30.0,0.0,1.0)).xyz*vec3(1.0,0.0,1.0) - cameraPosition*vec3(1.0,0.0,1.0)); e = abs(dot(normalize(normal*vec3(1.0,0.0,1.0)), q)); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying float h, e; uniform vec3 c; void main(){ gl_FragColor = vec4(c, (0.2*e*e*e + 0.05*pow(e,24.0))*pow(1.0-h,2.5)*(1.0+2.0*smoothstep(0.02,0.0,h))); }' })); m.geometry.translate(0, 30, 0); this.g.render.scene.add(m); return m; }
@@ -40,6 +42,7 @@ export class Hud {
   }
   update(raw: number) {
     const { player: p, vr, render, scaling: s } = this.g, S = s.rigScale;
+    if (this.ahead.length && --this.ahead[0][1] <= 0) prepare(this.ahead.shift()![0], this.theme);
     this.redraw -= raw; if (this.redraw <= 0) { this.redraw = 0.12; if (vr.active) this.paint(); else this.desktop(); }
     this.wrist.visible = vr.active;
     if (vr.active) { const h = p.hands[0], q = h.quat; this.wrist.position.set(-0.045, 0.075, 0.035).multiplyScalar(S).applyQuaternion(q).add(h.world); this.wrist.scale.setScalar(S); this.wrist.quaternion.copy(q).multiply(new Quaternion().setFromAxisAngle(V(0, 1, 0), -Math.PI / 2)).multiply(new Quaternion().setFromAxisAngle(V(0, 0, 1), Math.PI / 2)); const toEye = p.eye.clone().sub(this.wrist.position).normalize(); this.wrist.quaternion.slerp(new Quaternion().setFromRotationMatrix(render.camera.matrixWorld), clamp(toEye.dot(p.gaze.clone().negate()) * 0.9, 0, 0.85)); }

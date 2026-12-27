@@ -56,19 +56,24 @@ export class StressGraph {
     if (broken.length) islands.push(...this.islands()); return { broken, islands, worst };
   }
 
-  /** Conjugate gradients on the network, started from last time's answer, so it settles in a few rounds. */
+  private room = { ends: new Int32Array(0), ks: new Float64Array(0), v: new Float64Array(0), free: new Uint8Array(0) };
+  /** Conjugate gradients on the network, started from last time's answer, so it settles in a few rounds. A tower has a few thousand bonds and up to 400 rounds go over all of them, so the loops run on flat arrays. */
   private solve(rounds: number, tol: number) {
-    const N = this.nodes, n = N.length, r = new Float64Array(n), p = new Float64Array(n), q = new Float64Array(n), d = new Float64Array(n), z = new Float64Array(n), ks = this.bonds.map((b) => this.firm(b));
-    const mul = (x: (i: number) => number, o: Float64Array) => { o.fill(0); this.bonds.forEach((b, i) => { const k = ks[i]; if (!k) return; const f = k * (x(b.a) - x(b.b)); o[b.a] += f; o[b.b] -= f; }); };
-    this.bonds.forEach((b, i) => { d[b.a] += ks[i]; d[b.b] += ks[i]; }); for (const m of N) if (m.anchored || !m.alive) m.u = 0;
-    mul((i) => N[i].u, q); let rz = 0, r0 = 0; const free = (i: number) => N[i].alive && !N[i].anchored && d[i] > 0;
-    for (let i = 0; i < n; i++) if (free(i)) { const w = N[i].mass * N[i].whole * this.gravity; r[i] = w - q[i]; z[i] = r[i] / d[i]; p[i] = z[i]; rz += r[i] * z[i]; r0 += (w * w) / d[i]; }
+    const N = this.nodes, B = this.bonds, n = N.length, m = B.length, w = this.room;
+    if (w.ks.length < m) { w.ks = new Float64Array(m); w.ends = new Int32Array(m * 2); } if (w.free.length < n) { w.v = new Float64Array(n * 6); w.free = new Uint8Array(n); }
+    const { ends, ks, free } = w, L = w.free.length, r = w.v.subarray(0, n), p = w.v.subarray(L, L + n), q = w.v.subarray(L * 2, L * 2 + n), d = w.v.subarray(L * 3, L * 3 + n), z = w.v.subarray(L * 4, L * 4 + n), u = w.v.subarray(L * 5, L * 5 + n); w.v.fill(0);
+    let live = 0; for (let i = 0; i < m; i++) { const b = B[i], k = this.firm(b); d[b.a] += k; d[b.b] += k; if (k) { ks[live] = k; ends[live * 2] = b.a; ends[live * 2 + 1] = b.b; live++; } }
+    const mul = (x: Float64Array) => { q.fill(0); for (let i = 0; i < live; i++) { const a = ends[i * 2], b = ends[i * 2 + 1], f = ks[i] * (x[a] - x[b]); q[a] += f; q[b] -= f; } };
+    for (let i = 0; i < n; i++) { const o = N[i]; if (o.anchored || !o.alive) o.u = 0; u[i] = o.u; free[i] = o.alive && !o.anchored && d[i] > 0 ? 1 : 0; }
+    mul(u); let rz = 0, r0 = 0;
+    for (let i = 0; i < n; i++) if (free[i]) { const f = N[i].mass * N[i].whole * this.gravity; r[i] = f - q[i]; z[i] = r[i] / d[i]; p[i] = z[i]; rz += r[i] * z[i]; r0 += (f * f) / d[i]; }
     for (let k = 0; k < rounds && rz > tol * tol * r0; k++) {
-      mul((i) => p[i], q); let pq = 0; for (let i = 0; i < n; i++) if (free(i)) pq += p[i] * q[i]; if (!(pq > 0)) break; const a = rz / pq; let nz = 0;
-      for (let i = 0; i < n; i++) if (free(i)) { N[i].u += a * p[i]; r[i] -= a * q[i]; z[i] = r[i] / d[i]; nz += r[i] * z[i]; }
-      const b = nz / rz; rz = nz; for (let i = 0; i < n; i++) p[i] = free(i) ? z[i] + b * p[i] : 0;
+      mul(p); let pq = 0; for (let i = 0; i < n; i++) if (free[i]) pq += p[i] * q[i]; if (!(pq > 0)) break; const a = rz / pq; let nz = 0;
+      for (let i = 0; i < n; i++) if (free[i]) { u[i] += a * p[i]; r[i] -= a * q[i]; z[i] = r[i] / d[i]; nz += r[i] * z[i]; }
+      const b = nz / rz; rz = nz; for (let i = 0; i < n; i++) p[i] = free[i] ? z[i] + b * p[i] : 0;
     }
-    this.bonds.forEach((b, i) => { b.load = ks[i] ? Math.abs(ks[i] * (N[b.a].u - N[b.b].u)) : 0; b.press = 0; });
+    for (let i = 0; i < n; i++) if (free[i]) N[i].u = u[i];
+    for (const b of B) { const k = this.firm(b); b.load = k ? Math.abs(k * (N[b.a].u - N[b.b].u)) : 0; b.press = 0; }
   }
   /** Beam theory for each storey: direct pressure plus bending from an off-centre load. */
   private bend() {
