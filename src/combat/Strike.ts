@@ -23,7 +23,7 @@ export class Swing {
   /** Goes up with every new swing. */
   id = 0;
   /** Everything this swing has already struck. Nobody is hit twice by one swing. */
-  readonly hit = new Set<unknown>(); landed = false; /** It met something that does not give way. */ solid = false;
+  readonly hit = new Set<unknown>(); /** Whose guard it is pushing through. */ through: unknown = null; landed = false; /** It met something that does not give way. */ solid = false;
   /** Set for one frame when a swing ends. */
   ended = false; started = false;
   /** Path of the fist this frame, in the world, with the hero's own travel but without his turning. */
@@ -47,7 +47,7 @@ export class Swing {
     this.v.lerp(seg.divideScalar(dt), 1 - Math.exp(-dt / 0.006)); this.speed = this.v.length(); this.peak = Math.max(this.speed, this.peak * Math.exp(-dt * 9)); this.path = this.speed > 0.6 ? this.path + this.speed * dt : 0;
     // Drawing the arm back is not a blow, however fast it is
     out.set(local.x - chest.x, 0, local.z - chest.z).applyQuaternion(turn); const ol = out.length(), back = ol > 0.12 && this.speed > 0.01 && this.v.dot(out) / (ol * this.speed) < -0.6;
-    if (!this.live) { if (this.speed > START && !back) { this.live = this.started = true; this.id++; this.hit.clear(); this.landed = this.solid = false; this.peak = this.speed; this.path = Math.min(this.path, 0.12); this.heading.copy(this.v).divideScalar(this.speed); } }
+    if (!this.live) { if (this.speed > START && !back) { this.live = this.started = true; this.id++; this.hit.clear(); this.through = null; this.landed = this.solid = false; this.peak = this.speed; this.path = Math.min(this.path, 0.12); this.heading.copy(this.v).divideScalar(this.speed); } }
     else {
       way.copy(this.v).divideScalar(this.speed || 1);
       if (this.speed < END || back || way.dot(this.heading) < -0.25) { this.live = false; this.ended = true; } else this.heading.lerp(way, 1 - Math.exp(-dt / 0.05)).normalize();
@@ -65,30 +65,41 @@ const NEXT: Record<number, number> = { 3: 4, 5: 6, 7: 8, 9: 10 }, TAIL: Record<n
 export const LOW = 3;
 /** How squarely a limb has to be met, as a cosine. */
 const GRAZE = 0.4;
-export interface Touch { t: number; part: number; zone: Zone; at: Vector3 }
-const A = new Vector3(), B = new Vector3(), P = new Vector3(), ab = new Vector3(), near = new Vector3(), touch: Touch = { t: 0, part: 0, zone: 'body', at: new Vector3() };
+export interface Touch { t: number; part: number; zone: Zone; at: Vector3; /** The fist is still pushing the guard aside and gets there next frame. */ soon: boolean }
+const A = new Vector3(), B = new Vector3(), P = new Vector3(), ab = new Vector3(), near = new Vector3(), touch: Touch = { t: 0, part: 0, zone: 'body', at: new Vector3(), soon: false };
 
+/** How far past a limb a fist still counts as meant for what is behind it, in body units. */
+const BEHIND = 0.17, way2 = new Vector3();
 /**
  * First place where a ball moving from `a` to `b` meets a body as it is posed right now, or null. The physics capsule stands bolt
  * upright and is one frame old; this follows the leaning head and the raised arm the player actually sees. The result is reused.
  * An arm or a leg the fist only brushes past is no contact: a hand dropped beside a knee, or an uppercut on its way up past it, goes on.
- * A rising fist never means the bent knee it starts under, so legs give way to it and it lands on the trunk or the chin.
+ * A rising fist never means the bent knee it starts under, so legs give way to it and it lands on the trunk or the chin. In the same
+ * way a raised guard gives way when the head or the chest is right behind it.
  */
 export function meet(pose: Pose, scale: number, a: Vector3, b: Vector3, r: number, legs = true): Touch | null {
-  const c = pose.p[1], reach = 1.35 * scale + r + a.distanceTo(b); if ((a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2 > reach * reach) return null;
-  const far = a.distanceTo(b), n = clamp(Math.ceil(far / (r * 0.4 + 0.02)), 1, 16);
+  const c = pose.p[1], far = a.distanceTo(b), reach = 1.35 * scale + r + far; if ((a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2 > reach * reach) return null;
+  const n = clamp(Math.ceil(far / (r * 0.4 + 0.02)), 1, 16); way2.copy(b).sub(a); if (way2.y > far * 0.35) legs = false;
   for (let k = 0; k <= n; k++) {
-    P.copy(a).lerp(b, k / n); let best = 0, hit = false;
-    for (const [i, up, thick, zone, less] of BONES) {
-      A.copy(pose.p[i]); if (up) B.set(0, up * scale, 0).applyQuaternion(pose.q[i]).add(A); else if (NEXT[i] !== undefined) B.copy(pose.p[NEXT[i]]); else B.set(...TAIL[i]).multiplyScalar(scale).applyQuaternion(pose.q[i]).add(A);
-      if (i === 2) A.lerp(B, 0.35);
-      ab.copy(B).sub(A); near.copy(A).addScaledVector(ab, clamp(((P.x - A.x) * ab.x + (P.y - A.y) * ab.y + (P.z - A.z) * ab.z) / (ab.lengthSq() || 1), 0, 1));
-      const rad = thick * scale, d = P.distanceTo(near), deep = (rad + r - d) / (rad + r) - less; if (deep <= best) continue;
-      if (zone === 'leg' && (!legs || b.y - a.y > far * 0.35)) continue;
-      if (far > 1e-3 && d > 0.02 && (zone === 'arm' || zone === 'leg') && ((near.x - P.x) * (b.x - a.x) + (near.y - P.y) * (b.y - a.y) + (near.z - P.z) * (b.z - a.z)) / (d * far) < GRAZE) continue;
-      best = deep; hit = true; touch.part = i; touch.zone = zone; touch.t = k / n; touch.at.copy(P).sub(near).setLength(Math.min(rad, d)).add(near);
-    }
-    if (hit) return touch;
+    P.copy(a).addScaledVector(way2, k / n); if (!probe(pose, scale, r, far, legs, false)) continue; touch.t = k / n; touch.soon = false; if ((touch.zone !== 'arm' && touch.zone !== 'leg') || far < 1e-3) return touch;
+    const part = touch.part, zone = touch.zone, t = touch.t; spot.copy(touch.at);
+    for (let q = 1, D = BEHIND * scale; q <= 6; q++) { P.copy(a).addScaledVector(way2, t + (q * D) / 6 / far); if (probe(pose, scale, r, far, false, true)) { const e = t + (q * D) / 6 / far; touch.t = Math.min(1, e); touch.soon = e > 1; return touch; } }
+    touch.part = part; touch.zone = zone; touch.t = t; touch.at.copy(spot); return touch;
   }
   return null;
+}
+const spot = new Vector3();
+/** What the ball at P touches most deeply. way2 is where it is going; trunk leaves out arms and legs. */
+function probe(pose: Pose, scale: number, r: number, far: number, legs: boolean, trunk: boolean) {
+  let best = 0, hit = false;
+  for (const [i, up, thick, zone, less] of BONES) {
+    const limb = zone === 'arm' || zone === 'leg'; if (limb && (trunk || (zone === 'leg' && !legs))) continue;
+    A.copy(pose.p[i]); if (up) B.set(0, up * scale, 0).applyQuaternion(pose.q[i]).add(A); else if (NEXT[i] !== undefined) B.copy(pose.p[NEXT[i]]); else B.set(...TAIL[i]).multiplyScalar(scale).applyQuaternion(pose.q[i]).add(A);
+    if (i === 2) A.lerp(B, 0.35);
+    ab.copy(B).sub(A); near.copy(A).addScaledVector(ab, clamp(((P.x - A.x) * ab.x + (P.y - A.y) * ab.y + (P.z - A.z) * ab.z) / (ab.lengthSq() || 1), 0, 1));
+    const rad = thick * scale, d = P.distanceTo(near), deep = (rad + r - d) / (rad + r) - less; if (deep <= best) continue;
+    if (limb && far > 1e-3 && d > 0.02 && ((near.x - P.x) * way2.x + (near.y - P.y) * way2.y + (near.z - P.z) * way2.z) / (d * far) < GRAZE) continue;
+    best = deep; hit = true; touch.part = i; touch.zone = zone; touch.at.copy(P).sub(near).setLength(Math.min(rad, d)).add(near);
+  }
+  return hit;
 }

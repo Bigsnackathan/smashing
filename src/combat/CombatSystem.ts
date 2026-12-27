@@ -105,7 +105,7 @@ export class CombatSystem {
         // A fist still buried in someone it has just hit has to come out before it can hit them again
         if (w.started && this.clock - n.fist[i] < 0.6 && meet(n.pose, n.scale, w.from, w.from, r)) w.hit.add(n);
         if (w.hit.has(n) || (n.state === 'ko' && !n.ragdoll) || this.clock - n.fist[i] < 0.15 || interact.held(1 - i)?.ref === n) continue;
-        const t = meet(n.pose, n.scale, w.from, w.to, r, w.peak > LOW); if (!t || t.t > wall + 0.15) continue;
+        const t = meet(n.pose, n.scale, w.from, w.to, r, w.peak > LOW); if (!t || t.t > wall + 0.15) continue; if (t.soon && w.through !== n && w.speed > 2.5) { w.through = n; continue; } // one frame more and it is past the guard, at full speed
         const at = t.at.clone(), see = at.clone().sub(eye), l = see.length(), b = l > r ? phys.ray(eye, see.divideScalar(l), l - 0.02, G.STATIC) : null; if (b && b.owner?.type !== 'ground') continue; // a wall between you and them is a wall
         w.hit.add(n); n.fist[i] = this.clock; this.punch(i, w, n, t.zone, at, dir, hay);
       }

@@ -29,6 +29,9 @@ describe('meeting a body', () => {
   it('does not take brushing past a leg for a blow, but does take a real one', () => {
     const p = pose(); expect(meet(p, 1, V(0.285, 0.9, 0), V(0.285, 0.3, 0), 0.12)).toBeNull(); expect(meet(p, 1, V(0.6, 0.6, 0), V(0.3, 0.55, 0), 0.12)?.zone).toBe('leg');
     p.p[8].z = p.p[10].z = 0.2; expect(meet(p, 1, V(0.05, 0.3, 0.3), V(0.02, 1.2, 0.26), 0.12)?.zone).toBe('body'); expect(meet(p, 1, V(0.09, 0.7, 0.6), V(0.09, 0.4, 0.3), 0.12, false)).toBeNull(); }); // an uppercut starts under his bent knee
+  it('goes through a raised guard to the face behind it, but hits an arm held out to the side', () => {
+    const p = pose(); p.p[3].set(-0.18, 1.4, -0.1); p.p[4].set(-0.12, 1.45, 0.2); p.q[4].setFromAxisAngle(V(0, 0, 1), -1.4); const a = V(-0.08, 1.6, 0.7), b = V(-0.08, 1.6, 0.3), first = meet(p, 1, a, b, 0.1); expect(first?.zone).toBe('head'); expect(first?.soon).toBe(true);
+    expect(meet(p, 1, b, V(-0.08, 1.6, 0.1), 0.1)).toMatchObject({ zone: 'head', soon: false }); expect(meet(pose(), 1, V(0.5, 1.375, 0.6), V(0.5, 1.375, 0.05), 0.1)?.zone).toBe('arm'); });
   it('follows a head that leans away', () => { const p = pose(); p.p[2].x += 0.45; const t = meet(p, 1, V(0.45, 1.6, 0.8), V(0.45, 1.6, 0), 0.1); expect(t?.zone).toBe('head'); expect(meet(p, 1, V(0, 1.72, 0.8), V(0, 1.72, 0.02), 0.06)).toBeNull(); });
 });
 
