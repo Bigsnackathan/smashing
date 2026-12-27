@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { Rng, V, clamp, hash2, type Mat } from '../core/util';
 import { GROUPS, RAPIER, type Collider } from '../physics/PhysicsSystem';
+import { hull } from 'physx-1';
 import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L } from '../render/TextureLab';
@@ -9,6 +10,10 @@ import type { GroundQuad } from '../city/CityGenerator';
 import { SEA, plateAt } from '../world/Atlas';
 
 interface Crater { x: number; z: number; r: number; d: number }
+/** A heap of rubble you can climb: y is the ground it lies on. */
+interface Mound { x: number; y: number; z: number; r: number; h: number; c: Collider }
+/** Even noise between 0 and 1. It has no steps, so the drawn hole, its collision and the feet standing in it all agree. */
+const bumps = (x: number, z: number) => { const a = Math.floor(x), b = Math.floor(z), u = x - a, v = z - b, p = hash2(a, b), q = hash2(a, b + 1); return (p + (hash2(a + 1, b) - p) * u) * (1 - v) + (q + (hash2(a + 1, b + 1) - q) * u) * v; };
 const TILE = 30;
 
 /** Streets that deform: craters displace the road mesh and its collision, and throw up broken slabs. */
@@ -46,14 +51,23 @@ export class GroundSystem {
     }
   }
   /** Height of the walkable ground, damage included. */
-  heightAt(x: number, z: number) { const b = this.g.terrain.base(x, z); return b + (this.craters.length ? this.dentAt(x, z) : 0); }
+  heightAt(x: number, z: number) { const h = this.cut(x, z); return this.mounds.length ? Math.max(h, this.heapAt(x, z)) : h; }
+  /** The ground itself with its holes, without the rubble lying on it. */
+  cut(x: number, z: number) { const b = this.g.terrain.base(x, z); return b + (this.craters.length ? this.dentAt(x, z) : 0); }
+  readonly mounds: Mound[] = []; private heaps = new Map<string, Mound[]>();
+  private heapCells(m: Mound, f: (k: string) => void) { for (let a = Math.floor((m.x - m.r) / 16); a <= Math.floor((m.x + m.r) / 16); a++) for (let b = Math.floor((m.z - m.r) / 16); b <= Math.floor((m.z + m.r) / 16); b++) f(`${a},${b}`); }
+  private heapAt(x: number, z: number) {
+    const l = this.heaps.get(`${Math.floor(x / 16)},${Math.floor(z / 16)}`); if (!l) return -Infinity; let top = -Infinity;
+    for (const m of l) { const d = Math.hypot(x - m.x, z - m.z) / (m.r * 0.966); if (d < 1) top = Math.max(top, m.y + (d < 0.45 ? m.h * 0.55 : m.h * 0.55 - ((d - 0.45) / 0.55) * (m.h * 0.55 + 0.1))); }
+    return top;
+  }
   private near = new Map<string, Crater[]>();
   private dentAt(x: number, z: number) {
     let h = 0; const list = this.near.get(`${Math.floor(x / 16)},${Math.floor(z / 16)}`); if (!list) return 0;
     for (const c of list) {
       const d = Math.hypot(x - c.x, z - c.z) / c.r;
       if (d >= 1.35) continue;
-      const j = 0.82 + 0.36 * hash2(Math.round(x * 1.4), Math.round(z * 1.4));
+      const j = 0.82 + 0.36 * bumps(x * 0.9, z * 0.9);
       h = d < 1 ? Math.min(h, -c.d * (1 - d * d) * j) : h < -0.01 ? h : Math.max(h, c.d * 0.24 * j * (1 - Math.abs(d - 1.1) / 0.25));
     }
     return h;
@@ -84,7 +98,7 @@ export class GroundSystem {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283 + this.rng.range(-0.2, 0.2), d = r * this.rng.range(0.82, 1.12), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
       const tilt = new Quaternion().setFromAxisAngle(V(Math.sin(a), 0, -Math.cos(a)), this.rng.range(-0.55, -0.1)).multiply(new Quaternion().setFromAxisAngle(V(0, 1, 0), this.rng.range(0, 6)));
-      this.rock(V(x, this.heightAt(x, z) + 0.02, z), tilt, Math.min(0.62, 0.12 + r * this.rng.range(0.07, 0.17)), 0.07 + r * 0.012, layer === L.GRASS || layer === L.DIRT || layer === L.LITTER ? L.DIRT : layer === L.SAND || layer === L.REDROCK ? L.REDROCK : L.ASPHALT, [1, 1, 1]);
+      this.rock(V(x, this.cut(x, z) + 0.02, z), tilt, Math.min(0.62, 0.12 + r * this.rng.range(0.07, 0.17)), 0.07 + r * 0.012, layer === L.GRASS || layer === L.DIRT || layer === L.LITTER ? L.DIRT : layer === L.SAND || layer === L.REDROCK ? L.REDROCK : L.ASPHALT, [1, 1, 1]);
     }
   }
   private remesh(q: GroundQuad) {
@@ -118,7 +132,7 @@ export class GroundSystem {
   }
   private tileMesh(x: number, z: number): Collider {
     const n = 30, vs = new Float32Array((n + 1) * (n + 1) * 3), ix = new Uint32Array(n * n * 6);
-    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const k = (j * (n + 1) + i) * 3, px = x + (i * TILE) / n, pz = z + (j * TILE) / n; vs[k] = px; vs[k + 1] = this.heightAt(px, pz); vs[k + 2] = pz; }
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const k = (j * (n + 1) + i) * 3, px = x + (i * TILE) / n, pz = z + (j * TILE) / n; vs[k] = px; vs[k + 1] = this.cut(px, pz); vs[k + 2] = pz; }
     let k = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1; ix.set([a, c, b, b, c, d], k); k += 6; }
     return this.g.phys.own(this.g.phys.world.createCollider(RAPIER.ColliderDesc.trimesh(vs, ix).setCollisionGroups(GROUPS.static).setFriction(0.9)), { type: 'ground', ref: null });
@@ -157,7 +171,7 @@ export class GroundSystem {
   }
   /** Lasting heap left by a collapsed section, with matching collision. */
   mound(c: Vector3, r: number, h: number, mat: Mat, tint: RGB, only?: number) {
-    const n = Math.round(clamp(r * 2.6, 10, this.g.perf.tier > 0 ? 44 : 28));
+    c = V(c.x, this.cut(c.x, c.z), c.z); const n = Math.round(clamp(r * 2.6, 10, this.g.perf.tier > 0 ? 44 : 28)); // later sections heap onto the same spot, not onto each other's tops
     for (let i = 0; i < n; i++) {
       const d = Math.sqrt(this.rng.next()), a = this.rng.range(0, 6.283), y = h * (1 - d) * this.rng.range(0.5, 1.05);
       const q = new Quaternion().setFromAxisAngle(V(this.rng.range(-1, 1), 0.2, this.rng.range(-1, 1)).normalize(), this.rng.range(-0.8, 0.8));
@@ -166,7 +180,13 @@ export class GroundSystem {
     }
     const seg = 12, pts: number[] = [];
     for (let i = 0; i < seg; i++) { const a = (i / seg) * 6.283; pts.push(c.x + Math.cos(a) * r, c.y - 0.1, c.z + Math.sin(a) * r); pts.push(c.x + Math.cos(a) * r * 0.45, c.y + h * 0.55, c.z + Math.sin(a) * r * 0.45); }
-    const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(pts));
-    if (hull) this.g.phys.own(this.g.phys.world.createCollider(hull.setCollisionGroups(GROUPS.static)), { type: 'ground', ref: 'mound' });
+    const heap = hull(new Float32Array(pts));
+    if (!heap) return;
+    const m: Mound = { x: c.x, y: c.y, z: c.z, r, h, c: this.g.phys.own(this.g.phys.world.createCollider(heap.setCollisionGroups(GROUPS.static).setFriction(0.9)), { type: 'ground', ref: 'mound' }) };
+    this.mounds.push(m); this.heapCells(m, (k) => { const l = this.heaps.get(k); if (l) l.push(m); else this.heaps.set(k, [m]); });
+    if (this.mounds.length > 40) { // the furthest one stops being solid
+      const p = this.g.player.pos; let far = 0, best = -1; this.mounds.forEach((q, i) => { const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (d > best) { best = d; far = i; } });
+      const o = this.mounds.splice(far, 1)[0]; this.g.phys.removeCollider(o.c); this.heapCells(o, (k) => { const l = this.heaps.get(k)!.filter((q) => q !== o); if (l.length) this.heaps.set(k, l); else this.heaps.delete(k); });
+    }
   }
 }

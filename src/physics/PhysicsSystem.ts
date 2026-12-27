@@ -7,7 +7,7 @@ export type { Body, Collider };
 export const G = { STATIC: 1, PROP: 2, DEBRIS: 4, PLAYER: 8, HAND: 16, NPC: 32, RAGDOLL: 64, BLOCK: 128, HELD: 256 } as const;
 export const GROUPS = {
   static: groups(G.STATIC, 0xffff),
-  prop: groups(G.PROP, G.STATIC | G.PROP | G.DEBRIS | G.PLAYER | G.HAND | G.NPC | G.RAGDOLL | G.BLOCK),
+  prop: groups(G.PROP, G.STATIC | G.PROP | G.HELD | G.DEBRIS | G.PLAYER | G.HAND | G.NPC | G.RAGDOLL | G.BLOCK),
   held: groups(G.HELD, G.STATIC | G.PROP | G.NPC | G.RAGDOLL | G.DEBRIS),
   debris: groups(G.DEBRIS, G.STATIC | G.PROP | G.DEBRIS | G.PLAYER | G.HAND | G.HELD | G.RAGDOLL),
   player: groups(G.PLAYER, G.STATIC | G.PROP | G.DEBRIS | G.BLOCK | G.RAGDOLL),

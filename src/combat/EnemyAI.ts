@@ -84,7 +84,7 @@ export class EnemyAI {
   /** A jet pack jump: crouch, fly in an arc, come down fists first. */
   private leap(n: Npc, dt: number) {
     const { g } = this, fly = n.t - 0.35, G0 = 17; if (fly < 0) { n.vel.multiplyScalar(0.8); n.vy = 0; n.hitDone = false; return; }
-    if (!n.hitDone) { n.hitDone = true; const d = n.target.clone().sub(n.pos), T = clamp(Math.hypot(d.x, d.z) / 15, 0.75, 1.7); n.vel.set(d.x / T, 0, d.z / T); n.vy = (G0 * T) / 2 + d.y / T; n.yaw = Math.atan2(-d.x, -d.z); g.bus.emit('power', { kind: 'jetpack', p: n.pos.clone(), k: 1 }); g.fx.dust(n.pos, 4, 1.2, V(0, 0.4, 0), 'dirt'); }
+    if (!n.hitDone) { n.hitDone = true; const d = n.target.clone().sub(n.pos), T = clamp(Math.hypot(d.x, d.z) / 15, 0.75, 1.7); n.vel.set(d.x / T, 0, d.z / T); n.vy = (G0 * T) / 2 + d.y / T; n.high = false; n.yaw = Math.atan2(-d.x, -d.z); g.bus.emit('power', { kind: 'jetpack', p: n.pos.clone(), k: 1 }); g.fx.dust(n.pos, 4, 1.2, V(0, 0.4, 0), 'dirt'); }
     n.vy -= G0 * dt; n.pos.x += n.vel.x * dt; n.pos.z += n.vel.z * dt; n.pos.y += n.vy * dt; if (n.vy > -3) for (const k of [-0.16, 0.16]) g.glow.mote(n.pose.p[1].clone().add(V(k, -0.2, 0)), V(0, -9, 0).addScaledVector(n.vel, 0.5), 0.16, 0.35, 0.22, 0xfff0b8, 0xff5a1a, 0, 1);
     const wall = g.phys.ray(n.pos.clone().setY(n.pos.y + 0.9), V(n.vel.x, 0, n.vel.z).normalize(), 0.7, G.STATIC); if (wall) { n.vel.x *= -0.2; n.vel.z *= -0.2; } const y = g.ground.heightAt(n.pos.x, n.pos.z);
     if (n.vy < 0 && n.pos.y <= y) { n.pos.y = y; n.vy = 0; n.vel.set(0, 0, 0); n.cool = 2 + Math.random() * 1.5; n.go('chase'); g.fx.ring(n.pos, 3.5, 0.3); g.fx.dust(n.pos, 5, 1.6, V(0, 0.3, 0), 'asphalt'); g.ground.crater(n.pos.clone(), 1.1, 0.14); g.bus.emit('impact', { p: n.pos.clone(), energy: 60000, material: 'asphalt', byPlayer: false }); const p = g.player, v = p.pos.clone().sub(n.pos), l = v.length(); if (l < 3 + g.scaling.radius) { p.hurt(KINDS.leaper.damage, v.setY(0).normalize()); p.vel.addScaledVector(v, 7 / (1 + g.scaling.power * 1.4)); } }
@@ -110,7 +110,7 @@ export class EnemyAI {
     const k = damp(7, dt); n.vel.x += (want.x * speed - n.vel.x) * k; n.vel.z += (want.z * speed - n.vel.z) * k;
     const st = Math.hypot(n.vel.x, n.vel.z);
     if (st > 0.2 && !n.far) { const c = n.pos.clone().setY(n.pos.y + 0.9), v = V(n.vel.x / st, 0, n.vel.z / st), h = this.g.phys.ray(c, v, 0.45 * n.scale + st * dt, G.STATIC | (n.state === 'charge' ? 0 : G.PROP), n.body ?? undefined); if (h) { if (n.state === 'charge') { this.g.destruct.strike(c.addScaledVector(v, h.t), v, 60000, false); this.g.combat.knock(n, v.clone().multiplyScalar(-3).setY(2)); } const into = n.vel.x * h.n.x + n.vel.z * h.n.z; if (into < 0) { n.vel.x -= h.n.x * into; n.vel.z -= h.n.z * into; } } }
-    n.pos.x += n.vel.x * dt; n.pos.z += n.vel.z * dt; n.pos.y = this.g.ground.heightAt(n.pos.x, n.pos.z);
+    n.pos.x += n.vel.x * dt; n.pos.z += n.vel.z * dt; n.pos.y = this.g.ragdolls.footing(n, dt);
     n.yaw += wrapAngle(face - n.yaw) * damp(9, dt);
   }
 

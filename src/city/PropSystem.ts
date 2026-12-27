@@ -67,12 +67,20 @@ export class PropSystem {
     const d = p.anchored ? RAPIER.RigidBodyDesc.fixed() : p.driven ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.08).setAngularDamping(0.5).setCcdEnabled(t.mass < 9000);
     const b = phys.world.createRigidBody(d.setTranslation(p.pos.x, p.pos.y, p.pos.z).setRotation(p.quat));
     const [x, y, z] = t.half;
-    const c = t.round ? RAPIER.ColliderDesc.cylinder(y, x) : t.vehicle ? RAPIER.ColliderDesc.roundCuboid(x - 0.12, y - 0.12, z - 0.12, 0.12) : RAPIER.ColliderDesc.cuboid(x, y, z);
+    // half and cy describe the bodywork of a car: its box has to reach down to where the tyres stand, or the wheels sink into the road
+    const c = t.round ? RAPIER.ColliderDesc.cylinder(y, x) : t.vehicle ? RAPIER.ColliderDesc.roundCuboid(x - 0.12, (y + t.cy) / 2 - 0.12, z - 0.12, 0.12).setTranslation(0, (y - t.cy) / 2, 0) : RAPIER.ColliderDesc.cuboid(x, y, z);
     phys.own(phys.world.createCollider(c.setMass(t.mass).setFriction(t.vehicle ? 0.55 : 0.75).setRestitution(0.12).setCollisionGroups(GROUPS.prop), b), { type: 'prop', ref: p });
-    if (!p.anchored) { phys.track(b); if (!p.driven) b.sleep(); }
+    if (!p.anchored) { phys.track(b); if (!p.driven && this.rests(p)) b.sleep(); }
     p.body = b; this.live.add(p);
     return b;
   }
+  /** Is there something under it? The floor may have gone while nobody was near, and then it must not hang there asleep. */
+  private rests(p: Prop) {
+    const [x, h, z] = p.type.half, y = p.type.vehicle ? p.type.cy : h, q = p.quat, low = Math.abs(2 * (q.x * q.y + q.w * q.z)) * x + Math.abs(1 - 2 * (q.x * q.x + q.z * q.z)) * y + Math.abs(2 * (q.y * q.z - q.w * q.x)) * z, foot = p.pos.y - low;
+    return foot < this.g.ground.heightAt(p.pos.x, p.pos.z) + 0.15 || !!this.g.phys.ray(p.pos, DOWN, low + 0.2, G.STATIC | G.PROP, p.body ?? undefined);
+  }
+  /** Out of sight there may be no ground left to land on, so whatever is still moving there is simply put down. */
+  private putDown(p: Prop) { const y = this.g.ground.heightAt(p.pos.x, p.pos.z), b = p.body!.linvel(); if (p.pos.y < y || Math.hypot(b.x, b.y, b.z) > 0.6) { p.pos.y = y + p.type.cy; p.quat.setFromAxisAngle(UP, Math.atan2(2 * (p.quat.w * p.quat.y + p.quat.x * p.quat.z), 1 - 2 * (p.quat.x ** 2 + p.quat.y ** 2))); this.relocate(p); } this.drop(p); }
   private drop(p: Prop) { if (p.body) { this.g.phys.removeBody(p.body); p.body = null; } this.live.delete(p); }
   /** Swaps a fixed or driven object to free dynamics. */
   loosen(p: Prop): Body {
@@ -238,7 +246,10 @@ export class PropSystem {
       if (!p.unique && d2 < vd * vd) { p.lod = p.type.far && d2 > near2 ? p.name + '@' : p.name; (lists[p.lod] ??= []).push(p); }
       if (d2 < 48 * 48 && !p.body) this.wake(p);
     }
-    for (const p of [...this.live]) if (!p.held && !p.burning && p.body && (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2 > 75 * 75 && (p.anchored || p.driven || p.body.isSleeping())) this.drop(p);
+    for (const p of this.live) {
+      if (p.held || p.burning || !p.body) continue; const d2 = (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2; if (d2 < 75 * 75) continue;
+      if (p.anchored || p.driven || p.body.isSleeping()) this.drop(p); else if (d2 > 230 * 230) this.putDown(p);
+    }
     for (const base in this.types) for (const n of this.types[base].far ? [base, base + '@'] : [base]) {
       const list = lists[n] ?? []; let e = this.meshes[n];
       if (!list.length) { if (e) { e.mesh.count = 0; e.list = []; } continue; }
@@ -253,7 +264,14 @@ export class PropSystem {
     }
   }
   private lastRefresh = V(1e9, 0, 0);
+  private watch: IterableIterator<Prop> | null = null;
+  /** One sleeping thing a frame is asked whether it still lies on something. */
+  private checkOne() {
+    const p = (this.watch ??= this.live.values()).next(); if (p.done) { this.watch = null; return; } const q = p.value;
+    if (q.body && !q.anchored && !q.driven && !q.held && this.g.phys.hangs(q.body, Math.hypot(...q.type.half) + 0.1)) q.body.wakeUp();
+  }
   update(dt: number, raw: number) {
+    this.checkOne();
     this.time += dt; this.timer -= raw;
     if (this.timer <= 0 || this.lastRefresh.distanceTo(this.g.player.pos) > 14) { this.timer = 0.5; this.lastRefresh.copy(this.g.player.pos); this.refresh(); }
     for (const p of this.live) {
@@ -266,10 +284,10 @@ export class PropSystem {
       if (p.alarm > 0) { const was = p.alarm; p.alarm -= dt; if (Math.floor(was * 2) !== Math.floor(p.alarm * 2)) { this.g.bus.emit('power', { kind: 'alarm', p: p.pos, k: 1 }); for (const k of [-1, 1]) for (const e of [-1, 1]) this.g.glow.mote(V(k * p.type.half[0] * 0.75, 0, e * p.type.half[2]).applyQuaternion(p.quat).add(p.pos), V(), 0.3, 0.12, 0.22, 0xffc04a, 0xff7a10, 0, 0); } }
       if (p.anchored || p.driven || (b.isSleeping() && !p.held)) continue;
       const t = b.translation(), r = b.rotation();
-      if (t.y < -8) { this.remove(p); continue; }
-      { const y = this.g.terrain.base(t.x, t.z); if (y > -4 && t.y < y - 3) { b.setTranslation({ x: t.x, y: y + p.type.cy, z: t.z }, false); b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } } // it flew past the ground that is loaded
+      if (!(t.y > -8)) { this.remove(p); continue; } // fallen into the deep, or no longer a number
+      { const y = this.g.ground.cut(t.x, t.z); if (y > -4 && t.y < y - 0.6 && !p.held) { b.setTranslation({ x: t.x, y: y + p.type.cy, z: t.z }, false); b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } } // it flew past the ground that is loaded
       p.pos.set(t.x, t.y, t.z); p.quat.set(r.x, r.y, r.z, r.w); this.place(p); this.sync(p);
     }
   }
 }
-void G;
+const DOWN = { x: 0, y: -1, z: 0 };

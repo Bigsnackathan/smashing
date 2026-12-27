@@ -52,7 +52,7 @@ export class Terrain {
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) P.push(x0 + i * CELL, H[j * W + i], z0 + j * CELL);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const v = j * W + i; if (H[v] === 0 && H[v + W + 1] === 0 && plateAt(x0 + (i + 0.5) * CELL, z0 + (j + 0.5) * CELL)) continue; if (!cut?.has(j * N + i)) { I.push(v, v + W, v + 1, v + 1, v + W, v + W + 1); continue; }
-      const o = P.length / 3, m = 8; for (let y = 0; y <= m; y++) for (let x = 0; x <= m; x++) { const px = x0 + (i + x / m) * CELL, pz = z0 + (j + y / m) * CELL; P.push(px, g.ground.heightAt(px, pz), pz); }
+      const o = P.length / 3, m = 8; for (let y = 0; y <= m; y++) for (let x = 0; x <= m; x++) { const px = x0 + (i + x / m) * CELL, pz = z0 + (j + y / m) * CELL; P.push(px, g.ground.cut(px, pz), pz); }
       for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { const k = o + y * (m + 1) + x; I.push(k, k + m + 1, k + 1, k + 1, k + m + 1, k + m + 2); }
     }
     if (I.length) this.cols.set(key, g.phys.own(g.phys.world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(P), new Uint32Array(I)).setCollisionGroups(GROUPS.static).setFriction(0.95)), { type: 'ground', ref: null }));
@@ -70,7 +70,7 @@ export class Terrain {
   private tint(x: number, z: number): RGB { return soil(x, z, surface(x, z), 1).tint; }
   private patch(x0: number, z0: number): Range | null {
     const g = this.g!, m = g.perf.tier ? 9 : 6, d = CELL / m, n = V(); g.destruct.makeRoom(m * m * 6);
-    const r = g.shards.begin(m * m * 6); if (!r) return null; const lay = this.layerAt(x0 + CELL / 2, z0 + CELL / 2), H = (i: number, j: number) => g.ground.heightAt(x0 + i * d, z0 + j * d);
+    const r = g.shards.begin(m * m * 6); if (!r) return null; const lay = this.layerAt(x0 + CELL / 2, z0 + CELL / 2), H = (i: number, j: number) => g.ground.cut(x0 + i * d, z0 + j * d);
     const put = (i: number, j: number) => { const x = x0 + i * d, z = z0 + j * d, h = H(i, j), dep = clamp((this.base(x, z) - h) * 1.3, 0, 0.45), c = this.tint(x, z); g.shards.vert(x, h, z, n.x, n.y, n.z, x / 6, -z / 6, lay, [c[0] * (1 - dep), c[1] * (1 - dep), c[2] * (1 - dep)], 0, 0); };
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const a = H(i, j), b = H(i + 1, j), c = H(i, j + 1), e = H(i + 1, j + 1); n.set(a - b, d, a - c).normalize(); put(i, j); put(i, j + 1); put(i + 1, j); n.set(c - e, d, b - e).normalize(); put(i + 1, j); put(i, j + 1); put(i + 1, j + 1); }
     return r;

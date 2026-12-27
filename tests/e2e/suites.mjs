@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { open } from './harness.mjs';
+import { bot, headset } from './soakbot.mjs';
 const name = process.argv[2]; let fails = 0;
 const check = (what, ok, got) => { if (!ok) fails++; console.log(`${ok ? '+' : 'X'} ${what}${got === undefined ? '' : '  ' + JSON.stringify(got)}`); };
 const setup = async (o) => { const g = await open(o); await g.ev(() => {
@@ -218,6 +219,34 @@ const suites = {
     await g.run(220); check('the first move is offered', (await g.ev(() => game.guide.now?.name)) === 'Walk'); await g.ev(() => { game.player.teleport(game.player.pos.x + 8, 0.1, game.player.pos.z); }); await g.run(4); check('doing it counts as learned', await g.ev(() => game.guide.now === null && localStorage.getItem('smashing-moves').includes('Walk'))); await g.run(140); check('then the next one follows', await g.ev(() => !!game.guide.now && document.getElementById('h-tip').classList.contains('on')), await g.ev(() => game.guide.now?.name));
     const calm = await g.ev(() => game.audio.score.heat); await g.ev(() => { game.response.summon(3); }); await g.run(200); check('the music rises with a fight', (await g.ev(() => game.audio.score.heat)) > calm + 0.3, [calm, await g.ev(() => game.audio.score.heat)]);
     await g.ev(() => { game.render.sky.set('storm'); for (let i = 0; i < 400; i++) game.render.sky.update(0.1, game.player.eye); }); await g.run(3); check('a storm soaks the streets and brings rain', await g.ev(() => game.render.sky.wet > 0.8 && game.render.sky.rain.visible)); await g.shot('looks'); return g;
+  },
+  /** Can the world be trusted: throws, holding, being buried, floors that vanish, and a bot that does everything at once for minutes. */
+  async soak() {
+    const g = await setup({ width: 320, height: 200, query: '&quality=low' }); await g.ev(headset);
+    await g.ev(() => { game.settings.set('response', 'peaceful'); calm(); run(5); const c = game.blockCenter(5, 6);
+      window.home = (s) => { go(s); game.player.teleport(c.x + 4, 0.1, c.z + 14); game.player.yaw = Math.PI; H.pos[0].set(-0.25, 1.1, -0.3); H.pos[1].set(0.25, 1.1, -0.3); H.quat[1].identity(); H.grip = [0, 0]; H.move = { x: 0, y: 0 }; run(30); };
+      window.speed = (b) => { const v = b.linvel(); return Math.hypot(v.x, v.y, v.z); };
+      window.take = (kind, dt = 1 / 72) => { const car = kind === 'sedan', h = game.player.hands[1].world, p = game.props.spawn(kind, h.x, car ? 0 : 0.6, h.z + (car ? 1.35 : 0.75), 0, 1); run(5, dt); H.grip[1] = 1; run(3, dt); for (let i = 0; i < 20; i++) { H.pos[1].y += 0.015; run(1, dt); } run(Math.round(0.8 / dt), dt); return p; }; });
+    // A throw is let go when the hand is already slowing down, and has to fly as fast as the swing was
+    const thrown = await g.ev(() => { const out = []; for (const hz of [36, 72, 120]) { home(1); const dt = 1 / hz, p = take('crate', dt), hold = game.interact.held(1); if (!hold) { out.push(0); continue; } let t = 0, v = 0, lag = 0; const at = H.pos[1].x;
+      for (let i = 0; i < hz; i++) { H.pos[1].x = at + Math.sin(i / hz * 2 * Math.PI) * 0.35; run(1, dt); const h = game.player.hands[1]; lag = Math.max(lag, hold.local.clone().applyQuaternion(h.quat).add(h.world).distanceTo(p.pos)); }
+      while (t < 0.18) { v = 4 * Math.min(1, t / 0.12); H.pos[1].z -= v * dt * 0.8; H.pos[1].y += v * dt * 0.6; t += dt; run(1, dt); } for (let k = 0; k < Math.round(0.045 * hz); k++) { v *= Math.pow(0.3, dt / 0.02); H.pos[1].z -= v * dt; run(1, dt); }
+      H.grip[1] = 0; run(1, dt); out.push(p.gone ? 0 : +speed(p.body).toFixed(1), +lag.toFixed(2)); if (!p.gone) game.props.remove(p); } return out; });
+    check('a throw flies as hard as the swing, at 36, 72 and 120 frames a second', [0, 2, 4].every((i) => thrown[i] > 9 && thrown[i] < 15), thrown); check('what he holds stays in his hand', [1, 3, 5].every((i) => thrown[i] < 0.06));
+    check('turning with the stick is not a punch', await g.ev(() => { home(2); let m = 0; for (let i = 0; i < 4; i++) { H.snap = 1; run(1); m = Math.max(m, game.player.hands[1].relVel.length()); run(8); } return m < 0.5; }));
+    const trip = await g.ev(() => { home(2); const p = take('sedan'), held = !!game.interact.held(1); game.travel(V(690, 0, 50)); run(10); return [held, r2(p.pos.distanceTo(game.player.pos))]; }); check('a held car travels along', trip[0] && trip[1] < 6, trip);
+    check('grown small again, he cannot hold a car', await g.ev(() => { home(2); take('sedan'); const a = !!game.interact.held(1); go(0); run(20); const b = !!game.interact.held(1); H.grip[1] = 0; run(3); return a && !b; }));
+    const pinned = await g.ev(() => { const o = []; for (const s of [0, 1]) for (const k of ['container', 'sedan']) { home(s); const p = game.props.spawn(k, game.player.pos.x, 5, game.player.pos.z, 0); game.props.wake(p)?.wakeUp(); run(200); const a = game.player.pos.clone(); H.move.y = 1; run(290); H.move.y = 0; o.push(r2(game.player.pos.distanceTo(a))); if (!p.gone) game.props.remove(p); } return o; }); check('something heavy on his head does not nail him down', pinned.every((d) => d > 2), pinned);
+    const wheels = await g.ev(() => ['sedan', 'van', 'bus', 'truck'].map((k) => { home(1); game.player.teleport(-20, 0.1, 40); run(5); const p = game.props.spawn(k, -20, 0, 52, 0, 1); run(60); const a = p.pos.y - p.type.cy; game.props.wake(p).applyImpulse({ x: 0, y: p.type.mass, z: 0 }, true); run(200); const b = p.gone ? 9 : p.pos.y - p.type.cy; if (!p.gone) game.props.remove(p); return [r2(a), r2(b)]; })); check('cars stand on their wheels, before and after a knock', wheels.flat().every((y) => Math.abs(y) < 0.08), wheels);
+    const hung = await g.ev(() => { go(1); const s = game.city.structures.find((s) => s.spec.kind === 'building' && s.spec.ny >= 3 && s.spec.y === 0 && s.w > 10 && !s.spec.skeleton && !s.active), x = s.spec.x; game.destruct.activate(s); game.player.teleport(x + s.w / 2 + 6, 0.1, s.spec.z); run(20); const p = game.props.spawn('desk', x - s.w * 0.3, s.spec.fh + 0.02, s.spec.z + s.d * 0.3); run(40); const y0 = p.pos.y;
+      game.player.teleport(x + 140, 0.1, s.spec.z); run(80); game.destruct.splitSlab(s, 1); for (const q of s.slabs[1].panels) game.destruct.shatterPanel(q, V(0, -1, 0), 0.5); run(30); game.player.teleport(x + s.w / 2 + 6, 0.1, s.spec.z); run(150); return [r2(y0), r2(p.pos.y)]; }); check('a desk falls when its floor went while he was away', hung[0] > 3 && hung[1] < 1.5, hung);
+    // The bot. It may lean on a wall now and then; nothing else may ever happen
+    let secs = 0; for (const [seed, where, len] of [[3, 'city', 45], [4, 'wild', 45], [21, 'city', 30]]) {
+      if (secs) { await g.ev(() => { for (const n of game.combat.npcs) n.gone = true; home(1); }); } await g.ev(bot, [seed, where]); let t = 0; while (t < len) t = await g.ev(() => { for (let i = 0; i < 150; i++) step1(); return B.t; }); secs += t;
+      const r = await g.ev(() => { const C = B.counts, top = (k) => Math.max(...C.map((c) => c[k])); const lean = F['pushing, not moving']?.n ?? 0; delete F['pushing, not moving']; return { F, lean, bodies: top(1), colliders: top(3), joints: top(10), live: top(6), acts: Object.keys(B.acts).length }; });
+      check(`bot ${seed} (${where}, ${Math.round(t)} s): nothing impossible happened`, !Object.keys(r.F).length, r.F); check(`bot ${seed}: never stuck, and bodies stay few`, r.lean <= 6 && r.bodies < 600 && r.colliders < 9000, { lean: r.lean, bodies: r.bodies, colliders: r.colliders, joints: r.joints, kinds: r.acts });
+    }
+    return g;
   },
 };
 const g = await suites[name](); check('no browser errors', !g.errors.length, g.errors.slice(0, 3)); await g.close(); process.exit(fails ? 1 : 0);

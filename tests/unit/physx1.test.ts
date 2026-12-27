@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MATERIALS, RAPIER, Ragdoll, StressGraph, World, breakup, groups, humanoid, type PoseLike } from 'physx-1';
+import { MATERIALS, RAPIER, Ragdoll, StressGraph, World, breakup, groups, hull, humanoid, type PoseLike } from 'physx-1';
 
 const PIV = [[0, 0.93, 0], [0, 1.1, 0], [0, 1.47, 0], [-0.18, 1.375, 0], [-0.44, 1.375, 0], [0.18, 1.375, 0], [0.44, 1.375, 0], [-0.09, 0.9, 0], [-0.095, 0.49, 0], [0.09, 0.9, 0], [0.095, 0.49, 0]];
 const DT = 1 / 72, FLOOR = 1, BODY = 2;
@@ -26,6 +26,27 @@ describe('impacts', () => {
     for (let i = 0; i < 30; i++) w.step(DT); expect(b.translation().x).toBeLessThan(5);
   });
   it('breaks brittle things sooner than tough ones', () => { expect(breakup(MATERIALS.glass, 10, 400)).toBeGreaterThan(breakup(MATERIALS.concrete, 10, 400)); expect(breakup(MATERIALS.metal, 10, 400)).toBe(0); });
+});
+
+describe('never breaks down', () => {
+  const box = (w: World, x: number, y: number, h = 0.5) => { const b = w.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, 0)); w.own(w.world.createCollider(RAPIER.ColliderDesc.cuboid(h, h, h).setDensity(100).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), b), 'box'); w.track(b, h); return b; };
+  it('refuses shapes without volume instead of throwing in the middle of a frame', async () => {
+    const w = await world(), of = (p: number[]) => hull(new Float32Array(p)), cube = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1];
+    expect(of([0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0])).toBeNull(); expect(of([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])).toBeNull(); expect(of([NaN, ...cube.slice(1)])).toBeNull();
+    const d = of(cube); expect(d).not.toBeNull(); w.world.createCollider(d!); w.step(DT);
+  });
+  it('spreads a hand movement over the steps of a long frame', async () => {
+    const w = await world(), b = w.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 3, 0)), at: number[] = []; b.setNextKinematicTranslation({ x: 1, y: 3, z: 0 });
+    for (let i = 0; i < 2; i++) { w.glide(i, 2); w.step(DT); at.push(b.translation().x); } expect(at[0]).toBeCloseTo(0.5, 2); expect(at[1]).toBeCloseTo(1, 2);
+  });
+  it('knows a sleeping body with nothing under it from one that lies on the floor', async () => {
+    const w = await world(), up = box(w, 0, 6), low = box(w, 4, 0.5); w.step(DT); up.setTranslation({ x: 0, y: 6, z: 0 }, false); for (const b of [up, low]) { b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } expect(w.hangs(up, 1.2)).toBe(true); expect(w.hangs(low, 1.2)).toBe(false);
+  });
+  it('reports no impacts for a frozen frame', async () => { const w = await world(); box(w, 0, 2.5); let n = 0; for (let i = 0; i < 90 && !n; i++) { w.step(DT); n = w.contacts.length; } expect(n).toBeGreaterThan(0); w.step(0); expect(w.contacts.length).toBe(0); });
+  it('stops a body whose spin has gone to NaN', async () => { const w = await world(), b = box(w, 0, 3); w.step(DT); b.setAngvel({ x: NaN, y: 0, z: 0 }, true); w.step(DT); const v = b.angvel(); expect(Number.isFinite(v.x + v.y + v.z)).toBe(true); });
+  it('keeps a body under many blows at once at a believable speed', async () => {
+    const w = await world(), r = doll(w, 1, 1); for (let i = 0; i < 6; i++) r.hit({ x: 40, y: 10, z: 0 }, { x: 0, y: 2.2, z: 0 }); let top = 0; run(w, r, 0.5, () => { for (const b of r.bodies) { const v = b.linvel(); top = Math.max(top, Math.hypot(v.x, v.y, v.z)); } }); expect(top).toBeLessThan(115); expect(top).toBeGreaterThan(30);
+  });
 });
 
 describe('ragdoll', () => {
