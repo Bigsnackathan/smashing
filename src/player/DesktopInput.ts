@@ -74,7 +74,7 @@ export class DesktopInput {
       this.punch[i] = Math.max(0, this.punch[i] - dt * 3.4);
       const p = this.punch[i];
       const ext = p > 0.72 ? -0.35 * ((1 - p) / 0.28) : p > 0.45 ? -0.35 + 1.35 * ((0.72 - p) / 0.27) : p / 0.45; // wind up, strike, recover
-      this.t.set(side * 0.24, -0.34, -0.36);
+      this.t.set(side * 0.25, -0.27 + Math.sin(this.stride * 0.32) * 0.006, -0.43); // fists up, where you can see them
       const loose = this.relaxed && p <= 0 && !this.grab[i] && this.clapT < 0 && this.wind <= 0 && this.slam <= 0, run = Math.min(1, this.pace / 7); if (loose) this.t.set(side * (0.33 - 0.06 * run), -0.78 + 0.3 * run, -0.03 - 0.12 * run);
       if (this.pace > 0.4) { const w = Math.sin(this.stride) * side, a = Math.min(1, this.pace / 7); this.t.z += w * 0.2 * a; this.t.y += Math.max(0, -w) * 0.14 * a; this.t.x -= side * 0.05 * a; }
       if (this.grab[i]) this.t.set(side * 0.24, -0.16, -0.52);

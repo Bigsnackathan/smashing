@@ -5,58 +5,58 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="SMASHING: a WebXR superhuman destruction sandbox for Meta Quest and desktop.">
 <title>SMASHING</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23d8481f' d='M4 6l12 5 12-7-4 11 5 12-13-5-11 7 3-12z'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%233b7a26' d='M4 6l12 5 12-7-4 11 5 12-13-5-11 7 3-12z'/%3E%3C/svg%3E">
 <style>
-  :root { --ink:#f5efe4; --hot:#e4572a; --dim:#c3b9a9; }
-  * { box-sizing:border-box } html,body { margin:0; height:100%; overflow:hidden; background:#1a1512; color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif }
-  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none }
-  #start { position:fixed; inset:0; overflow:auto; display:grid; align-content:start; padding:max(24px,5vh) max(20px,6vw); background:linear-gradient(90deg,rgba(17,14,13,.95) 0%,rgba(17,14,13,.86) 46%,rgba(17,14,13,0) 74%); transition:opacity .4s }
-  #start.off { opacity:0; pointer-events:none; visibility:hidden; transition:opacity .4s, visibility 0s .4s }
-  h1 { margin:0; font-size:clamp(50px,9vw,120px); line-height:.86; font-weight:900; letter-spacing:-.045em; transform:skewX(-7deg); transform-origin:0 100% }
-  #start p { max-width:46ch; margin:18px 0 22px; color:var(--dim); font-size:18px }
-  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
-  button { font:700 18px/1 system-ui,sans-serif; padding:17px 26px; min-height:52px; border:0; border-radius:4px; cursor:pointer; background:var(--hot); color:#160b06 } button.alt { background:transparent; color:var(--ink); box-shadow:inset 0 0 0 2px rgba(245,239,228,.55) }
-  button:disabled { opacity:.45; cursor:default } button:focus-visible { outline:3px solid #fff; outline-offset:3px }
-  #bar { height:4px; width:min(420px,80vw); background:rgba(255,255,255,.16); margin-top:22px } #bar i { display:block; height:100%; width:100%; background:var(--hot); transform-origin:0 0; transform:scaleX(0); transition:transform .25s } #msg { margin-top:8px; color:var(--dim); min-height:1.5em }
-  dl { display:grid; grid-template-columns:auto 1fr; gap:3px 18px; margin:24px 0 0; font-size:15px; max-width:760px } dt { color:var(--ink); font-weight:650 } dd { margin:0; color:var(--dim) } details { margin-top:18px } summary { cursor:pointer; font-weight:650 }
-  #powers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; width:min(560px,100%); margin-top:22px }
-  #powers button { display:grid; gap:7px; text-align:left; padding:14px 16px; background:color-mix(in srgb,var(--c) 34%,#17120f); color:var(--ink); font-size:20px; align-content:start } #powers button span { font:400 14px/1.35 system-ui,sans-serif; color:#d9d0c2 } #powers button[aria-checked=true] { background:var(--c); box-shadow:0 0 0 3px #fff } #powers button[aria-checked=true] span { color:#fff }
-  #how { width:min(560px,100%); margin-top:14px } #how dl { margin:0 } #how ul { margin:0 }
-  .sw { display:flex; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap } .sw b { width:84px; font-weight:600; color:var(--dim) } .sw button { width:44px; height:44px; min-height:44px; padding:0; background:var(--c) } .sw button[aria-pressed=true] { box-shadow:0 0 0 3px #17120f,0 0 0 6px #fff }
-  #opts { width:min(560px,100%) } .op { margin-top:14px } .op b { display:block; margin-bottom:7px; color:var(--dim); font-weight:600 } .op .row { gap:8px } .op button { font-size:15px; min-height:44px; padding:0 14px; background:rgba(255,255,255,.12); color:var(--ink) } .op button[aria-pressed=true] { background:var(--ink); color:#17120f } .op small { display:block; margin-top:6px; color:var(--dim) }
-  @media (max-width:760px) { #start { background:rgba(17,14,13,.84) } }
-  #hud { position:fixed; inset:0; pointer-events:none; display:none; text-shadow:0 1px 5px rgba(0,0,0,.7) } #hud.on { display:block } #hud .l { position:absolute; left:20px; bottom:18px; width:260px } #h-stage { font-weight:800; font-size:20px }
-  .m { height:7px; background:rgba(0,0,0,.4); margin-top:6px } .m i { display:block; height:100%; transform-origin:0 0 } #h-hp { background:#7fb069 } #h-rage { background:var(--hot) } #h-info { position:absolute; right:20px; bottom:18px; font-weight:600; white-space:pre }
-  #cross { position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px; border-radius:50%; background:rgba(255,255,255,.85); box-shadow:0 0 0 1px rgba(0,0,0,.4) } .c { position:absolute; left:50%; top:calc(50% + 26px); width:120px; height:4px; margin-left:-60px } #h-charge { display:block; height:100%; background:#fff; transform:scaleX(0) }
-  #h-toast { position:absolute; top:16%; width:100%; text-align:center; opacity:0 } #h-toast b { display:block; font-size:clamp(26px,5vw,52px); font-weight:900; letter-spacing:-.02em } #h-toast span { font-size:18px; color:#ffd9a0 } #h-toast.show { animation:t 3.2s both } @keyframes t { 0%{opacity:0;transform:scale(1.15)} 8%{opacity:1;transform:none} 80%{opacity:1} 100%{opacity:0} }
+  @font-face { font-family:Anybody; src:url(font/anybody.woff2) format('woff2'); font-weight:100 900; font-stretch:50% 150%; font-display:block }
+  :root { --body:#3b7a26; --deep:#14260f; --hot:#c9ff9e; --chalk:#f4f7ef; --pad:clamp(20px,4vw,60px) }
+  * { box-sizing:border-box } html,body { margin:0; height:100%; overflow:hidden; background:var(--deep); color:var(--chalk); font:500 17px/1.45 Anybody,system-ui,sans-serif }
+  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none }
+  button { font:inherit; color:inherit; border:0; cursor:pointer; background:none; padding:0; text-align:left } button:focus-visible { outline:3px solid var(--chalk); outline-offset:3px } button:disabled { opacity:.5; cursor:default }
+
+  #start { position:fixed; inset:0; overflow:auto; display:flex; flex-direction:column; transition:opacity .35s; background:linear-gradient(100deg,color-mix(in srgb,var(--deep) 78%,transparent) 0%,color-mix(in srgb,var(--deep) 40%,transparent) 38%,transparent 60%) }
+  #start.off { opacity:0; pointer-events:none; visibility:hidden; transition:opacity .35s,visibility 0s .35s }
+  .top { flex:1; padding:clamp(20px,4.5vh,48px) var(--pad) 28px } h1 { margin:0; font-size:clamp(50px,8.9vw,170px); line-height:.86; font-weight:900; white-space:nowrap; margin-left:-.04em }
+  h1 span { display:inline-block; font-stretch:var(--w) } .hit h1 span { animation:hit .7s cubic-bezier(.12,1.5,.3,1) both .15s } @keyframes hit { from { font-stretch:100% } }
+  .top p { margin:18px 0 20px; font-size:clamp(17px,1.5vw,21px) } .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+  .act { padding:16px 26px; min-height:54px; border-radius:4px; font-weight:750; font-size:19px; background:color-mix(in srgb,var(--deep) 82%,transparent) } .act:hover:enabled { background:var(--body) } .act.main { background:var(--chalk); color:var(--deep) } .act.main:hover:enabled { background:var(--hot) }
+  #bar { height:6px; width:min(430px,80vw); background:color-mix(in srgb,var(--chalk) 25%,transparent); margin-top:22px } #bar i { display:block; height:100%; background:var(--chalk); transform-origin:0 0; transform:scaleX(0); transition:transform .25s } #msg { margin-top:12px; min-height:1.5em; max-width:46ch } [data-ready] #bar,[data-ready] #vr:disabled { display:none }
+
+  #powers { display:flex; min-height:248px } .slab { position:relative; flex:1 1 0; min-width:0; background:var(--c); transition:flex-grow .38s cubic-bezier(.2,.9,.25,1); overflow:hidden } .slab.on { flex-grow:2.9 }
+  .pick { display:block; width:100%; height:100%; padding:26px 24px } .slab:first-child .pick,.slab:first-child .look { padding-left:var(--pad) } .slab.on .pick { height:auto; padding-bottom:4px; cursor:default } .pick:focus-visible { outline-offset:-6px } .slab:not(.on) .pick:hover { background:color-mix(in srgb,#fff 13%,transparent) }
+  .pick b { display:block; font-size:clamp(34px,3.5vw,58px); line-height:1; font-weight:900; font-stretch:50%; white-space:nowrap; transition:font-stretch .38s cubic-bezier(.2,.9,.25,1),font-size .38s } .slab.on .pick b { font-stretch:150%; font-size:clamp(38px,3.9vw,66px) } .pick span { display:none; margin-top:10px } .slab.on .pick span { display:block }
+  .look { padding:8px 24px 26px; display:flex; flex-wrap:wrap; gap:12px 26px } .sw { display:flex; gap:6px; align-items:center } .sw b { font-weight:600; margin-right:4px; font-size:15px } .sw button { width:44px; height:44px; background:var(--k); border-radius:4px; box-shadow:inset 0 0 0 2px color-mix(in srgb,#fff 22%,transparent) } .sw button[aria-pressed=true] { box-shadow:inset 0 0 0 4px var(--chalk),inset 0 0 0 6px rgba(0,0,0,.45) }
+
+  dialog { border:0; padding:30px var(--pad) 40px; margin:0 0 0 auto; width:min(640px,100%); height:100%; max-height:none; max-width:none; background:var(--deep); color:var(--chalk) } dialog::backdrop { background:rgba(0,0,0,.45) } dialog h2 { margin:0; font-size:44px; line-height:1; font-weight:900; font-stretch:140% } .head { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:10px }
+  .op { margin-top:24px } .op h3,#keys h3 { margin:0 0 8px; color:var(--hot); font-size:19px; font-weight:700 } .op .row { gap:6px } .op button { min-height:48px; padding:0 17px; border-radius:4px; background:color-mix(in srgb,var(--chalk) 13%,transparent); font-weight:650 } .op button:hover { background:color-mix(in srgb,var(--chalk) 24%,transparent) } .op button[aria-pressed=true] { background:var(--chalk); color:var(--deep) } .op p { margin:8px 0 0 }
+  #keys table { border-collapse:collapse; width:100%; margin-bottom:22px } #keys td { padding:7px 14px 7px 0; vertical-align:top } #keys td:first-child { font-weight:750; width:32% } #keys td:last-child { width:26%; color:var(--hot) }
+
+  #hud { position:fixed; inset:0; pointer-events:none; display:none } #hud.on { display:block } #hud .l { position:absolute; left:22px; bottom:20px; width:300px; padding:14px 18px 18px; background:color-mix(in srgb,var(--deep) 86%,transparent); border-radius:6px } #h-stage { font-weight:900; font-size:25px; line-height:1.1; font-stretch:130% }
+  .m { height:12px; background:color-mix(in srgb,var(--chalk) 18%,transparent); margin-top:8px } .m i { display:block; height:100%; transform-origin:0 0 } #h-hp { background:var(--chalk) } #h-rage { background:var(--hot) }
+  #h-info { position:absolute; right:22px; bottom:20px; text-align:right; text-shadow:0 1px 6px rgba(0,0,0,.75); font-weight:650 } #h-speed { display:block; font-size:60px; line-height:.95; font-weight:900 } #h-more { display:block; white-space:pre-line }
+  #cross { position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px; border-radius:50%; background:var(--chalk); box-shadow:0 0 0 1px rgba(0,0,0,.45) } .c { position:absolute; left:50%; top:calc(50% + 26px); width:130px; height:6px; margin-left:-65px } #h-charge { display:block; height:100%; background:var(--hot); transform:scaleX(0) }
+  #h-toast { position:absolute; top:9%; left:0; right:0; margin:auto; width:max-content; padding:14px 30px 16px; background:var(--body); opacity:0; text-align:center; max-width:92vw } #h-toast b { display:block; font-size:clamp(26px,4vw,50px); line-height:1.05; font-weight:900; font-stretch:140% } #h-toast span:not(:empty) { display:block; margin-top:4px; font-size:18px }
+  #h-toast.show { animation:t 3.4s both } #h-toast.show b { animation:w .45s cubic-bezier(.12,1.5,.3,1) both } @keyframes t { 0%{opacity:0} 4%{opacity:1} 88%{opacity:1} 100%{opacity:0} } @keyframes w { from { font-stretch:50% } }
+
+  #h-tip { position:absolute; left:50%; bottom:20px; transform:translateX(-50%); padding:12px 24px 14px; background:var(--deep); border-bottom:5px solid var(--hot); text-align:center; opacity:0; transition:opacity .25s } #h-tip.on { opacity:1 } #h-tip b { display:block; font-size:28px; line-height:1.1; font-weight:900; font-stretch:135% } #h-tip span { display:block; margin-top:3px }
+  @media (max-width:820px) { #powers { flex-direction:column; min-height:0 } .slab { flex:none } .pick,.slab .look { padding-left:var(--pad)!important } .pick { padding-top:15px; padding-bottom:15px } .slab.on .pick { padding-top:20px } .pick b,.slab.on .pick b { font-size:38px } dialog h2 { font-size:34px } #msg { margin-top:8px; font-size:14px; background:color-mix(in srgb,var(--deep) 60%,transparent); padding:6px 10px; width:max-content; max-width:100% } .top p { margin:10px 0 14px } #start { background:linear-gradient(180deg,color-mix(in srgb,var(--deep) 66%,transparent),transparent 50%) } .top { min-height:74vh } .act { padding:13px 14px; min-height:48px; font-size:16px } .top .row { gap:7px } #hud .l { width:210px } }
+  @media (max-height:700px) and (min-width:821px) { #powers { min-height:190px } .look { padding-bottom:16px } .pick { padding-top:18px } }
+  @media (prefers-reduced-motion:reduce) { *,*::before { animation-duration:.01s!important; transition-duration:.01s!important } #h-toast.show { animation:t 3.4s both!important } }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="hud"><div class="l"><div id="h-stage"></div><div class="m"><i id="h-hp"></i></div><div class="m"><i id="h-rage"></i></div></div><div id="h-info"></div><div id="cross"></div><div class="c"><i id="h-charge"></i></div><div id="h-toast" role="status"></div></div>
+<div id="hud"><div class="l"><div id="h-stage"></div><div class="m"><i id="h-hp"></i></div><div class="m"><i id="h-rage"></i></div></div><div id="h-info"><span id="h-speed"></span><span id="h-more"></span></div><div id="h-tip"><b></b><span></span></div><div id="cross"></div><div class="c"><i id="h-charge"></i></div><div id="h-toast" role="status"></div></div>
 <main id="start">
-  <h1>SMASHING</h1>
-  <p>Pick a power. The world is yours to explore, or to flatten.</p>
-  <div class="row go"><button id="vr" disabled>Enter VR</button><button id="desk" class="alt" disabled>Play on desktop</button></div>
-  <div id="bar"><i></i></div><div id="msg" role="status">Loading</div>
+  <div class="top">
+    <h1 aria-label="SMASHING"><span aria-hidden="true" style="--w:150%">S</span><span aria-hidden="true" style="--w:150%">M</span><span aria-hidden="true" style="--w:146%">A</span><span aria-hidden="true" style="--w:120%">S</span><span aria-hidden="true" style="--w:88%">H</span><span aria-hidden="true" style="--w:66%">I</span><span aria-hidden="true" style="--w:54%">N</span><span aria-hidden="true" style="--w:50%">G</span></h1>
+    <p>Pick a power. The world is yours to explore, or to flatten.</p>
+    <div class="row"><button id="vr" class="act main" disabled>Enter VR</button><button id="desk" class="act" disabled>Play on desktop</button><button id="b-opts" class="act">Settings</button><button id="b-keys" class="act">Controls</button></div>
+    <div id="bar"><i></i></div><div id="msg" role="status">Loading</div>
+  </div>
   <section id="powers" role="radiogroup" aria-label="Power"></section>
-  <div id="how"></div>
-  <div id="looks"></div>
-  <details><summary>Police, army and comfort</summary><div id="opts"></div></details>
-  <details><summary>Controls for every hero</summary>
-    <dl>
-      <dt>Punch, slam</dt><dd>Swing your fists for real (click, G)</dd>
-      <dt>Grab, throw, climb</dt><dd>Grip buttons (hold right mouse or E)</dd>
-      <dt>Move, turn</dt><dd>Left stick, right stick (WASD, mouse)</dd>
-      <dt>Super speed</dt><dd>Click left stick (Shift)</dd>
-      <dt>Slow motion</dt><dd>B (F)</dd>
-      <dt>Menu: hero, travel, fights, settings</dt><dd>Y (Esc)</dd>
-      <dt>Recalibrate height</dt><dd>X</dd>
-      <dt>Drop a challenge</dt><dd>Y (M)</dd>
-      <dt>Outside view</dt><dd>Desktop only (V)</dd>
-    </dl>
-  </details>
 </main>
+<dialog id="opts" aria-labelledby="t-opts"><div class="head"><h2 id="t-opts">Settings</h2><form method="dialog"><button class="act main">Done</button></form></div><div id="opts-list"></div></dialog>
+<dialog id="keys" aria-labelledby="t-keys"><div class="head"><h2 id="t-keys">Controls</h2><form method="dialog"><button class="act main">Done</button></form></div><div id="keys-list"></div></dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

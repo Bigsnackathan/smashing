@@ -62,7 +62,7 @@ export class WorldStream {
   private want(n: Node, now: boolean) { n.seen = this.t; if (n.mesh || (n.asked && !now)) return; if (!now && this.waiting.size > 14) return; n.asked = true; this.ask<NodeData>('node', [n.level, n.a, n.b], (d) => { if (n.mesh) return; const put = () => { if (!n.mesh && this.nodes.get(n.key) === n) this.g.terrain.show(n, d); }; now ? put() : this.steps.push(put); }, now); }
   private lod(level: number, a: number, b: number, now: boolean, out: Node[]): boolean {
     const n = this.node(level, a, b), s = NODE << level, p = this.g.player.pos, dx = Math.max(0, a * s - p.x, p.x - (a + 1) * s), dz = Math.max(0, b * s - p.z, p.z - (b + 1) * s), d = Math.hypot(dx, dz, Math.max(0, p.y - 60) * 0.7);
-    if (level && d < s * (this.g.perf.tier ? 0.8 : 0.5)) {
+    if (level && d < s * (this.g.perf.tier ? 0.8 : this.g.inCity(p) ? 0.26 : 0.5)) {
       const mark = out.length; let all = true; for (let i = 0; i < 4; i++) if (!this.lod(level - 1, a * 2 + (i & 1), b * 2 + (i >> 1), now && d < 200, out)) all = false;
       if (all) { n.seen = this.t; return true; } if (!n.mesh) { this.want(n, false); return false; } out.length = mark; n.seen = this.t; out.push(n); return true;
     }

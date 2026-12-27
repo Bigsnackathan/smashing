@@ -1,0 +1,29 @@
+import type { Vector3 } from 'three';
+import type { Game } from '../core/Game';
+import type { PowerType } from '../core/Settings';
+import { V } from '../core/util';
+
+interface Step { name: string; vr: string; key: string; done: () => boolean }
+/** Teaches one move at a time while you play. A move you have done once is never taught again, and one you ignore steps aside. */
+export class Guide {
+  now: Step | null = null; private left: Step[] = []; private known: string[] = []; private wait = 2.5; private age = 0; private from: Vector3 = V(); private start = 0; private seen = new Set<string>(); private type: PowerType | null = null;
+  constructor(private g: Game) {
+    try { this.known = JSON.parse(localStorage.getItem('smashing-moves') ?? '[]'); } catch { /* storage can be blocked */ }
+    g.bus.on('power', (e) => this.seen.add(e.kind)); g.bus.on('shock', (e) => this.seen.add(e.kind));
+  }
+  private steps(t: PowerType): Step[] {
+    const { g, seen } = this, s = (name: string, vr: string, key: string, done: () => boolean): Step => ({ name, vr, key, done }), has = (k: string) => () => seen.has(k);
+    const walk = s('Walk', 'Push the left stick', 'W A S D and the mouse', () => g.player.pos.distanceTo(this.from) > 5), hit = s('Smash something', 'Swing your fist at a wall or a car', 'Click near a wall or a car', () => g.destruct.tonnes - this.start > 0.4), run = s('Super speed', 'Click the left stick', 'Shift while you walk', () => g.speed.on);
+    if (t === 'green') return [walk, hit, s('Leap', 'Hold A, look where you want to land, let go', 'Hold Space, look, let go', () => g.jump.charge > 0.3), s('Thunder clap', 'Slap your hands together, hard', 'Hold C, then let go', has('clap')), run, s('Grow', 'Squeeze both triggers and hold', 'Hold T', () => g.transform.busy)];
+    if (t === 'red') return [walk, s('Fireball', 'Point and tap a trigger', 'Tap Q', has('fireball')), s('Flame jet', 'Hold a trigger', 'Hold Q', () => g.powers.held(0) > 0.7 || g.powers.held(1) > 0.7), s('Rocket boost', 'Hold A', 'Hold Space', () => g.powers.jetting), hit];
+    if (t === 'blue') return [walk, s('Lightning', 'Point and hold a trigger', 'Hold Q', has('bolt')), s('Fly', 'Press A, then look where you want to go', 'Space, then look around', () => g.powers.flying), s('Boost', 'Click the left stick while you fly', 'Shift while you fly', () => g.powers.boost), hit];
+    return [walk, s('Seeker bolts', 'Point and pull the right trigger', 'Q', has('arcane')), s('Telekinesis', 'Point at a car, hold grip, flick to throw', 'Hold the right mouse button on a car', has('grip')), s('Shield', 'Hold the left trigger', 'Hold Z', () => g.powers.shield > 0.6), s('Blink', 'Click the left stick', 'Shift', has('blink'))];
+  }
+  update(raw: number) {
+    const { g } = this, t = g.powers.type; if (g.settings.v.tips === 'off' || g.challenges.active || g.response.active || g.menu.open || g.player.downed > 0) { this.now = null; this.wait = Math.max(this.wait, 2); return; }
+    if (t !== this.type) { this.type = t; this.left = this.steps(t).filter((s) => !this.known.includes(t + s.name) && !(s.name === 'Walk' && this.known.some((k) => k.endsWith('Walk')))); this.now = null; this.wait = Math.max(this.wait, 1.2); }
+    if (this.now) { this.age += raw; if (this.now.done()) { this.learn(this.now); this.now = null; this.wait = 1.6; } else if (this.age > 45) { this.left.push(this.now); this.now = null; this.wait = 40; } return; }
+    this.wait -= raw; if (this.wait > 0 || !this.left.length) return; this.now = this.left.shift()!; this.age = 0; this.seen.clear(); this.from.copy(g.player.pos); this.start = g.destruct.tonnes;
+  }
+  private learn(s: Step) { const { g } = this; this.known.push(this.type + s.name); try { localStorage.setItem('smashing-moves', JSON.stringify(this.known)); } catch { /* storage can be blocked */ } g.audio.play('chime', null, 0.3, 1.25); if (g.vr.active) g.haptics.pulse('both', 0.35, 60); }
+}

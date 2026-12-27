@@ -13,6 +13,9 @@ export function solveJoint(a: Vector3, t: Vector3, l1: number, l2: number, pole:
   return out.copy(a).addScaledVector(d, l1 * c).addScaledVector(p, l1 * s);
 }
 
+/** How far a thumb turns to lie across the knuckles of a closed fist. */
+const thumb = (s: number) => new Quaternion().setFromUnitVectors(V(0.075 * s, -0.054, -0.038).normalize(), V(0.06 * s, -0.02, 0.08).normalize());
+const THUMB_R = thumb(1), THUMB_L = thumb(-1);
 /** The visible hero: procedural posture, gait, arm IK to the real hands, breathing and transformation poses. */
 export class Avatar {
   readonly group = new Group();
@@ -116,10 +119,10 @@ export class Avatar {
       this.setWorld(b['hand' + T], this.basis(gx.clone().multiplyScalar(sg), gy));
       b['arm' + T].updateMatrixWorld(true);
       b['hand' + T].position.copy(b['fore' + T].worldToLocal(wrist.clone().applyMatrix4(this.group.matrixWorld)));
-      const inp = this.g.input.hands[i], hold = this.g.interact.held(i), want = hold ? 0.62 : Math.max(inp.grip, inp.trigger * 0.9, h.relVel.length() > 2.5 * S ? 1 : 0.18, t.busy ? 1 : 0);
+      const inp = this.g.input.hands[i], hold = this.g.interact.held(i), want = hold ? 0.62 : Math.max(inp.grip, inp.trigger * 0.9, h.relVel.length() > 2.5 * S ? 1 : 0.18, t.busy ? 1 : 0, !this.g.vr.active && !this.g.desktop.relaxed && !this.g.input.hands[i].cast ? 0.95 : 0);
       this.fist[i] += (want - this.fist[i]) * damp(18, dt);
       const c = this.fist[i], Rz = (a: number) => new Quaternion().setFromAxisAngle(V(0, 0, 1), a);
-      b['fing' + T].quaternion.copy(Rz(-sg * c * 1.55)); b['tip' + T].quaternion.copy(Rz(-sg * c * 1.7)); b['thumb' + T].quaternion.copy(new Quaternion().setFromAxisAngle(V(0, 1, 0), -sg * c * 0.7)).multiply(Rz(-sg * c * 0.5));
+      b['fing' + T].quaternion.copy(Rz(-sg * c * 1.55)); b['tip' + T].quaternion.copy(Rz(-sg * c * 1.7)); b['thumb' + T].quaternion.identity().slerp(sg > 0 ? THUMB_R : THUMB_L, c);
     }
 
     // Legs: distance-driven gait, planted feet, tucked in the air

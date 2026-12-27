@@ -50,12 +50,14 @@ export function propMaterial() {
       float lh(vec3 p){ p = fract(p*vec3(0.1031,0.103,0.0973)); p += dot(p, p.yxz+33.33); return fract((p.x+p.y)*p.z); }
       float ln(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x),mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x),f.y),mix(mix(lh(i+vec3(0,0,1)),lh(i+vec3(1,0,1)),f.x),mix(lh(i+vec3(0,1,1)),lh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
       .replace('#include <color_fragment>', `diffuseColor.rgb = vColor.rgb * mix(vec3(1.0), vTintI, vMat.x); bool leafy = vMat.w < -0.5;
-        if (vMat.w < -1.5) { float q = ln(vObj*3.1)*0.5 + ln(vObj*11.0)*0.5; diffuseColor.rgb *= 0.45 + 1.1*q; }
+        if (vMat.w < -1.5) { float q = ln(vObj*3.1)*0.4 + ln(vObj*11.0)*0.3 + ln(vec3(atan(vObj.z, vObj.x)*17.0, length(vObj.xz)*1.3, vObj.y*2.2))*0.45; diffuseColor.rgb *= 0.25 + 1.35*q*q + 0.35*q; }
         else if (leafy) { // separate leaves, thinning out towards the edge of the card
           vec2 g = vMat.yz*6.0, c = floor(g), d = fract(g) - 0.5; float h = lh(vec3(c, vColor.g*913.0)), a = h*6.283; d += (vec2(h, fract(h*7.7)) - 0.5)*0.3; vec2 r = vec2(d.x*cos(a) + d.y*sin(a), d.y*cos(a) - d.x*sin(a));
-          vec2 m = (c + 0.5)/6.0 - 0.5; if (abs(r.y) > 0.25*(1.0 - 4.2*r.x*r.x) || dot(m, m)*3.6 > 0.45 + 0.6*fract(h*13.3)) discard; diffuseColor.rgb *= 0.7 + 0.7*fract(h*5.1) - 0.25*step(abs(r.y), 0.02); }`)
+          vec2 m = (c + 0.5)/6.0 - 0.5; if (abs(r.y) > 0.25*(1.0 - 4.2*r.x*r.x) || dot(m, m)*3.6 > 0.45 + 0.6*fract(h*13.3)) discard; diffuseColor.rgb *= 0.7 + 0.7*fract(h*5.1) - 0.25*step(abs(r.y), 0.02); }
+        else if (vMat.y > 0.8 && vMat.w < 0.01) { // stone, wood and plaster: grain, stains running down, dirt near the ground
+          float g1 = ln(vObj*vec3(2.3,0.8,2.3)), g2 = ln(vObj*19.0), g3 = ln(vObj*70.0); diffuseColor.rgb *= (0.68 + 0.34*g1 + 0.2*g2 + 0.16*g3) * mix(0.72, 1.0, smoothstep(-0.05, 0.5, vObj.y + 0.25*g1)); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = leafy ? 0.75 : vMat.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = leafy ? 0.0 : vMat.z;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += leafy ? diffuseColor.rgb * 0.09 : vColor.rgb * vMat.w * 1.6;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += leafy ? diffuseColor.rgb * 0.09 : vColor.rgb * vMat.w * mix(0.7, 3.4, uSky.w);');
   };
   m.customProgramCacheKey = () => 'prop';
   return m;

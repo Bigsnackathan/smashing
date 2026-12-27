@@ -56,7 +56,7 @@ export class PlayerController {
     this.kcc.setCharacterMass(s.mass);
   }
 
-  teleport(x: number, y: number, z: number) {
+  teleport(x: number, y: number, z: number) { this.g.combat?.hush();
     this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null;
     this.body.setTranslation({ x, y: y + this.capsH / 2, z }, true);
   }

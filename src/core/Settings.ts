@@ -1,12 +1,12 @@
 export type PowerType = 'green' | 'red' | 'blue' | 'purple';
 export type ResponseRate = 'peaceful' | 'relaxed' | 'normal' | 'intense';
 export type Difficulty = 'easy' | 'normal' | 'hard';
-export interface SettingsData { power: PowerType; response: ResponseRate; difficulty: Difficulty; turn: 'snap' | 'smooth'; comfort: 'on' | 'off'; hair: number; tone: number; shirt: number; pants: number }
+export interface SettingsData { power: PowerType; response: ResponseRate; difficulty: Difficulty; turn: 'snap' | 'smooth'; comfort: 'on' | 'off'; hair: number; tone: number; shirt: number; pants: number; tips: 'on' | 'off'; music: 'on' | 'off'; sky: 'auto' | 'day' | 'golden' | 'sunset' | 'night' | 'storm' }
 type Key = keyof SettingsData;
 
 /** The player's choices, kept between visits. */
 export class Settings {
-  readonly v: SettingsData = { power: 'green', response: 'relaxed', difficulty: 'normal', turn: 'snap', comfort: 'on', hair: 0, tone: 1, shirt: 0, pants: 0 };
+  readonly v: SettingsData = { power: 'green', response: 'relaxed', difficulty: 'normal', turn: 'snap', comfort: 'on', hair: 0, tone: 1, shirt: 0, pants: 0, tips: 'on', music: 'on', sky: 'auto' };
   private subs: ((k: Key) => void)[] = [];
   constructor() { try { Object.assign(this.v, JSON.parse(localStorage.getItem('smashing-settings') ?? '{}')); } catch { /* storage can be blocked */ } }
   on(f: (k: Key) => void) { this.subs.push(f); }
@@ -21,6 +21,9 @@ export interface Choice { key: Key; title: string; options: { value: string | nu
 export const CHOICES: Choice[] = [
   { key: 'response', title: 'Police and army', options: [{ value: 'peaceful', label: 'Peaceful', note: 'Nobody ever comes after you' }, { value: 'relaxed', label: 'Relaxed', note: 'Long quiet stretches, slow build-up' }, { value: 'normal', label: 'Normal', note: 'They answer real damage' }, { value: 'intense', label: 'Intense', note: 'Little rest between fights' }] },
   { key: 'difficulty', title: 'Enemy strength', options: [{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }] },
+  { key: 'sky', title: 'Time and weather', options: [{ value: 'auto', label: 'Moving' }, { value: 'day', label: 'Day' }, { value: 'golden', label: 'Late sun' }, { value: 'sunset', label: 'Sunset' }, { value: 'night', label: 'Night' }, { value: 'storm', label: 'Storm' }] },
   { key: 'turn', title: 'Turning in VR', options: [{ value: 'snap', label: 'Snap' }, { value: 'smooth', label: 'Smooth' }] },
   { key: 'comfort', title: 'Dark edges at speed', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
+  { key: 'tips', title: 'Teach me the moves', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
+  { key: 'music', title: 'Music', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
 ];

@@ -42,6 +42,8 @@ export class PowerSystem {
     this.type = t; this.flying = this.boost = this.jetting = false; this.shots.length = 0; this.energy = this.fuel = 1; this.drop(0); this.drop(1); const { scaling: s, transform: tr } = this.g;
     s.form = t; tr.stage = 1; tr.seq = null; s.power = 1; s.scale = t === 'green' ? 1.359 : 1.1; tr.shirtTear = t === 'green' ? 0.42 : 0; tr.pantsTear = t === 'green' ? 0.3 : 0;
   }
+  /** Seconds a hand has kept its trigger down. */
+  held(i: number) { return this.hold[i]; }
   private spend(n: number) { if (this.energy < n * 0.5) return false; this.energy = Math.max(0, this.energy - n); return true; }
 
   // ------------------------------------------------------------------ aiming

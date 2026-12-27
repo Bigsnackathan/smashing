@@ -44,7 +44,7 @@ export class Challenges {
   private store() { try { localStorage.setItem('smashing', JSON.stringify(this.save)); } catch { /* storage can be blocked */ } }
   update(dt: number, raw: number) {
     const { player: p, scaling: s, time, combat, input, transform } = this.g, mid = p.pos.clone().setY(p.pos.y + s.height * 0.5);
-    this.orbs.forEach((o, i) => { if (o.got) return; o.m.rotation.y = time * 1.6; o.m.position.y = o.p.y + Math.sin(time * 2 + i) * 0.25; if (o.p.distanceTo(mid) < 2.4 + s.scale) { o.got = true; o.m.visible = false; this.save.orbs.push(i); this.store(); transform.addRage(0.35); this.g.bus.emit('toast', { text: 'SHARD OF ANGER', sub: `${this.orbs.filter((q) => q.got).length} of ${this.orbs.length}` }); } });
+    this.orbs.forEach((o, i) => { if (o.got) return; o.m.visible = o.p.distanceToSquared(p.pos) < 62500; o.m.rotation.y = time * 1.6; o.m.position.y = o.p.y + Math.sin(time * 2 + i) * 0.25; if (o.p.distanceTo(mid) < 2.4 + s.scale) { o.got = true; o.m.visible = false; this.save.orbs.push(i); this.store(); transform.addRage(0.35); this.g.bus.emit('toast', { text: 'SHARD OF ANGER', sub: `${this.orbs.filter((q) => q.got).length} of ${this.orbs.length}` }); } });
     this.beacons.forEach((b) => (b.visible = !this.active));
     if (!this.active) {
       const d = this.defs.find((q) => Math.hypot(q.at.x - p.pos.x, q.at.z - p.pos.z) < 1.8 && p.pos.y < 2);

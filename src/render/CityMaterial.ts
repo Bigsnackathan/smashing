@@ -1,23 +1,30 @@
-import { DataTexture, DoubleSide, Material, MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, ShaderChunk, Texture, Vector3 } from 'three';
+import { DataTexture, DoubleSide, Material, MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, ShaderChunk, ShaderLib, Texture, Vector3 } from 'three';
 import { L } from './TextureLab';
 
 // Aerial perspective: haze thins with height and glows toward the sun. View space is scaled with the
 // player's body, so distances are converted back to world metres first.
 export const SUN = new Vector3(-0.62, 0.40, 0.42).normalize();
-const v3 = (v: Vector3) => `vec3(${v.x.toFixed(4)},${v.y.toFixed(4)},${v.z.toFixed(4)})`;
+/** The hour, shared by every material: sun direction and night, haze colour and wetness, glow around the sun and its strength.
+ *  Plain float arrays, because three copies vectors but passes these on by reference. */
+export const uSky = new Float32Array([-0.7, 0.45, 0.5, 0]), uHaze = new Float32Array(4), uGlow = new Float32Array(4);
+for (const l of Object.values(ShaderLib) as { uniforms: Record<string, unknown> }[]) if (l.uniforms.fogColor) Object.assign(l.uniforms, { uSky: { value: uSky }, uHaze: { value: uHaze }, uSunGlow: { value: uGlow } });
+// Filmic curve that keeps colours alive in bright light, where the usual one washes them out
+ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
+  color *= toneMappingExposure; float l = dot(color, vec3(0.2126, 0.7152, 0.0722)); color = max(mix(vec3(l), color, 1.16), 0.0); color = mix(color, vec3(l), smoothstep(1.2, 9.0, l) * 0.45);
+  return clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0); }`);
 ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogRay;\n#endif';
 ShaderChunk.fog_vertex = `#ifdef USE_FOG
   vFogRay = (transpose(mat3(viewMatrix)) * mvPosition.xyz) / dot(viewMatrix[0].xyz, viewMatrix[0].xyz);
 #endif`;
 ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
-  uniform vec3 fogColor; varying vec3 vFogRay; uniform float fogDensity;
+  uniform vec3 fogColor; varying vec3 vFogRay; uniform float fogDensity; uniform vec4 uSky, uHaze, uSunGlow;
 #endif`;
 ShaderChunk.fog_fragment = `#ifdef USE_FOG
   float fogD = length(vFogRay); vec3 fogR = vFogRay / max(fogD, 1e-4);
   float fogY = max(cameraPosition.y + vFogRay.y * 0.5, 0.0);
   float fogK = 1.0 - exp(-fogD * fogDensity * (0.35 + 0.65 * exp(-fogY * 0.012)) - pow(fogD * fogDensity * 0.55, 2.0));
-  float fogS = pow(max(dot(fogR, ${v3(SUN)}), 0.0), 5.0);
-  vec3 fogC = mix(mix(fogColor, vec3(0.52,0.62,0.74), 0.45), vec3(1.0,0.72,0.44), fogS * 0.85);
+  float fogS = pow(max(dot(fogR, uSky.xyz), 0.0), 5.0);
+  vec3 fogC = mix(uHaze.rgb, uSunGlow.rgb, fogS * uSunGlow.a);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, clamp(fogK, 0.0, 0.96));
 #endif`;
 
@@ -51,7 +58,7 @@ const BUMP = `
     float bs = 1.0/512.0; vec3 lw = vec3(0.35,0.5,0.15); float ly = floor(vLR.x + 0.5);
     float b0 = dot(cityTexel.rgb, lw), bu = dot(texture(uCity, vec3(vCUv + vec2(bs,0.0), ly)).rgb, lw) - b0, bv = dot(texture(uCity, vec3(vCUv + vec2(0.0,bs), ly)).rgb, lw) - b0;
     vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec2 du = dFdx(vCUv), dv = dFdy(vCUv); float dt = du.x*dv.y - du.y*dv.x;
-    float fade = 1.0 - smoothstep(0.002, 0.008, max(length(du), length(dv)));
+    float fade = (1.0 - smoothstep(0.002, 0.008, max(length(du), length(dv)))) * (1.0 - pud * 0.9);
     if (abs(dt) > 1e-12 && fade > 0.01) { vec3 T = normalize((sx*dv.y - sy*du.y) * sign(dt)), Bt = normalize((sy*du.x - sx*dv.x) * sign(dt)); normal = normalize(normal - (T*bu + Bt*bv) * 3.2 * fade); }
   } else normal = normalize(normal + 0.03*(vec3(h21(floor(vCUv*2.0)+vLR.y), h21(floor(vCUv*2.0)+7.0), 0.5)-0.5));`;
 
@@ -62,7 +69,7 @@ export function terrainMaterial(tex: Texture): MeshStandardMaterial {
     s.uniforms.uCity = { value: tex };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aTint; attribute vec4 aSplat; attribute vec4 aMix; varying vec3 vT; varying vec4 vS; varying vec3 vM; varying vec3 vWP; varying vec3 vWN;')
       .replace('#include <begin_vertex>', 'vec3 transformed = position; vT = aTint.rgb * 2.0078; vS = aSplat; vM = aMix.xyz; vWP = position; vWN = normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray uCity; varying vec3 vT; varying vec4 vS; varying vec3 vM; varying vec3 vWP; varying vec3 vWN;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray uCity; varying vec3 vT; varying vec4 vS; varying vec3 vM; varying vec3 vWP; varying vec3 vWN; float th(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); } float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(th(i), th(i+vec2(1,0)), f.x), mix(th(i+vec2(0,1)), th(i+vec2(1,1)), f.x), f.y); }')
       .replace('#include <map_fragment>', `
         vec2 gu = vec2(vWP.x, -vWP.z) / 6.0; vec2 g2 = vec2(gu.x * 0.83 - gu.y * 0.56, gu.x * 0.56 + gu.y * 0.83) * 0.21; vec3 gc = vec3(0.0); float ry = vWP.y / 9.0;
         if (vS.x > 0.01) gc += vS.x * mix(texture(uCity, vec3(gu, ${L.SAND}.0)).rgb, texture(uCity, vec3(g2, ${L.SAND}.0)).rgb, 0.55);
@@ -70,7 +77,7 @@ export function terrainMaterial(tex: Texture): MeshStandardMaterial {
         if (vS.z > 0.01) gc += vS.z * mix(texture(uCity, vec3(gu, ${L.GRASS}.0)).rgb, texture(uCity, vec3(g2, ${L.GRASS}.0)).rgb, 0.55);
         if (vS.w > 0.01) gc += vS.w * texture(uCity, vec3(gu, ${L.DIRT}.0)).rgb;
         if (vM.x > 0.01) gc += vM.x * texture(uCity, vec3(gu, ${L.LITTER}.0)).rgb;
-        gc *= vT; diffuseColor.rgb = mix(gc, vec3(0.86, 0.9, 0.96) * (0.86 + 0.5 * gc.g), vM.y);`);
+        gc *= vT * (0.72 + 0.5 * tn(vWP.xz * 0.035) * (0.5 + tn(vWP.xz * 0.21)) + 0.12 * tn(vWP.xz * 1.7)); diffuseColor.rgb = mix(gc, vec3(0.86, 0.9, 0.96) * (0.86 + 0.5 * gc.g), vM.y);`);
   };
   m.customProgramCacheKey = () => 'terrain';
   return m;
@@ -102,14 +109,19 @@ export function cityMaterial(tex: Texture, bodies: DataTexture | null, detail = 
       .replace('#include <common>', `#include <common>
         uniform mediump sampler2DArray uCity;
         varying vec2 vCUv; varying vec4 vTint; varying vec3 vWN; varying vec3 vWP; flat varying vec2 vLR; flat varying float vWd;
-        float glassMask; vec3 roomLight;
+        float glassMask; vec3 roomLight; float pud;
         float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
         ${WOUND}`)
       .replace('#include <map_fragment>', `
         vec4 cityTexel = texture(uCity, vec3(vCUv, floor(vLR.x + 0.5)));
         glassMask = cityTexel.a * step(0.02, vTint.a);
         roomLight = vec3(0.0);
         diffuseColor.rgb = cityTexel.rgb * mix(vTint.rgb * 2.0, vec3(1.0), glassMask);
+        float up = smoothstep(0.7, 0.95, abs(vWN.y)); vec2 mq = mix(vec2(vWP.x + vWP.z, vWP.y * 0.35), vWP.xz, up);
+        diffuseColor.rgb *= mix(1.0, 0.76 + 0.44 * vn(mq * 0.11) * (0.6 + 0.8 * vn(mq * 0.63 + 9.0)), 1.0 - glassMask); // weathering, so no two stretches look the same
+        pud = uHaze.w * step(0.5, vWN.y) * step(1.6, abs(vLR.x - 27.5)); // carpets, plaster and floorboards stay dry
+         if (pud > 0.01) { float pn = vn(vWP.xz * 0.22) * 0.65 + vn(vWP.xz * 0.9) * 0.35; pud = mix(pud * 0.45, 1.0, smoothstep(0.72 - 0.25 * uHaze.w, 0.8 - 0.25 * uHaze.w, pn)) * min(1.0, uHaze.w * 1.6); diffuseColor.rgb *= 1.0 - 0.5 * pud; }
         if (glassMask > 0.01) {
           if (gl_FrontFacing) {
             // Interior mapping: a cheap box room behind every pane.
@@ -124,18 +136,23 @@ export function cityMaterial(tex: Texture, bodies: DataTexture | null, detail = 
             float r = h21(cell + vLR.y*0.37);
             vec3 wall = mix(vec3(0.42,0.36,0.29), vec3(0.28,0.33,0.38), r);
             vec3 c = tm == k.z ? wall * (0.7 + 0.3*step(0.12, abs(h.x - r))) : tm == k.y ? (d.y > 0.0 ? vec3(0.75) * (0.5 + step(abs(h.x-0.5),0.12)*step(abs(h.z-0.5),0.3)*2.5) : wall*0.4) : wall*0.65;
-            float lit = step(0.62, h21(cell*1.7 + vLR.y)) * step(vWd, 15.5);
-            roomLight = c * mix(0.055, 0.62, lit) * mix(vec3(0.8,0.9,1.0), vec3(1.0,0.82,0.55), lit) * (1.0 - 0.55*h.z);
+            if (tm == k.z && r > 0.38) { vec2 sh = vec2(h.x*9.0, h.y*6.5), sc = floor(sh), sf = fract(sh); float good = h21(sc + cell*3.1), on = step(sf.y, 0.35 + 0.5*good) * step(0.1, sf.x) * step(h.y, 0.62) * step(0.18, h21(sc.yx + cell)); c = mix(c * step(0.08, sf.y), 0.25 + 0.6*vec3(good, fract(good*7.3), fract(good*13.7)), on * 0.8); } // stocked shelves on the back wall
+            else if (tm == k.z) c = mix(c, vec3(0.5,0.42,0.3) * (0.6 + 0.6*h21(cell + 5.0)), step(abs(h.x - 0.5), 0.2) * step(abs(h.y - 0.55), 0.14)); // or a picture
+            float bl = h21(cell*2.3 + vLR.y*0.11); if (bl > 0.72 && fract(vCUv.y) > 1.9 - bl*1.5) c = vec3(0.62,0.56,0.46) * (0.75 + 0.25*step(0.35, fract(vCUv.y*22.0))); // blinds
+            float lit = step(mix(0.62, 0.66, uSky.w), h21(cell*1.7 + vLR.y)) * step(vWd, 15.5);
+            roomLight = c * mix(0.24 * (1.0 - 0.88 * uSky.w), mix(0.62, 0.8, uSky.w), lit) * mix(vec3(0.8,0.9,1.0), r < 0.22 ? vec3(0.72,0.88,1.0) : vec3(1.0, 0.62 + 0.3*r, 0.26 + 0.34*r), lit) * (lit > 0.5 ? 0.55 + 0.75*r : 1.0) * (1.0 - 0.55*h.z);
           } else {
-            roomLight = vec3(0.55, 0.62, 0.7);
+            // Looking out: haze above, rooftops across the way, street below
+            vec3 v = normalize(vWP - cameraPosition); float az = atan(v.x, v.z)*9.0, e = v.y / max(0.05, length(v.xz)), roof = 0.05 + 0.3*h21(vec2(floor(az), 3.0)), day = 1.0 - 0.9*uSky.w; vec3 sk = mix(uHaze.rgb*1.05, uHaze.rgb*vec3(0.45,0.62,0.9), smoothstep(0.1, 1.2, e)) * mix(1.0, 0.6, uSky.w);
+            float win = step(0.35, fract(az*5.0)) * step(0.4, fract(e*26.0)); roomLight = e > roof ? sk : e > -0.03 ? mix(vec3(0.34,0.29,0.24), vec3(0.2,0.2,0.22), h21(vec2(floor(az), 8.0))) * day * (1.0 - 0.45*win) + win*uSky.w*step(0.6, h21(floor(vec2(az*5.0, e*26.0))))*vec3(0.9,0.6,0.3) : vec3(0.13,0.13,0.14) * day;
           }
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5,0.58,0.64), glassMask);
+          diffuseColor.rgb = mix(diffuseColor.rgb, gl_FrontFacing ? vec3(0.3,0.35,0.4) : vec3(0.02), glassMask);
         }
-        if (!gl_FrontFacing && glassMask < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5,0.47,0.42), 0.75);
+        if (!gl_FrontFacing && glassMask < 0.5) diffuseColor.rgb = vec3(0.42,0.39,0.34) * (0.85 + 0.25*vn(mq*1.3));
         if (vWd > 0.5) wounded(diffuseColor.rgb, roomLight);`)
       .replace('#include <normal_fragment_maps>', detail ? BUMP : 'if (glassMask > 0.5) normal = normalize(normal + 0.02*(vec3(h21(floor(vCUv*2.0)+vLR.y), h21(floor(vCUv*2.0)+7.0), 0.5)-0.5));')
-      .replace('#include <roughnessmap_fragment>', 'float cityLum = dot(cityTexel.rgb, vec3(0.33)); float roughnessFactor = mix(clamp(1.02 - cityLum*0.28, 0.55, 1.0), 0.05, glassMask);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = glassMask * 0.62;')
+      .replace('#include <roughnessmap_fragment>', 'float cityLum = dot(cityTexel.rgb, vec3(0.33)); float roughnessFactor = mix(mix(clamp(1.02 - cityLum*0.28, 0.55, 1.0), 0.06, pud * 0.92), 0.05, glassMask);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gl_FrontFacing ? glassMask * 0.4 : 0.0;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += roomLight * glassMask;');
   };
   m.customProgramCacheKey = () => ((bodies ? 'city-b' : 'city') + detail);

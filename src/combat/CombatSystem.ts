@@ -188,7 +188,10 @@ export class CombatSystem {
 
   // ------------------------------------------------------------------ frame
   /** Strikes run before the physics step so the hit lands in the same frame. */
-  pre(raw: number) { this.comboT -= raw; if (this.comboT <= 0) this.combo = 0; this.block(raw); this.fists(raw); this.g.clap.detect(raw); }
+  /** Becoming another hero moves both hands at once, which must not count as a blow. */
+  private size = 1; private mute = 0;
+  hush() { this.mute = 0.2; }
+  pre(raw: number) { this.comboT -= raw; if (this.comboT <= 0) this.combo = 0; this.block(raw); const S = this.g.scaling.scale; if (Math.abs(S - this.size) > 0.12 * this.size) this.mute = 0.3; this.size = S; this.mute -= raw; if (this.mute <= 0) this.fists(raw); this.g.clap.detect(raw); }
   update(dt: number) {
     const { player: p, ragdolls } = this.g;
     this.linePts.length = 0; this.busy = 0; for (const n of this.npcs) if (n.state === 'attack' || n.state === 'charge' || n.state === 'leap') this.busy++; this.director(dt); ragdolls.update();

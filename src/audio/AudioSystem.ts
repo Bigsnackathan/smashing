@@ -3,6 +3,7 @@ import type { Game } from '../core/Game';
 import { V, clamp, damp, lerp, smooth, type Mat } from '../core/util';
 import { SEA, forest, plateAt, surface } from '../world/Atlas';
 import { loadRecordings } from './Recordings';
+import { Score } from './Score';
 import { makeImpulse, makeSounds } from './Synth';
 
 const HIT: Record<Mat, string> = { concrete: 'concrete', brick: 'concrete', wood: 'wood', metal: 'metal', glass: 'glass', asphalt: 'concrete', flesh: 'thud', dirt: 'thud' };
@@ -18,7 +19,9 @@ export class AudioSystem {
   recorded = 0; private master!: GainNode; private lp!: BiquadFilterNode; private verb!: GainNode;
   private voices = 0; private last: Record<string, number> = {}; private rate = 1; private loops: Record<string, Loop> = {};
   readonly played: Record<string, number> = {};
-  constructor(private g: Game) { this.wire(); }
+  /** The live soundtrack. */
+  readonly score: Score;
+  constructor(private g: Game) { this.score = new Score(g, (n) => this.snd[n]?.[0]); this.wire(); }
 
   /** Browsers only allow sound after a click, so this runs from the start button. */
   start() {
@@ -30,7 +33,8 @@ export class AudioSystem {
     this.master = c.createGain(); this.master.gain.value = 0.85; this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 20000;
     const conv = c.createConvolver(); conv.buffer = makeImpulse(c); this.verb = c.createGain(); this.verb.gain.value = 0.5;
     this.verb.connect(conv).connect(this.lp); this.lp.connect(comp).connect(this.master).connect(c.destination);
-    for (const [n, v] of [['city', 0.16], ['wind', 0], ['rumble', 0]] as const) this.loops[n] = this.loop(n, v);
+    this.score.connect(c, comp);
+    for (const [n, v] of [['rain', 0], ['crickets', 0], ['city', 0.16], ['wind', 0], ['rumble', 0]] as const) this.loops[n] = this.loop(n, v);
     loadRecordings(c, (n, b) => {
       this.recorded++; if (this.real.has(n)) this.snd[n].push(b); else { this.real.add(n); this.snd[n] = [b]; }
       const l = this.loops[n]; if (l) { l.src.stop(); this.loops[n] = this.loop(n, l.gain.gain.value, !!l.pan); }
@@ -61,11 +65,11 @@ export class AudioSystem {
   private wire() {
     const { bus } = this.g, P = this.play.bind(this), sc = this.g.scaling;
     const e2 = (e: number) => clamp(Math.log10(Math.max(10, e)) / 5.6, 0.12, 1);
-    bus.on('impact', (e) => { const v = e2(e.energy); P(HIT[e.material], e.p, v, lerp(1.35, 0.72, v)); if (e.energy > 30000) P('boom', e.p, v * 0.6, 1.25); else P('thud', e.p, v * 0.8, 1.2); });
+    bus.on('impact', (e) => { const v = e2(e.energy); P(HIT[e.material], e.p, v, lerp(1.35, 0.72, v)); if (e.energy > 30000) { P('boom', e.p, v * 0.6, 1.25); if (e.byPlayer) P('sub', e.p, v * 0.9, 1.15 - v * 0.3, 0.09); } else P('thud', e.p, v * 0.8, 1.2); });
     bus.on('debrisHit', (e) => { const v = e2(e.energy); P(HIT[e.material], e.p, v * 0.62, lerp(1.7, 0.8, v), 0.07); });
     bus.on('glass', (e) => P('glass', e.p, clamp(0.3 + e.size * 0.12, 0, 0.8), 1.1 - e.size * 0.05, 0.05));
     bus.on('failing', (e) => { P('groan', e.p, 1, clamp(1.5 - e.size * 0.02, 0.6, 1.3), 0.3); this.g.haptics.pulse('both', 0.3, 200); });
-    bus.on('collapse', (e) => { P('collapse', e.p, 1.3, clamp(1.35 - e.size * 0.012, 0.7, 1.4), 0.3); const d = e.p.distanceTo(this.g.player.pos); if (d < 90) this.g.haptics.pulse('both', clamp(1 - d / 90, 0.1, 0.9), 700); });
+    bus.on('collapse', (e) => { P('sub', e.p, 1.4, 0.75, 0.3); P('collapse', e.p, 1.3, clamp(1.35 - e.size * 0.012, 0.7, 1.4), 0.3); const d = e.p.distanceTo(this.g.player.pos); if (d < 90) this.g.haptics.pulse('both', clamp(1 - d / 90, 0.1, 0.9), 700); });
     bus.on('blockHit', (e) => { P('boom', e.p, 1.2, clamp(1.2 - e.size * 0.015, 0.6, 1.1), 0.12); P('concrete', e.p, 1, 0.65, 0.12); const d = e.p.distanceTo(this.g.player.pos); if (d < 70) { this.g.haptics.pulse('both', clamp(1.1 - d / 70, 0.1, 1), 180); this.g.player.shake = Math.min(2, this.g.player.shake + clamp(1.6 - d / 45, 0, 1.4)); } });
     bus.on('explosion', (e) => { P('explosion', e.p, 1.3, clamp(1.35 - e.r * 0.05, 0.75, 1.2)); this.g.haptics.pulse('both', clamp(1.2 - e.p.distanceTo(this.g.player.pos) / 40, 0, 1), 300); });
     bus.on('vehicleHit', (e) => { const v = e2(e.energy); P(e.energy > 20000 ? 'crash' : 'metal', e.p, v, lerp(1.25, 0.8, v), 0.06); });
@@ -97,12 +101,12 @@ export class AudioSystem {
   }
   private f = V(); private u = V();
   update(raw: number) {
-    const c = this.ctx; if (!c) return;
+    const c = this.ctx; if (!c) return; this.score.update(c, raw);
     const { player: p, slowmo, traffic, structural } = this.g; this.rate = lerp(0.45, 1, slowmo.world); this.deaf = Math.max(0, this.deaf - raw * 0.7); this.lp.frequency.value = lerp(900, 20000, slowmo.world ** 1.5) * (1 - 0.93 * smooth(0, 0.8, this.deaf)); // your ears ring after a full clap
     const l = c.listener as any; this.f.copy(p.gaze); this.u.set(0, 1, 0).applyQuaternion(p.headQuat);
     if (l.positionX) { l.positionX.value = p.eye.x; l.positionY.value = p.eye.y; l.positionZ.value = p.eye.z; l.forwardX.value = this.f.x; l.forwardY.value = this.f.y; l.forwardZ.value = this.f.z; l.upX.value = this.u.x; l.upY.value = this.u.y; l.upZ.value = this.u.z; } else { l.setPosition?.(p.eye.x, p.eye.y, p.eye.z); l.setOrientation?.(this.f.x, this.f.y, this.f.z, 0, 1, 0); }
     const to = (n: string, v: number, r = 1) => { const q = this.loops[n]; if (!q) return; q.gain.gain.value += (v - q.gain.gain.value) * damp(6, raw); q.src.playbackRate.value = r * this.rate; };
-    const v = p.vel.length(); to('wind', clamp((v - 6) / 38, 0, 1) * 0.85, 0.7 + v * 0.012); const inCity = plateAt(p.pos.x, p.pos.z) ? clamp(1.1 - (p.pos.y - 20) / 160, 0, 1) : 0, wood = this.ears(raw); to('city', this.real.has('city') ? 0.3 * inCity : 0.16); to('forest', wood[0] * 0.5); to('waves', wood[1] * 0.4); to('rumble', clamp(structural.blocks.length * 0.4 + this.g.jump.charge * 0.35 + (this.g.transform.busy ? 0.5 : 0), 0, 0.9), 0.8 + this.g.jump.charge * 0.5);
+    const v = p.vel.length(); to('wind', clamp((v - 6) / 38, 0, 1) * 0.85, 0.7 + v * 0.012); const inCity = plateAt(p.pos.x, p.pos.z) ? clamp(1.1 - (p.pos.y - 20) / 160, 0, 1) : 0, wood = this.ears(raw); to('city', this.real.has('city') ? 0.3 * inCity : 0.16); to('forest', wood[0] * 0.5); const W = this.g.render.sky; to('rain', clamp((W.wet - 0.55) * 2.2, 0, 1) * 0.5); to('crickets', clamp((W.night - 0.6) * 2.5, 0, 1) * (1 - W.wet) * (0.05 + wood[0] * 0.2)); to('waves', wood[1] * 0.4); to('rumble', clamp(structural.blocks.length * 0.4 + this.g.jump.charge * 0.35 + (this.g.transform.busy ? 0.5 : 0), 0, 0.9), 0.8 + this.g.jump.charge * 0.5);
     const at = (n: string, q: Vector3) => { const k = this.loops[n]?.pan; if (k) { k.positionX.value = q.x; k.positionY.value = q.y; k.positionZ.value = q.z; } };
     const near = [...traffic.cars].sort((a, b) => a.prop.pos.distanceToSquared(p.eye) - b.prop.pos.distanceToSquared(p.eye));
     for (let i = 0; i < 3; i++) { const q = near[i]; if (q) { at('engine' + i, q.prop.pos); to('engine' + i, 0.3, 0.8 + q.v * 0.06); } else to('engine' + i, 0); }

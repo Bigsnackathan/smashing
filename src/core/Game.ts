@@ -1,10 +1,10 @@
-import { Object3D, Vector3 } from 'three';
+import { Object3D, PerspectiveCamera, Vector3 } from 'three';
 import { Bus, V, clamp } from './util';
 import { RenderSystem } from '../render/Renderer';
 import { loadPhotos, makeCityTexture } from '../render/TextureLab';
 import { ShardMesh } from '../render/ShardMesh';
 import { Effects } from '../render/Effects';
-import { PhysicsSystem } from '../physics/PhysicsSystem';
+import { G, PhysicsSystem } from '../physics/PhysicsSystem';
 import { InputState } from '../player/Input';
 import { DesktopInput } from '../player/DesktopInput';
 import { VRController } from '../player/VRController';
@@ -41,6 +41,8 @@ import { ThunderClap } from '../abilities/ThunderClap';
 import { EnemyAI } from '../combat/EnemyAI';
 import { RagdollSystem } from '../combat/RagdollSystem';
 import { AudioSystem } from '../audio/AudioSystem';
+import { NightLights } from '../render/NightLights';
+import { Guide } from '../ui/Guide';
 import { Hud } from '../ui/Hud';
 import { Challenges } from '../ui/Challenges';
 import type { QuadMesh } from '../render/GeoWriter';
@@ -60,6 +62,7 @@ export class Game {
   interact!: ObjectInteractionSystem; combat!: CombatSystem; ai!: EnemyAI; ragdolls!: RagdollSystem;
   fx!: Effects; audio!: AudioSystem; hud!: Hud; challenges!: Challenges;
   clap!: ThunderClap; military!: Military; response!: Response; glow!: Glow; powers!: PowerSystem; menu!: Menu; readonly settings = new Settings();
+  lights!: NightLights; guide!: Guide;
   /** Seconds of near-frozen world left after a heavy hit, so big blows read as heavy. */
   hitStop = 0;
   time = 0; paused = true; private calibrated = false; private xrTime = 0;
@@ -71,7 +74,7 @@ export class Game {
     await progress('Painting surfaces', 0.15); await loadPhotos(); const tex = makeCityTexture(this.perf.tier ? 512 : 256); tex.anisotropy = this.perf.tier ? 8 : 2;
     await progress('Building the city', 0.35); this.city = generateCity(); this.terrain.attach(this); this.chunks = this.city.chunks;
     this.player = new PlayerController(this); this.interact = new ObjectInteractionSystem(this);
-    const c = this.blockCenter(5, 6); this.player.init(c.x, c.z - MIRROR_Z + 2.3, 0);
+    const c = this.blockCenter(5, 6); this.player.init(c.x, c.z - MIRROR_Z + 7.5, 0);
     this.shards = new ShardMesh(tex, this.perf.shardVerts); this.render.scene.add(this.shards.mesh);
     this.fx = new Effects(this, this.perf.tier ? 1 : 0.55); this.render.scene.add(this.fx.group);
     this.glow = new Glow(this.perf.tier ? 420 : 230); this.render.scene.add(this.glow.group); this.powers = new PowerSystem(this); this.menu = new Menu(this);
@@ -84,7 +87,8 @@ export class Game {
     this.ground.init(); this.world = new WorldStream(this, tex); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init(); await progress('Raising the mountains', 0.6); this.world.init(); this.world.arrive();
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6);
-    await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.challenges = new Challenges(this);
+    await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.challenges = new Challenges(this); this.guide = new Guide(this);
+    this.lights = new NightLights(this); const { sky } = this.render; sky.onThunder = () => this.bus.emit('power', { kind: 'thunder', p: this.player.pos.clone().add(V(200, 120, 90)), k: 0.8 }); sky.set(this.settings.v.sky); this.settings.on((k) => { if (k === 'sky') sky.set(this.settings.v.sky); if (k === 'power') this.showOff(); });
     this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); this.warmUp();
     this.calmStart = true; await progress('Ready', 1);
   }
@@ -106,14 +110,20 @@ export class Game {
   /** Closest point on a pavement in a city, the ground itself in the country, and the nearest land out at sea. */
   streetSpot(x: number, z: number): Vector3 {
     let c = plateAt(x, z); if (!c) { const h = this.ground.heightAt(x, z); if (h > -2) return V(x, h, z); const q = this.landNear(x, z); if (!q) return V(9, 0, 9); c = plateAt(q.x, q.z); if (!c) return q; x = q.x; z = q.z; }
-    const e = cityRect(c), i = Math.floor((clamp(x, e.x0, e.x1 - 1) + HALF) / PITCH), j = Math.floor((clamp(z, e.z0, e.z1 - 1) + HALF) / PITCH), a = roadAt(i), b = roadAt(j), m = ROAD / 2 + 2, lx = clamp(x - a, m, PITCH - m), lz = clamp(z - b, m, PITCH - m);
+    const e = cityRect(c), i = Math.floor((clamp(x, e.x0, e.x1 - 1) + HALF) / PITCH), j = Math.floor((clamp(z, e.z0, e.z1 - 1) + HALF) / PITCH), a = roadAt(i), b = roadAt(j), m = ROAD / 2 + 3.2, lx = clamp(x - a, m, PITCH - m), lz = clamp(z - b, m, PITCH - m);
     const dx = Math.min(lx - m, PITCH - m - lx), dz = Math.min(lz - m, PITCH - m - lz);
     return dx < dz ? V(a + (lx < PITCH / 2 ? m : PITCH - m), 0, b + lz) : V(a + lx, 0, b + (lz < PITCH / 2 ? m : PITCH - m));
   }
   private landNear(x: number, z: number) { for (let r = 20; r < 2600; r *= 1.25) for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, h = surface(X, Z); if (h > SEA + 3.4) return V(X, h, Z); } return null; }
   inCity(p: Vector3) { return !!cityAt(Math.floor((p.x + HALF) / PITCH), Math.floor((p.z + HALF) / PITCH)); }
+  /** Turns to the longest clear view, leaning towards the middle of the place, so nobody arrives nose to a wall. */
+  private faceOpen(p: Vector3) {
+    const { player: q, phys } = this, eye = q.pos.clone().setY(q.pos.y + 2.2), to = p.clone().sub(q.pos).setY(0).normalize(); let best = -1, yaw = q.yaw; const turned = this.vr.active ? Math.atan2(-q.gaze.x, -q.gaze.z) - q.yaw : 0; // where the head already looks counts
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2, d = V(-Math.sin(a), 0, -Math.cos(a)); let clear = 160; for (const k of [-0.22, 0, 0.22]) { const h = phys.ray(eye, d.clone().applyAxisAngle(V(0, 1, 0), k), 160, G.STATIC | G.PROP); if (h) clear = Math.min(clear, h.t); } const v = clear + d.dot(to) * 25; if (v > best) { best = v; yaw = a; } }
+    q.yaw = yaw - turned; this.desktop.yaw = yaw; this.desktop.pitch = 0.05;
+  }
   /** Fast travel: arrive standing, with nothing chasing you. */
-  travel(p: Vector3) { const q = this.streetSpot(p.x, p.z); this.response.calm(); this.player.teleport(q.x, q.y + 0.3, q.z); this.world.arrive(); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
+  travel(p: Vector3) { const q = this.streetSpot(p.x + 21, p.z); this.response.calm(); this.player.teleport(q.x, q.y + 0.3, q.z); this.world.arrive(); this.faceOpen(p); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
   safeSpot(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.1); }
   /** Nearest place to climb out of the water. */
   shore(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.2); }
@@ -150,11 +160,23 @@ export class Game {
     const n = dt > 1 / 45 ? 2 : 1;
     for (let i = 0; i < n; i++) { this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat]) if (this.phys.live(c)) s.contact(c); }
     this.props.update(dt, raw); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.cityView.update(dt);
-    this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); this.hud.update(raw); this.audio.update(raw);
-    this.shards.flush(); this.render.follow(this.player.pos); this.input.clearEdges();
+    this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
+    this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.input.clearEdges();
   }
-  /** While the start page is up, the hero in the mirror follows the choices made there. */
-  preview(raw: number) { if (!this.avatar || !this.calmStart) return; this.time += raw; this.avatar.update(raw); }
-  private calmStart = false;
-  draw() { this.render.renderer.info.reset(); this.render.draw(this.perf.tier > 0 && this.perf.quality > 0.55 && !this.vr.active); }
+  /** True until the first time someone presses play. */
+  private attract = true; private calmStart = false; private still = new PerspectiveCamera(36, 1, 0.1, 7000); private kick = 0;
+  /** The start page looks at the chosen hero standing in the running city. A paused game only keeps him breathing. */
+  preview(raw: number) {
+    if (!this.avatar || !this.calmStart) return; if (!this.attract) { this.time += raw; this.avatar.update(raw); return; }
+    const { player: p, powers: w, transform: t, scaling: s, still: c, glow } = this; if (w.green && t.stage !== 2) { t.stage = 2; s.power = 2; s.scale = 1.718; t.shirtTear = 0.62; t.pantsTear = 0.5; }
+    p.thirdPerson = true; this.desktop.yaw = Math.sin(this.time * 0.35) * 0.16; this.desktop.pitch = 0.03; this.update(raw); this.kick = Math.max(0, this.kick - raw * 2.2);
+    const S = s.scale, tall = innerWidth < innerHeight, a = Math.sin(this.time * 0.11) * 0.16 + (tall ? 0.12 : 0.42), R = (tall ? 6.8 : 4.1) * S * (1 - this.kick * 0.1), W = innerWidth, H = innerHeight; c.aspect = W / H; c.setViewOffset(W, H, tall ? 0 : -W * 0.27, H * (tall ? -0.03 : 0.2), W, H);
+    c.position.set(p.pos.x + Math.sin(a) * R, p.pos.y + 0.62 * S, p.pos.z - Math.cos(a) * R); c.lookAt(p.pos.x, p.pos.y + 1.06 * S, p.pos.z); c.updateMatrixWorld(); c.layers.enable(this.avatar.HEAD_LAYER);
+    const h = p.hands.map((q) => q.world.clone()), up = V(0, 1.2, 0); if (w.type === 'red') for (const q of h) glow.flame(q, 0.16, up); if (w.type === 'blue' && Math.random() < raw * 9) { const q = h[Math.random() < 0.5 ? 0 : 1]; glow.bolt(q, q.clone().add(V(Math.random() - 0.5, Math.random() * 1.1 - 0.4, Math.random() - 0.5)), 0.012, 0x7ec8ff, 0.16, 0.3); } if (w.type === 'purple') for (const q of h) if (Math.random() < raw * 30) glow.mote(q.clone().add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.3)), V(0, 0.4, 0), 0.05, 0.01, 0.7, 0xf3e2ff, 0x8a3cf0, 0.2, 1);
+  }
+  /** A new pick lands with a jolt of its own power. */
+  private showOff() { if (!this.attract || !this.calmStart) return; const { player: p, powers: w } = this, m = p.pos.clone().setY(p.pos.y + 1.2); this.kick = 1; this.glow.burst(m, 26, 7, 0.22, 0.5, w.def.hot, w.def.glow, 1); this.fx.ring(p.pos, 4, 0.35); if (w.type === 'blue') this.glow.bolt(m.clone().add(V(1, 40, 6)), p.pos.clone(), 0.14, 0x9ad8ff, 0.3, 0.3); }
+  /** Leaves the start page: the hero turns to face the plaza and the skyline. */
+  begin() { if (!this.attract) return; this.attract = false; this.powers.become(this.settings.v.power); const p = this.player; p.thirdPerson = false; p.yaw = this.desktop.yaw = Math.PI; this.desktop.pitch = 0.04; p.teleport(p.pos.x, p.pos.y, p.pos.z); }
+  draw() { this.render.renderer.info.reset(); this.render.view = this.paused && this.attract && this.calmStart ? this.still : null; this.render.draw(this.perf.tier > 0 && this.perf.quality > 0.55 && !this.vr.active); }
 }

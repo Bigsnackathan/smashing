@@ -40,6 +40,18 @@ Pick a power and a look on the start page, or in VR from the menu (Y). The choic
 
 For the last three, the big move is both triggers with both fists above your head. On desktop: `Q` right hand, `Z` left hand, `T` big move, `X` down.
 
+## Time and weather
+
+The day moves on while you play: late sun, noon, sunset, night, then a thunderstorm. Windows and street lamps light up, cars switch on their headlights, streets get wet. Settings can hold any one of them.
+
+## Learning the moves
+
+While nobody is chasing you, one move at a time is shown low in view, first walking, then what your hero does best. Do it once and it is never shown again; ignore it and it steps aside. "Teach me the moves" in Settings turns this off.
+
+## The interface
+
+Drawn first in Figma. One typeface does all the work: letters are narrow when something is idle and wide when it is chosen or hit. Everything takes the colour of your hero. The start page is the running game, with your hero standing in it. In VR the menu is a panel curved around you.
+
 ## Fighting
 
 Blows landed in a row build a combo, and every fifth one sets off your hero's finisher: a ground-splitting shock (green), an explosion (red), a lightning strike that jumps through the crowd (blue) or a field that throws everyone up (purple). Fists also burn, spark or land twice, depending on the hero. Only a few enemies rush in at once. The rest circle, dodge a big swing, or shoot from behind cover, and weaker ones run when their strongest falls.
@@ -131,10 +143,11 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | --- | --- |
 | Unit tests (Physx-1 ragdolls, stress, impacts and fracture; memory allocator, sequences, scaling, clap force, the world map) | Automated |
 | Desktop play: every ability, collapse, combat, army, travel to every place, a flight between cities, challenges | Automated in headless Chrome with software rendering |
-| VR session: stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
+| Start page, all four heroes, day, night and storm, taught moves, music | Automated in headless Chrome |
+| VR session: menu ray, stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
 | Frame rate, comfort, rumble feel and sound mix on a real Quest 3S | **Not tested yet, needs the headset** |
 
-Measured with Quest settings in the emulator: about 115 draw calls and 280,000 triangles per eye in Bay City. Frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.
+Measured with Quest settings in the emulator: about 112 draw calls and 260,000 triangles per eye at the start in Bay City. Frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.
 
 Approximations made for the Quest: distant pedestrians and cars are not simulated beyond a few blocks, buildings carry load per wall, slab and storey rather than per beam, and rubble older than the debris limit stops moving.
 
@@ -143,5 +156,7 @@ Approximations made for the Quest: distant pedestrians and cars are not simulate
 People: [MakeHuman](http://www.makehumancommunity.org) body, clothing and skin data, CC0, listed in [CREDITS.md](public/people/CREDITS.md). Baked with `node tools/bake-people.mjs <assets>` and `python3 tools/bake-textures.py <textures> public/people`, where `<assets>` is the `assets` folder of the npm package `ara3d-data`. The baked files are in the repository, so this is only needed to change them.
 
 Walls: [Poly Haven](https://polyhaven.com) photos, CC0, listed in [CREDITS.md](public/tex/CREDITS.md). Rigid body solver: [Rapier](https://rapier.rs).
+
+Lettering: [Anybody](https://github.com/Etcetera-Type-Co/Anybody) by Etcetera Type Company, [SIL Open Font License](public/font/LICENSE.txt). The music is composed and played live in the browser by `src/audio/Score.ts`.
 
 Sounds are mixed by `tools/build-sounds.py` from CC0 recordings by [Kenney](https://kenney.nl) and contributors to [OpenGameArt](https://opengameart.org) and [Freesound](https://freesound.org), as packed in the npm package `game-sound-effects`. Background reading for the mix: [an interview with the 2003 film's sound crew](https://www.mixonline.com/?p=97341).

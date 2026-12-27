@@ -1,0 +1,81 @@
+import { AdditiveBlending, BackSide, Color, type DirectionalLight, DoubleSide, type FogExp2, type HemisphereLight, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PMREMGenerator, PlaneGeometry, Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer, type WebGLRenderTarget } from 'three';
+import { SUN, uGlow, uHaze, uSky } from './CityMaterial';
+
+export type SkyName = 'day' | 'golden' | 'sunset' | 'night' | 'storm';
+interface Look { sun: number[]; light: number; power: number; above: number; below: number; fill: number; horizon: number; zenith: number; glow: number; glowK: number; haze: number; fog: number; exposure: number; night: number; wet: number; cloud: number; lit: number; shade: number }
+/** Five skies. Everything that depends on the hour is here: the lamps, windows, haze and puddles all read from it. */
+const LOOKS: Record<SkyName, Look> = {
+  day: { sun: [-0.42, 0.72, 0.5], light: 0xfff1dc, power: 4.3, above: 0xb4d2ff, below: 0x857a68, fill: 1.0, horizon: 0xb9d6ec, zenith: 0x1b5cb4, glow: 0xfff0d0, glowK: 0.45, haze: 0x9dbcd8, fog: 0.00036, exposure: 0.74, night: 0, wet: 0, cloud: 0.5, lit: 0xffffff, shade: 0xa3b0c4 },
+  golden: { sun: [-0.62, 0.4, 0.42], light: 0xffdcae, power: 4.5, above: 0xa8c4ea, below: 0x7a6450, fill: 0.95, horizon: 0xeec69a, zenith: 0x2f69ac, glow: 0xffc88a, glowK: 0.8, haze: 0xb8bcc8, fog: 0.00042, exposure: 0.78, night: 0.05, wet: 0, cloud: 0.55, lit: 0xfff0da, shade: 0xa8a0b0 },
+  sunset: { sun: [-0.84, 0.21, 0.4], light: 0xffa468, power: 4.0, above: 0x90a0d4, below: 0x5e4c4e, fill: 0.95, horizon: 0xffa468, zenith: 0x34488c, glow: 0xff7a38, glowK: 0.9, haze: 0xa890a0, fog: 0.0005, exposure: 0.84, night: 0.5, wet: 0.12, cloud: 0.7, lit: 0xffb088, shade: 0x6c5a80 },
+  night: { sun: [0.5, 0.6, 0.55], light: 0xa4bcff, power: 1.35, above: 0x4c64a4, below: 0x2a2a38, fill: 0.95, horizon: 0x2c4070, zenith: 0x050a1e, glow: 0x7a98e0, glowK: 0.2, haze: 0x1c2a4c, fog: 0.0006, exposure: 1.15, night: 1, wet: 0.45, cloud: 0.35, lit: 0x3e5080, shade: 0x0e1830 },
+  storm: { sun: [-0.35, 0.7, 0.5], light: 0xc4d2e2, power: 1.1, above: 0x93a5b8, below: 0x4c4c50, fill: 1.0, horizon: 0x7f8c97, zenith: 0x3d4853, glow: 0xa8b4be, glowK: 0.2, haze: 0x6d7a85, fog: 0.0013, exposure: 0.86, night: 0.6, wet: 1, cloud: 1, lit: 0x8a969f, shade: 0x343d47 },
+};
+const ORDER: SkyName[] = ['golden', 'day', 'golden', 'sunset', 'night', 'storm'], SPELL = 200, BLEND = 34;
+const rgb = (h: number) => { const c = new Color(h); return [c.r, c.g, c.b]; };
+const pack = (l: Look) => { const s = new Vector3(...l.sun).normalize(); return [s.x, s.y, s.z, l.power, l.fill, l.glowK, l.fog, l.exposure, l.night, l.wet, l.cloud, ...rgb(l.light), ...rgb(l.above), ...rgb(l.below), ...rgb(l.horizon), ...rgb(l.zenith), ...rgb(l.glow), ...rgb(l.haze), ...rgb(l.lit), ...rgb(l.shade)]; };
+
+/** The hour and the weather. Changes blend over half a minute when time is left to run. */
+export class Sky {
+  readonly dome: Mesh; name: SkyName = 'golden'; private moving = false; private step = 0; private t = 0; private from: number[]; private to: number[]; private envT = 0; private env: WebGLRenderTarget | null = null; private envScene = new Scene(); private pm: PMREMGenerator;
+  private mat: ShaderMaterial; private rain: Mesh; private bolt = 9; flash = 0; onThunder: (() => void) | null = null;
+  constructor(private r: WebGLRenderer, private scene: Scene, private sun: DirectionalLight, private hemi: HemisphereLight) {
+    this.mat = skyMaterial(); this.dome = new Mesh(new SphereGeometry(1, 32, 20), this.mat); this.dome.scale.setScalar(1500); this.dome.frustumCulled = false; this.dome.renderOrder = -10; scene.add(this.dome);
+    this.envScene.add(new Mesh(new SphereGeometry(10, 32, 20), this.mat)); this.pm = new PMREMGenerator(r); this.from = this.to = pack(LOOKS.golden);
+    const q = new PlaneGeometry(1, 1), g = new InstancedBufferGeometry(), n = 900, seed = new Float32Array(n * 3); for (let i = 0; i < seed.length; i++) seed[i] = Math.random(); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('aS', new InstancedBufferAttribute(seed, 3)); g.instanceCount = n;
+    this.rain = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { t: { value: 0 }, eye: { value: new Vector3() }, a: { value: 0 } },
+      vertexShader: 'attribute vec3 aS; uniform float t; uniform vec3 eye; varying float k; void main(){ vec3 b = vec3(34.0, 22.0, 34.0), v = vec3(2.5, -(17.0 + 6.0*aS.x), 1.5), p = eye + mod(aS*b + v*t - eye, b) - b*0.5; vec3 d = normalize(v), s = normalize(cross(d, p - eye)); float l = distance(p, eye); p += s*position.x*(0.006 + l*0.0009) + d*position.y*0.75; k = (position.y + 0.5) * smoothstep(0.6, 2.5, l) * smoothstep(17.0, 9.0, l); gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.0); }',
+      fragmentShader: 'varying float k; uniform float a; void main(){ gl_FragColor = vec4(vec3(0.62,0.7,0.8)*k*a, 1.0); }' })); this.rain.frustumCulled = false; this.rain.visible = false; scene.add(this.rain);
+    this.show(this.to); this.bake();
+  }
+  /** 'auto' lets the hours pass by themselves. */
+  /** How wet the streets are and how deep the night is, 0 to 1. */
+  get wet() { return uHaze[3]; }
+  get night() { return uSky[3]; }
+  set(w: SkyName | 'auto') { this.moving = w === 'auto'; this.t = 0; if (this.moving) { this.step = 0; w = ORDER[0]; } this.name = w as SkyName; this.from = this.to = pack(LOOKS[this.name]); this.show(this.to); this.bake(); }
+  private bake() { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01); this.scene.environment = this.env.texture; old?.dispose(); }
+  private show(v: number[]) {
+    const c = (i: number, o: Color) => o.setRGB(v[i], v[i + 1], v[i + 2]), u = this.mat.uniforms; SUN.set(v[0], v[1], v[2]).normalize(); uSky.set([SUN.x, SUN.y, SUN.z, v[8]]); uHaze.set([v[29], v[30], v[31], v[9]]); uGlow.set([v[26], v[27], v[28], v[5]]);
+    c(11, this.sun.color); this.sun.intensity = v[3]; c(14, this.hemi.color); c(17, this.hemi.groundColor); this.hemi.intensity = v[4]; (this.scene.fog as FogExp2).density = v[6]; this.r.toneMappingExposure = v[7]; this.scene.environmentIntensity = 0.55 + v[8] * 0.35;
+    c(20, u.hor.value); c(23, u.zen.value); c(26, u.glow.value); c(32, u.lit.value); c(35, u.shade.value); u.night.value = Math.max(0, v[8] - v[9] * v[10] * 0.4); u.cloud.value = v[10];
+  }
+  update(raw: number, eye: Vector3) {
+    this.dome.position.copy(eye); this.t += raw; this.mat.uniforms.t.value += raw;
+    if (this.moving) {
+      if (this.t > SPELL) { this.t = 0; this.envT = 0; this.from = this.to; this.step = (this.step + 1) % ORDER.length; this.name = ORDER[this.step]; this.to = pack(LOOKS[this.name]); }
+      if (this.from !== this.to) { const k = Math.min(1, this.t / BLEND), e = k * k * (3 - 2 * k); this.show(this.from.map((x, i) => x + (this.to[i] - x) * e)); if (this.t > this.envT || k === 1) { this.envT = this.t + BLEND / 3; this.bake(); } if (k === 1) this.from = this.to; }
+    }
+    const wet = uHaze[3], u = (this.rain.material as ShaderMaterial).uniforms; this.rain.visible = wet > 0.6; if (this.rain.visible) { u.t.value = (u.t.value + raw) % 600; u.eye.value.copy(eye); u.a.value = (wet - 0.6) * 1.1; }
+    if (wet > 0.8) { this.bolt -= raw; if (this.bolt < 0) { this.bolt = 7 + Math.random() * 14; this.flash = 1; setTimeout(() => this.onThunder?.(), 500 + Math.random() * 1800); } }
+    if (this.flash > 0) { this.flash = Math.max(0, this.flash - raw * 2.6); const f = this.flash * (0.6 + 0.4 * Math.sin(this.flash * 40)); this.hemi.intensity = LOOKS.storm.fill + f * 3; this.mat.uniforms.flash.value = f; }
+  }
+}
+
+function skyMaterial() {
+  return new ShaderMaterial({
+    side: BackSide, depthWrite: false, fog: false,
+    uniforms: { sun: { value: SUN }, hor: { value: new Color() }, zen: { value: new Color() }, glow: { value: new Color() }, lit: { value: new Color() }, shade: { value: new Color() }, night: { value: 0 }, cloud: { value: 0.5 }, t: { value: 0 }, flash: { value: 0 } },
+    vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `varying vec3 d; uniform vec3 sun, hor, zen, glow, lit, shade; uniform float night, cloud, t, flash;
+      float h(vec2 p){ p=fract(p*vec2(127.1,311.7)); p+=dot(p,p+34.5); return fract(p.x*p.y); }
+      float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+      float fbm(vec2 p){ float a=0.0,w=0.5; for(int i=0;i<4;i++){ a+=w*n(p); p=mat2(1.6,1.2,-1.2,1.6)*p+7.1; w*=0.5; } return a; }
+      void main(){
+        vec3 v = normalize(d); float y = max(v.y, 0.0), s = max(dot(v, sun), 0.0);
+        vec3 c = mix(hor, zen, pow(smoothstep(0.0, 0.7, y), 0.5));
+        c = mix(c, glow, 0.6 * pow(s, 4.0) * (1.0 - y) * (1.0 - night * 0.8));
+        if (night > 0.6 && v.y > 0.0) { vec3 q = v * 190.0, i = floor(q); float r = h(i.xy + i.z * 17.3); vec3 f = fract(q) - 0.5; c += vec3(0.8,0.88,1.0) * step(0.985, r) * smoothstep(0.32, 0.0, length(f)) * (0.4 + 40.0 * (r - 0.985)) * smoothstep(0.02, 0.3, v.y) * smoothstep(0.6, 1.0, night) * 1.5; }
+        float disc = smoothstep(0.99925, 0.9995, s), k = 0.0;
+        c += glow * (pow(s, 350.0) * 3.0 + pow(s, 28.0) * 0.3) * (1.0 - night * 0.92) + vec3(0.9,0.95,1.1) * disc * (0.75 + 0.35 * n(v.xy * 90.0)) * night * 1.6 + vec3(0.25,0.33,0.55) * pow(s, 60.0) * night * 0.5;
+        if (v.y > 0.015) {
+          vec2 p = v.xz / (v.y + 0.14) * 1.15 + vec2(t * 0.004, 0.0); float a = fbm(p + 3.0), e = fbm(p + 3.0 + normalize(sun.xz) * 0.16);
+          float th = mix(0.66, 0.3, cloud); k = smoothstep(th, th + 0.24, a) * smoothstep(0.015, 0.2, v.y);
+          float lift = clamp(0.62 + (a - e) * 3.4, 0.0, 1.0); vec3 cc = mix(shade, lit, lift) + glow * pow(s, 7.0) * 0.7 * (1.0 - night) * (1.0 - k * 0.55);
+          c = mix(c, cc + flash * vec3(0.8,0.85,1.0) * (0.4 + a), k * mix(0.86, 1.0, cloud));
+        }
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
