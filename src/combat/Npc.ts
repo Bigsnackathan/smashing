@@ -24,7 +24,7 @@ export class Npc {
   pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; readonly scale: number; look: Look; pose: Pose = newPose();
   phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
   target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
-  thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0;
+  thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
   constructor(readonly kind: NpcKind) {
     const k = KINDS[kind]; this.hp = k.hp; this.scale = k.scale * (kind === 'civilian' ? rng.range(0.93, 1.07) : 1);
     this.look = { skin: new Color(rng.pick(SKINS)), hair: new Color(rng.pick(HAIRS)), shirt: new Color(kind === 'civilian' ? rng.pick(SHIRTS) : k.tint), pants: new Color(kind === 'civilian' ? rng.pick(PANTS) : k.pants) };

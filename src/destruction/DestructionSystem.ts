@@ -5,12 +5,11 @@ import { GROUPS, RAPIER, type Body } from '../physics/PhysicsSystem';
 import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L, WINDOWS } from '../render/TextureLab';
-import { floating, fracture, ragged, inside, prismVerts, type Shard } from './Fracture';
+import { MATERIALS, breachRadius, breakPoly, breakup, floating, fracture, ragged, inside, prismVerts, type Shard } from 'physx-1';
 import { SIDES, Structure, Y, type Panel, type Slab } from './Structure';
 
 export interface Debris { body: Body; slot: number; range: Range; age: number; area: number; mass: number; mat: Mat; size: number; held: boolean; p: Panel; s: Shard; gen: number }
 
-const STRENGTH: Record<Mat, number> = { concrete: 1, brick: 0.72, wood: 0.22, metal: 0.8, glass: 0.6, asphalt: 1.1, flesh: 1, dirt: 0.5 };
 const ID = new Quaternion();
 
 /**
@@ -101,7 +100,7 @@ export class DestructionSystem {
     sm.quad(V(o.x, o.y - t, o.z - d), V(w, 0, 0), V(0, 0, d), V(0, -1, 0), [0, 0, w / 5, d / 5], p.inner, [0.75, 0.75, 0.75], 0, 0);
     return r;
   }
-  private splitSlab(s: Structure, level: number) {
+  splitSlab(s: Structure, level: number) {
     const slab = s.slabs[level];
     if (slab.split) return;
     slab.split = true;
@@ -159,9 +158,16 @@ export class DestructionSystem {
       for (let j = 0; j < 2; j++) { const e = d.clone().multiplyScalar(k); for (const w of [p.u, p.n]) { const q = w.clone().multiplyScalar(th), m = e.clone().cross(q).normalize(); sm.quad(a.clone().addScaledVector(q, -0.5), q, e, m, [0, 0, 0.05, 0.4], L.METAL, [0.62, 0.36, 0.22], 0, 0); } if (j === 0) { const cap = p.u.clone().multiplyScalar(th); sm.quad(a.clone(), cap, e, p.n, [0, 0, 0.05, 0.4], L.METAL, [0.5, 0.3, 0.2], 0, 0); sm.quad(a.clone(), cap, e, p.n, [0, 0, 0.05, 0.4], L.METAL, [0.5, 0.3, 0.2], 0, 0); } a = a.clone().add(e); d.addScaledVector(p.n, this.rng.range(-0.7, 0.9)).addScaledVector(p.u, this.rng.range(-0.8, 0.8)).normalize(); }
     }
   }
+  /** Takes a panel out of the standing building without breaking it, because it now belongs to a falling section. */
+  lift(p: Panel) {
+    if (p.kind === 'wall') this.splitStrip(p.s, p.floor, p.side);
+    this.trims(p, true); if (p.quad >= 0) { this.g.chunks[p.s.chunk].hide(p.quad); p.quad = -1; } this.hideExtras(p.s, p);
+    this.g.shards.free(p.range); p.range = null; this.g.shards.free(p.rebar); p.rebar = null;
+    for (const c of p.cols) this.g.phys.removeCollider(c); p.cols.length = 0; this.dirtyCols.delete(p); p.shards = null; p.state = 'gone'; p.frac = 0;
+  }
+  /** The energy of a landing against the toughness of the material decides whether a piece survives it. */
+  landed(d: Debris, energy: number) { if (d.gen < 2 && !d.held && d.area > 0.4 && breakup(MATERIALS[d.mat], d.mass, energy)) this.toSplit.add(d); }
   private gen = 0; private toSplit = new Set<Debris>();
-  /** Big pieces do not survive a hard landing in one piece. */
-  shatterLater(d: Debris) { if (d.gen < 2 && !d.held && d.area > 0.55) this.toSplit.add(d); }
   private splitDebris(d: Debris) {
     const i = this.debris.indexOf(d); if (i < 0 || d.held) return; const t = d.body.translation(), r = d.body.rotation(), q = new Quaternion(r.x, r.y, r.z, r.w), lv = d.body.linvel(), p = d.p, u = p.u.clone().applyQuaternion(q), v = p.v.clone().applyQuaternion(q), n = p.n.clone().applyQuaternion(q);
     const o = V(t.x, t.y, t.z).addScaledVector(u, -d.s.cx).addScaledVector(v, -d.s.cy).addScaledVector(n, p.t / 2), fake: Panel = { ...p, o, u, v, n, quad: -1, shards: null, range: null, rebar: null, cols: [], state: 'fractured' };
@@ -202,7 +208,7 @@ export class DestructionSystem {
     for (const s of list) this.spawnDebris(fake, s, vel.clone().add(V(this.rng.range(-1, 1), this.rng.range(-0.4, 0.8), this.rng.range(-1, 1))), glassLayer);
   }
 
-  private writePrism(p: Panel, s: Shard, body: number, origin: Vector3 | null, glass = 0) {
+  writePrism(p: Panel, s: Shard, body: number, origin: Vector3 | null, glass = 0) {
     const sm = this.g.shards, n = s.pts.length / 2, tint = p.s.spec.tint, rough: RGB = p.s.spec.material === 'brick' ? [1.05, 0.72, 0.6] : [1, 0.98, 0.95];
     const rl = p.s.spec.material === 'wood' ? L.WOOD : p.s.spec.material === 'metal' ? L.METAL : L.RUBBLE;
     const ox = origin?.x ?? 0, oy = origin?.y ?? 0, oz = origin?.z ?? 0, { o, u, v, n: N } = p;
@@ -304,13 +310,13 @@ export class DestructionSystem {
       const f = b ? 0.9 : 0.985, x = (s.pts[i * 2] - s.cx) * f, y = (s.pts[i * 2 + 1] - s.cy) * f, z = b ? -p.t / 2 : p.t / 2, k = (i * 2 + b) * 3;
       pts[k] = p.u.x * x + p.v.x * y + p.n.x * z; pts[k + 1] = p.u.y * x + p.v.y * y + p.n.y * z; pts[k + 2] = p.u.z * x + p.v.z * y + p.n.z * z;
     }
-    const density = mat === 'wood' ? 300 : mat === 'metal' ? 700 : 950;
+    const m = MATERIALS[mat], density = m.density;
     const { world } = this.g.phys;
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(c.x, c.y, c.z).setLinvel(vel.x, vel.y, vel.z).setAngvel({ x: this.rng.range(-3, 3), y: this.rng.range(-3, 3), z: this.rng.range(-3, 3) }).setLinearDamping(0.05).setAngularDamping(0.25));
-    const desc = (RAPIER.ColliderDesc.convexHull(pts) ?? RAPIER.ColliderDesc.ball(Math.sqrt(s.area) * 0.4)).setDensity(density).setFriction(0.85).setRestitution(0.06).setCollisionGroups(GROUPS.debris);
+    const desc = (RAPIER.ColliderDesc.convexHull(pts) ?? RAPIER.ColliderDesc.ball(Math.sqrt(s.area) * 0.4)).setDensity(density).setFriction(m.friction).setRestitution(m.restitution).setCollisionGroups(GROUPS.debris);
     const d: Debris = { body, slot, range, age: 0, area: s.area, mass: s.area * p.t * density, mat, size: Math.sqrt(s.area), held: false, p, s, gen: this.gen };
     this.g.phys.own(world.createCollider(desc, body), { type: 'shard', ref: d });
-    if (s.area > 0.35) this.g.phys.track(body);
+    if (s.area > 0.35) this.g.phys.track(body, p.t / 2);
     this.g.shards.setBody(slot, c, ID);
     this.debris.push(d);
     return d;
@@ -343,7 +349,7 @@ export class DestructionSystem {
   }
 
   // ------------------------------------------------------------------ impacts
-  radiusFor(energy: number, mat: Mat) { return clamp(0.033 * Math.cbrt(energy / STRENGTH[mat]), 0, 8.5); }
+  radiusFor(energy: number, mat: Mat) { return breachRadius(MATERIALS[mat], energy); }
 
   /** Damages every structure around p. Returns the number of pieces knocked loose. */
   strike(p: Vector3, dir: Vector3, energy: number, byPlayer: boolean, minR = 0): number {
@@ -467,16 +473,4 @@ function stripShards(w: number, h: number, wins: readonly (readonly number[])[])
   for (const q of wins) { if (q[0] * w - x > 0.02) r.push([x, v0, q[0] * w, v1]); x = q[2] * w; }
   if (w - x > 0.02) r.push([x, v0, w, v1]);
   return r.map(([a, b, c, d]) => ({ pts: [a, b, c, b, c, d, a, d], cx: (a + c) / 2, cy: (b + d) / 2, area: (c - a) * (d - b), anchored: true, nb: [], alive: true, start: 0, count: 0 }));
-}
-
-/** Cuts a polygon in halves by random lines near its middle until there are about 2^(cuts-1) pieces. */
-function breakPoly(s: Shard, rng: Rng, cuts: number): Shard[] {
-  let list = [s.pts];
-  for (let c = 0; c < cuts - 1 || list.length < 2 && c < 3; c++) list = list.flatMap((p) => {
-    let cx = 0, cy = 0, far = 0, ax = 1, ay = 0; for (let i = 0; i < p.length; i += 2) { cx += p[i]; cy += p[i + 1]; } cx /= p.length / 2; cy /= p.length / 2;
-    for (let i = 0; i < p.length; i += 2) { const d = Math.hypot(p[i] - cx, p[i + 1] - cy); if (d > far) { far = d; ax = (p[i] - cx) / d; ay = (p[i + 1] - cy) / d; } } // across the long way
-    const a = rng.range(-0.6, 0.6), nx = ax * Math.cos(a) - ay * Math.sin(a), ny = ax * Math.sin(a) + ay * Math.cos(a), k = cx * nx + cy * ny + rng.range(-0.2, 0.2) * far;
-    return [1, -1].map((sg) => { const o: number[] = []; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length, da = (p[i] * nx + p[i + 1] * ny - k) * sg, db = (p[j] * nx + p[j + 1] * ny - k) * sg; if (da <= 0) o.push(p[i], p[i + 1]); if (da * db < 0) { const t = da / (da - db); o.push(p[i] + (p[j] - p[i]) * t, p[i + 1] + (p[j + 1] - p[i + 1]) * t); } } return o; }).filter((o) => o.length >= 6);
-  });
-  return list.map((pts) => { let cx = 0, cy = 0, area = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; cx += pts[i]; cy += pts[i + 1]; area += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return { pts, cx: (cx / pts.length) * 2, cy: (cy / pts.length) * 2, area: Math.abs(area / 2), anchored: false, nb: [], alive: true, start: 0, count: 0 }; }).filter((q) => q.area > 0.02);
 }

@@ -1,4 +1,7 @@
-import { Rng, hash2 } from '../core/util';
+import { hash2 } from './math';
+
+/** Any seeded random source. */
+export interface Rng { next(): number; range(a: number, b: number): number }
 
 /** One irregular piece of a panel, in panel space (x along u, y along v). */
 export interface Shard {
@@ -131,3 +134,15 @@ export function floating(shards: Shard[]): number[] {
 
 /** Vertices needed by writePrism for a polygon with n corners. */
 export const prismVerts = (n: number) => ((n - 2) * 2 + n * 2) * 3;
+
+/** Cuts a polygon in halves by random lines near its middle until there are about 2^(cuts-1) pieces. */
+export function breakPoly(s: Shard, rng: Rng, cuts: number): Shard[] {
+  let list = [s.pts];
+  for (let c = 0; c < cuts - 1 || list.length < 2 && c < 3; c++) list = list.flatMap((p) => {
+    let cx = 0, cy = 0, far = 0, ax = 1, ay = 0; for (let i = 0; i < p.length; i += 2) { cx += p[i]; cy += p[i + 1]; } cx /= p.length / 2; cy /= p.length / 2;
+    for (let i = 0; i < p.length; i += 2) { const d = Math.hypot(p[i] - cx, p[i + 1] - cy); if (d > far) { far = d; ax = (p[i] - cx) / d; ay = (p[i + 1] - cy) / d; } } // across the long way
+    const a = rng.range(-0.6, 0.6), nx = ax * Math.cos(a) - ay * Math.sin(a), ny = ax * Math.sin(a) + ay * Math.cos(a), k = cx * nx + cy * ny + rng.range(-0.2, 0.2) * far;
+    return [1, -1].map((sg) => { const o: number[] = []; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length, da = (p[i] * nx + p[i + 1] * ny - k) * sg, db = (p[j] * nx + p[j + 1] * ny - k) * sg; if (da <= 0) o.push(p[i], p[i + 1]); if (da * db < 0) { const t = da / (da - db); o.push(p[i] + (p[j] - p[i]) * t, p[i + 1] + (p[j + 1] - p[i + 1]) * t); } } return o; }).filter((o) => o.length >= 6);
+  });
+  return list.map((pts) => { let cx = 0, cy = 0, area = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; cx += pts[i]; cy += pts[i + 1]; area += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return { pts, cx: (cx / pts.length) * 2, cy: (cy / pts.length) * 2, area: Math.abs(area / 2), anchored: false, nb: [], alive: true, start: 0, count: 0 }; }).filter((q) => q.area > 0.02);
+}

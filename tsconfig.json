@@ -2,7 +2,8 @@
   "compilerOptions": {
     "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": ["vite/client"],
+    "paths": { "physx-1": ["./physx-1/index.ts"] },
     "strict": true, "skipLibCheck": true, "noEmit": true, "noUnusedLocals": true
   },
-  "include": ["src"]
+  "include": ["src", "physx-1"]
 }

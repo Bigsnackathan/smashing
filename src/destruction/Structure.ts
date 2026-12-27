@@ -4,7 +4,7 @@ import type { QuadMesh, RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import type { Collider } from '../physics/PhysicsSystem';
 import { L } from '../render/TextureLab';
-import type { Shard } from './Fracture';
+import type { Shard } from 'physx-1';
 
 export interface StructureSpec {
   kind: 'building' | 'highway'; name: string;

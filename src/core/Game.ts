@@ -135,7 +135,7 @@ export class Game {
     this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw);
     this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.clap.update(dt);
     const n = dt > 1 / 45 ? 2 : 1;
-    for (let i = 0; i < n; i++) { this.phys.step(dt / n); for (const c of this.phys.contacts) { this.structural.contact(c); this.landmarks.contact(c); this.props.contact(c); this.combat.contact(c); } }
+    for (let i = 0; i < n; i++) { this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat]) if (this.phys.live(c)) s.contact(c); }
     this.props.update(dt, raw); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.cityView.update(dt);
     this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.hud.update(raw); this.audio.update(raw);
     this.shards.flush(); this.render.follow(this.player.pos); this.input.clearEdges();

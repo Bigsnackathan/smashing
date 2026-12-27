@@ -70,7 +70,7 @@ export class CombatSystem {
       else if (o.type === 'npc') {
         // The arc of the swing matters: uppercuts launch, overhands drive them into the road, hooks spin them
         const up = dir.y > 0.55, down = dir.y < -0.6 && s.power > 0.5, v = dir.clone(), dv = this.punchSpeed(k) * (up ? 1.2 : 1); if (up) v.y += 0.9; if (down) { this.g.ground.crater(V(o.ref.pos.x, o.ref.pos.y, o.ref.pos.z), 0.9 + s.power * 0.6, 0.15 + s.power * 0.12); v.y = -0.2; } v.normalize();
-        this.struck(o.ref, v, dv, at, true); if (o.ref.ragdoll && Math.abs(dir.y) < 0.4) this.g.ragdolls.spin(o.ref.ragdoll, dir.clone().cross(p.gaze).y * dv * 0.6); if (s.power > 0.5 || k > 1) this.g.hitStop = 0.035 + 0.03 * k;
+        this.struck(o.ref, v, dv, at, true); if (o.ref.ragdoll && Math.abs(dir.y) < 0.4) o.ref.ragdoll.spin(clamp(dir.clone().cross(p.gaze).y * dv * 0.6, -14, 14)); if (s.power > 0.5 || k > 1) this.g.hitStop = 0.035 + 0.03 * k;
       }
       else if (o.type === 'ragdoll') { this.struck(o.ref, dir, this.punchSpeed(k) * 0.8, at, true); }
       else if (o.type === 'shard') { mat = o.ref.mat; const b = o.ref.body as Body, dv = Math.min(30, Math.sqrt((2 * E) / b.mass()) * 0.7); b.applyImpulse(dir.clone().multiplyScalar(dv * b.mass()), true); }
@@ -101,7 +101,7 @@ export class CombatSystem {
     n.hp -= eff * (n.hostile ? 5.2 : 1.5);
     const ko = n.hp <= 0 && n.hostile;
     this.g.bus.emit('enemyHit', { p: at.clone(), energy: eff, ko: ko && n.state !== 'ko', kind: n.kind });
-    if (eff > 4 || ko || n.ragdoll) this.knock(n, dir.clone().multiplyScalar(eff).add(V(0, clamp(eff * 0.28, 1, 7), 0)), at);
+    if (eff > 1.8 || ko || n.ragdoll) this.knock(n, dir.clone().multiplyScalar(eff).add(V(0, eff > 5 ? clamp(eff * 0.28, 1, 7) : 0, 0)), at);
     else { n.go(n.hostile ? 'stagger' : 'flee'); n.vel.addScaledVector(dir, eff); }
     if (ko && n.ko === 0) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); this.g.transform.addRage(0.05); }
   }
@@ -119,20 +119,20 @@ export class CombatSystem {
   thrown(n: Npc, v: Vector3) { if (!n.ragdoll) return; n.thrown = true; n.byPlayer = true; for (const b of n.ragdoll.bodies) { b.setLinvel(v, true); for (let k = 0; k < b.numColliders(); k++) b.collider(k).setCollisionGroups(GROUPS.ragdoll); } }
   beginGetup(n: Npc) {
     n.from = newPose(); n.pose.p.forEach((p, i) => { n.from!.p[i].copy(p); n.from!.q[i].copy(n.pose.q[i]); });
-    const c = n.pose.p[0]; n.pos.set(c.x, this.g.ground.heightAt(c.x, c.z), c.z); n.vel.set(0, 0, 0); this.g.ragdolls.stop(n); n.go('getup');
+    const c = n.pose.p[0]; n.pos.set(c.x, this.g.ground.heightAt(c.x, c.z), c.z); n.vel.set(0, 0, 0); n.blend = n.ragdoll?.standing ? 0.3 : 1.15; if (n.ragdoll) { const f = V(0, 0, -1).applyQuaternion(n.pose.q[1]); if (Math.hypot(f.x, f.z) > 0.3) n.yaw = Math.atan2(-f.x, -f.z); } this.g.ragdolls.stop(n); n.go('getup');
   }
   contact(c: Contact) {
     for (const [a, b] of [[c.a, c.b], [c.b, c.a]] as const) {
-      if (a.type === 'ragdoll' && a.part === 1) {
-        const n = a.ref as Npc, bd = n.ragdoll?.bodies[1]; if (!bd) continue;
-        const v = this.g.phys.preVel.get(bd.handle); const sp = v?.length() ?? 0; if (sp < 6 || !v) continue;
+      if (a.type === 'ragdoll' && a.part < 3) {
+        const n = a.ref as Npc, r = n.ragdoll, bd = r?.bodies[a.part]; if (!r || !bd || r.numb > 0 || c.speed < 3.5) continue;
+        if (a.part === 2) r.stun = Math.max(r.stun, Math.min(1.2, c.speed * 0.09)); const v = this.g.phys.preVel.get(bd.handle), sp = c.speed; if (sp < 6 || !v) continue; r.numb = 0.15;
         this.g.bus.emit('debrisHit', { p: n.pose.p[1].clone(), energy: 60 * sp * sp, material: 'flesh' });
         if (n.hostile && n.byPlayer) { n.hp -= sp * 1.6; if (n.hp <= 0 && !n.ko) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); } }
         if (b.type === 'structure' && sp > 8) this.g.destruct.strike(n.pose.p[1].clone(), v.clone().normalize(), 45 * sp * sp * 6, n.byPlayer);
         if (b.type === 'npc') this.struck(b.ref, v.clone().normalize(), sp * 0.6, n.pose.p[1], n.byPlayer);
       }
-      if (a.type === 'shard' && b.type === 'npc') { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle); if (v && v.length() > 4) this.struck(b.ref, v.clone().normalize(), clamp(v.length() * Math.min(1.2, d.mass / 80), 0, 22), V().copy(d.body.translation()), true); }
-      if (a.type === 'shard' && (b.type === 'ground' || b.type === 'structure')) { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle), sp = v?.length() ?? 0; if (sp > 3.5) { const p = V().copy(d.body.translation()); this.g.bus.emit('debrisHit', { p, energy: 0.5 * d.mass * sp * sp, material: d.mat }); if (sp > 7 && d.area > 0.8) this.g.fx.dust(p, 1, 0.9, V(0, 0.3, 0), d.mat); if (sp > 8.5) this.g.destruct.shatterLater(d); } }
+      if (a.type === 'shard' && (b.type === 'npc' || (b.type === 'ragdoll' && b.ref.ragdoll?.numb <= 0))) { const d = a.ref, v = this.g.phys.preVel.get(d.body.handle); if (v && c.speed > 4) { if (b.type === 'ragdoll') b.ref.ragdoll.numb = 0.15; this.struck(b.ref, v.clone().normalize(), clamp((c.speed * 2 * d.mass) / (d.mass + 80), 0, 22), V().copy(d.body.translation()), true); } }
+      if (a.type === 'shard' && (b.type === 'ground' || b.type === 'structure')) { const d = a.ref, sp = c.speed; if (sp > 3) { const p = V().copy(d.body.translation()); this.g.bus.emit('debrisHit', { p, energy: c.energy, material: d.mat }); if (sp > 7 && d.area > 0.8) this.g.fx.dust(p, 1, 0.9, V(0, 0.3, 0), d.mat); this.g.destruct.landed(d, c.energy); } }
       if (a.type === 'block' && b.type === 'npc') this.struck(b.ref, V(0, -0.2, 1), 12, (b.ref as Npc).pos, false);
     }
   }
@@ -159,19 +159,20 @@ export class CombatSystem {
   pre(raw: number) { this.fists(raw); this.g.clap.detect(raw); }
   update(dt: number) {
     const { player: p, ragdolls } = this.g;
-    this.linePts.length = 0; this.director(dt); ragdolls.update(dt);
+    this.linePts.length = 0; this.director(dt); ragdolls.update();
     for (const n of [...this.npcs]) {
       const d = n.pos.distanceTo(p.pos); n.far = d > 45;
       if (n.ragdoll) { const c = n.pose.p[0]; n.pos.set(c.x, c.y - 0.2, c.z); }
       if (n.state === 'ragdoll') {
         n.t += dt; const held = this.g.interact.held(0)?.ref === n || this.g.interact.held(1)?.ref === n;
-        if (n.ragdoll && !held && (n.ragdoll.rest > 0.55 || n.t > 6)) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else this.beginGetup(n); }
+        const r = n.ragdoll;
+        if (r && !held) { if (r.standing || n.t > 12) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
         if (!n.ragdoll && !(n.state as string === 'getup')) this.beginGetup(n);
       } else if (n.state === 'ko') { n.t += dt; if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
       else if (n.state === 'getup') {
-        n.t += dt; const k = smooth(0, 1, n.t / 1.15), f = n.from!; poseNpc(n, dt);
+        n.t += dt; const k = smooth(0, 1, n.t / n.blend), f = n.from!; poseNpc(n, dt);
         n.pose.p.forEach((q, i) => { q.lerpVectors(f.p[i], q.clone(), k); n.pose.q[i].slerpQuaternions(f.q[i], n.pose.q[i].clone(), k); });
-        if (n.t > 1.15) { n.from = null; if (n.hostile) { n.go('chase'); n.cool = 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
+        if (n.t > n.blend) { n.from = null; if (n.hostile) { n.go('chase'); n.cool = 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
       } else { if (n.hostile) this.g.ai.update(n, dt); else this.g.people.think(n, dt, d); poseNpc(n, dt); }
       this.bodyOf(n, d);
       if (n.gone || (n.hostile && d > 170)) { ragdolls.stop(n); if (n.body) this.g.phys.removeBody(n.body); this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }

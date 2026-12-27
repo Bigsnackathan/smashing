@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/util';
-import { floating, fracture, polyArea, ragged, solidStrips } from '../../src/destruction/Fracture';
+import { floating, fracture, polyArea, ragged, solidStrips } from 'physx-1';
 import { RangeAllocator } from '../../src/render/ShardMesh';
 import { SEQUENCES, growth } from '../../src/player/TransformationSystem';
 import { CharacterScalingSystem, STAGE_HEIGHT } from '../../src/player/CharacterScalingSystem';
