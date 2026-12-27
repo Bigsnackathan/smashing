@@ -78,7 +78,7 @@ export class Avatar {
     if (dt > 0) { const h = Math.min(dt, 0.033); this.sinkV += (-this.sink * 120 - this.sinkV * 13) * h; this.sink = clamp(this.sink + this.sinkV * h, -0.05, 0.42); }
     this.breath += dt * (1.35 + s.power * 0.25 + t.rage * 2.2 + (t.busy ? 4 : 0) + clamp(hs / S / 9, 0, 1) * 2); const br = Math.sin(this.breath), deep = (0.011 + 0.008 * m) * (1 + t.rage * 0.9 + (cover ? 0.6 : 0)); this.sway += dt * 0.7;
     const headH = (p.eye.y - p.pos.y) / S / 1.585; this.crouch += (clamp(headH, 0.45, 1.05) - this.crouch) * damp(18, dt); const low = clamp(1 - this.crouch, 0, 0.55), pose = t.pose, up = clamp(this.sink + this.gather * 0.24, 0, 0.45);
-    this.gait.update(dt, p.pos.x, p.pos.z, this.bodyYaw, p.vel.x, p.vel.z, S, 0.115 + 0.05 * m + (cover?.wide ?? 0) + Math.abs(pose) * 0.1); const g = this.gait, bob = ground && third ? g.bob() : 0, sw = ground ? g.swing() : 0, runs = g.run;
+    this.gait.update(dt, p.pos.x, p.pos.z, this.bodyYaw, p.vel.x, p.vel.z, S, 0.115 + 0.095 * m + (cover?.wide ?? 0) + Math.abs(pose) * 0.1); const g = this.gait, bob = ground && third ? g.bob() : 0, sw = ground ? g.swing() : 0, runs = g.run;
     this.prone += ((flying ? clamp(f / 26, 0, 1) * 1.25 : 0) - this.prone) * damp(4, dt);
 
     // Trunk: hips and shoulders turn against each other, and the punch comes from the ground up

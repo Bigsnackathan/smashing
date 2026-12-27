@@ -73,7 +73,7 @@ function skinMaterial(u: CharacterUniforms, map: Texture, relief: Texture, pore:
         diffuseColor.rgb = mix(diffuseColor.rgb, deep*1.25, vein*smoothstep(0.25, 1.0, uBuild)*(0.4 + 0.35*uFlush));
         ${head ? 'diffuseColor.rgb = mix(diffuseColor.rgb, uHair*0.1, vGrows*0.93);' : ''}
         skinUnder = mix(diffuseColor.rgb, uTone*vec3(1.25,0.82,0.55), 0.45) * vec3(1.15,0.86,0.72);`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(0.6, 0.44, smoothstep(0.4, 0.8, blotch)*0.6 + big*0.4) + (0.62 - fine.z)*0.16*near + (1.0 - shade)*0.25${head ? ' + vGrows*0.2' : ''}; // sweat on the high spots, dry in the folds`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(0.68, 0.53, smoothstep(0.4, 0.8, blotch)*0.6 + big*0.4) + (0.62 - fine.z)*0.16*near + (1.0 - shade)*0.25${head ? ' + vGrows*0.2' : ''}; // sweat on the high spots, dry in the folds`)
       .replace('#include <normal_fragment_maps>', 'normal = normalize(tbn * vec3((rel.xy*2.0 - 1.0039)*mix(0.35, 1.25, big) + (fine.xy*2.0 - 1.0039)*0.32*near, 1.0));')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= mix(0.35, 1.0, shade); reflectedLight.indirectSpecular *= shade*shade;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -94,8 +94,8 @@ function clothMaterial(u: CharacterUniforms, kind: 'shirt' | 'pants' | 'shoes', 
     ? `float a = atan(vRest.z, abs(vRest.x) - 0.13), saw = n3(vec3(a*2.6 + sign(vRest.x)*4.0, vRest.y*1.5, 2.0))*0.7 + n3(vec3(a*9.0, vRest.y*7.0, sign(vRest.x)))*0.3;
        float k = uTear < 0.02 ? 1.0 : vRest.y - 0.02 - uTear*0.62 - (saw - 0.5)*(0.05 + 0.24*uTear);
        // A few worn-through slashes, not round holes
-       if (vRest.z < 0.0 && uTear > 0.1) { float side = sign(vRest.x), fray = (n3(vRest*vec3(60.0,18.0,60.0)) - 0.5)*0.014, open = smoothstep(0.1, 0.75, uTear); vec2 sl = vec2(abs(vRest.x) - 0.125, vRest.y), c1 = side > 0.0 ? vec2(0.0, 0.64) : vec2(0.02, 0.56), c2 = side > 0.0 ? vec2(0.01, 0.5) : vec2(-0.01, 0.485);
-         for (int i = 0; i < 2; i++) { vec2 d = sl - (i == 0 ? c1 : c2); d.y += d.x*0.3*side; float h = length(d*vec2(0.3, 1.0)) + fray - 0.0145*open; k = min(k, h); } }`
+       if (vRest.z < 0.0 && uTear > 0.1) { float side = sign(vRest.x), fray = (n3(vRest*vec3(60.0,18.0,60.0)) - 0.5)*0.014, open = smoothstep(0.1, 0.75, uTear); vec2 sl = vec2(abs(vRest.x) - 0.125, vRest.y), c1 = side > 0.0 ? vec2(-0.05, 0.64) : vec2(-0.045, 0.56), c2 = side > 0.0 ? vec2(-0.045, 0.5) : vec2(-0.05, 0.485);
+         for (int i = 0; i < 2; i++) { vec2 d = sl - (i == 0 ? c1 : c2); d.y += d.x*0.3*side; float h = length(d*vec2(0.42, 1.0)) + fray - 0.0145*open; k = min(k, h); } }`
     : 'float k = 0.5 - uTear;';
   m.onBeforeCompile = (s) => {
     share(s, u); s.uniforms.uTear = kind === 'shirt' ? u.shirt : kind === 'pants' ? u.pants : u.shoes;

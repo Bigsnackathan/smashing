@@ -30,7 +30,7 @@ export class Gait {
         this.alone[i] = false;
       } else {
         if (k >= 0 && !this.alone[i]) { this.alone[i] = true; this.from[i].copy(p); this.turn[i] = this.yaw[i]; k = Math.min(k, 0.35); } // finish the step he was in
-        const off = Math.hypot(p.x - hx, p.z - hz), dy = Math.abs(wrapAngle(yaw - this.yaw[i])); if (k < 0 && (this.step[1 - i] < 0 || (off > 0.4 * size && this.step[1 - i] > 0.55)) && (off > 0.13 * size || dy > 0.55)) { k = 0; this.alone[i] = true; this.from[i].copy(p); this.turn[i] = this.yaw[i]; }
+        const off = Math.hypot(p.x - hx, p.z - hz), dy = Math.abs(wrapAngle(yaw - this.yaw[i])); if (k < 0 && (this.step[1 - i] < 0 || (off > 0.4 * size && this.step[1 - i] > 0.55)) && (off > 0.07 * size || dy > 0.55)) { k = 0; this.alone[i] = true; this.from[i].copy(p); this.turn[i] = this.yaw[i]; }
         if (k >= 0) { k += (dt * (1 + 2.5 * Math.min(1, Math.hypot(this.from[i].x - hx, this.from[i].z - hz) / size))) / (0.36 * Math.sqrt(size)); const e = smooth(0, 1, k); p.x = lerp(this.from[i].x, hx, e); p.z = lerp(this.from[i].z, hz, e); if (k >= 1) { k = -1; this.alone[i] = false; } }
       }
       if (k >= 0) this.yaw[i] = this.turn[i] + wrapAngle(yaw - this.turn[i]) * smooth(0, 0.9, k); else if (moving && Math.abs(wrapAngle(yaw - this.yaw[i])) > 0.9) this.yaw[i] += wrapAngle(yaw - this.yaw[i]) * Math.min(1, dt * 5);
