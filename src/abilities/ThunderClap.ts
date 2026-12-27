@@ -1,4 +1,4 @@
-import { AdditiveBlending, DoubleSide, Group, Mesh, Quaternion, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { AdditiveBlending, Color, DoubleSide, Group, Mesh, Quaternion, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { V, clamp, lerp } from '../core/util';
 import { G } from '../physics/PhysicsSystem';
@@ -29,12 +29,12 @@ export class ThunderClap {
   constructor(private g: Game) {
     const geo = new SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, 1.05).rotateX(-Math.PI / 2);
     for (let i = 0; i < 6; i++) {
-      const m = new Mesh(geo, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { a: { value: 0 }, t: { value: 0 } },
+      const m = new Mesh(geo, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { a: { value: 0 }, t: { value: 0 }, c: { value: new Color(0.86, 0.95, 1) } },
         vertexShader: 'varying vec3 n; varying vec3 e; varying vec3 q; void main(){ q = position; vec4 w = modelMatrix * vec4(position,1.0); n = normalize(mat3(modelMatrix) * normal); e = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
-        fragmentShader: `uniform float a; uniform float t; varying vec3 n; varying vec3 e; varying vec3 q;
+        fragmentShader: `uniform float a; uniform float t; uniform vec3 c; varying vec3 n; varying vec3 e; varying vec3 q;
           void main(){ float rim = pow(1.0 - abs(dot(normalize(n), normalize(e))), 2.2), edge = smoothstep(0.5, 0.62, -q.z) , an = atan(q.y, q.x);
           float streak = 0.72 + 0.28 * sin(an * 23.0 + t * 9.0) * sin(an * 11.0 - t * 5.0), lip = smoothstep(0.75, 0.55, -q.z);
-          float al = (rim * 0.9 + lip * 0.55) * edge * streak * a; if (al < 0.004) discard; gl_FragColor = vec4(vec3(0.86, 0.95, 1.0) * al, al); }` }));
+          float al = (rim * 0.9 + lip * 0.55) * edge * streak * a; if (al < 0.004) discard; gl_FragColor = vec4(c * al, al); }` }));
       m.visible = false; m.frustumCulled = false; m.renderOrder = 6; this.pool.push(m); this.group.add(m);
     }
     g.render.scene.add(this.group);
@@ -69,6 +69,12 @@ export class ThunderClap {
     // The road splits open under a hard one
     if (k > 0.5) { const y = this.g.ground.heightAt(p.pos.x, p.pos.z); if (p.pos.y - y < 1.5) for (const q of [0, ...(k > 0.8 ? [0.35, -0.35] : [])]) this.g.ground.fissure(p.pos.clone().setY(y), V(d.x, 0, d.z).normalize().addScaledVector(side, q), w.reach * 0.55, 0.7 + s.power * 0.5 * k); }
   }
+  /** A narrower wave thrown by a charged fist. */
+  gust(at: Vector3, dir: Vector3, k: number) {
+    const { scaling: s } = this.g, w = clapPower(s.power, k, s.punchEnergy), mesh = this.pool.find((m) => !m.visible) ?? this.pool[0]; w.cone = 0.86; w.reach *= 0.9; const wave: Wave = { o: at, d: dir.clone(), k, w, r: 0.2, speed: 95, rays: [], seen: new Set(), mesh, furrow: 4, glassAt: 0 };
+    this.waves.push(wave); if (this.waves.length > 5) this.end(this.waves.shift()!); mesh.visible = true; mesh.quaternion.setFromUnitVectors(V(0, 0, -1), dir); this.g.bus.emit('clap', { p: at.clone(), k: 0.35 + k * 0.4 }); this.g.haptics.pulse('both', 1, 160); this.g.hitStop = 0.06;
+    for (const e of [-0.1, 0, 0.1]) this.cast(wave, at, dir.clone().applyAxisAngle(V(0, 1, 0), e), 0, 2);
+  }
   private cast(w: Wave, from: Vector3, dir: Vector3, base: number, left: number) {
     const h = this.g.phys.ray(from, dir, w.w.reach - base, G.STATIC); if (!h?.owner || (h.owner.type !== 'structure' && h.owner.type !== 'landmark')) return;
     w.rays.push({ t: base + h.t, at: from.clone().addScaledVector(dir, h.t), dir, left });
@@ -79,7 +85,7 @@ export class ThunderClap {
     const { g } = this, pow = g.scaling.power;
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const w = this.waves[i], r0 = w.r, { reach, cone } = w.w; w.r = Math.min(reach, w.r + w.speed * dt); const fade = 1 - w.r / reach;
-      w.mesh.position.copy(w.o); w.mesh.scale.setScalar(w.r); const u = (w.mesh.material as ShaderMaterial).uniforms; u.a.value = (pow < 0.5 ? 0.12 : 0.3 + w.k * 0.6) * Math.sqrt(fade); u.t.value = this.t;
+      w.mesh.position.copy(w.o); w.mesh.scale.setScalar(w.r); const u = (w.mesh.material as ShaderMaterial).uniforms; u.a.value = (pow < 0.5 ? 0.12 : 0.3 + w.k * 0.6) * Math.sqrt(fade); u.t.value = this.t; u.c.value.setHex(g.powers.def.hot);
       const inside = (p: Vector3) => { const x = p.x - w.o.x, y = p.y - w.o.y, z = p.z - w.o.z, l = Math.hypot(x, y, z); return l < w.r + 1 && l > r0 - 3 && (l < 2.5 + g.scaling.scale * 2 || (x * w.d.x + y * w.d.y + z * w.d.z) / l > cone) ? l : -1; };
       const out = (p: Vector3) => p.clone().sub(w.o).normalize().lerp(w.d, 0.55).normalize();
       for (const n of g.combat.npcs) { if (w.seen.has(n)) continue; const l = inside(n.pose.p[1]); if (l < 0) continue; w.seen.add(n); if (pow < 0.5) { if (w.k > 0.3) g.combat.struck(n, out(n.pos), w.w.push, n.pose.p[1], true); continue; } const v = out(n.pos); v.y = Math.max(v.y, 0.22 + w.k * 0.2); g.combat.struck(n, v, w.w.push * (0.45 + 0.75 * fade), n.pose.p[1], true); }

@@ -26,6 +26,23 @@ The first hold takes you to stage 1 (about 2 ft taller), the second to stage 2 (
 
 Coloured light columns start optional challenges: stand in one. Twenty orange shards are hidden on rooftops. Best results are kept in the browser. Stand at the plaza mirror as a normal kid for fresh clothes.
 
+## Four heroes
+
+Pick a power and a look on the start page, or in VR from the menu (Y). The choice is kept between visits.
+
+| Power | Only this hero can |
+| --- | --- |
+| **Strength** (green) | Grow (both triggers), leap across the bay (A), charge a fist (hold a trigger, swing), clap down a block |
+| **Fire** (red) | Throw fireballs (tap a trigger), pour out flames (hold), ride jets (hold A), burn buildings floor by floor, supernova |
+| **Lightning** (blue) | Fly (A, then look and push the stick; click it to boost), chain lightning (hold a trigger), call down a storm |
+| **Arcane tech** (purple) | Lift and hurl from afar (point and grip), seeking bolts (right trigger), shield (left trigger), float, blink, singularity |
+
+For the last three, the big move is both triggers with both fists above your head. On desktop: `Q` right hand, `Z` left hand, `T` big move, `X` down.
+
+## Police and army
+
+Damage adds up, quiet wears it off. The first answer is always two local officers; each later one is at most one step bigger (SWAT with shields, Blackline, the army, a full assault), and a long rest follows every one. Settings: Peaceful, Relaxed (default), Normal, Intense, plus enemy strength. The World page of the menu can start any of them on demand or send everyone home.
+
 ## The map
 
 Downtown sits on a flat plate in the middle. A suspension bridge crosses the water to a redwood headland with a cabin in the north, steep streets of Victorian houses and cable cars climb the west side, and a desert town, rock arches and an army base lie to the east. Five islands lie in the bay, each a leap from the last. The layout is inspired by the kinds of places [the 2003 film was shot in](https://movie-locations.com/movies/h/Hulk.php). It is not a copy, and the character is original. Bridge sections and rock arches break and fall. Walk into the base, or cause enough trouble in town, and tanks and helicopters come for you; a clap can turn their shells around.
@@ -64,6 +81,9 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | PlayerController | `player/PlayerController.ts` | Capsule movement, view, hands, health |
 | VRController | `player/VRController.ts` | WebXR session and Touch controllers |
 | DesktopInput | `player/DesktopInput.ts` | Keyboard and mouse driving the same simulated hands |
+| PowerSystem, FireSystem, Glow | `powers/` | The four heroes, spreading fire, flames and lightning |
+| Response | `combat/Response.ts` | Who comes, how strong, and when they rest |
+| Menu, Settings | `ui/Menu.ts`, `core/Settings.ts` | In-VR panel and saved choices |
 | TransformationSystem | `player/TransformationSystem.ts` | Trigger logic, three timed sequences, clothing damage, rage |
 | CharacterScalingSystem | `player/CharacterScalingSystem.ts` | Size to reach, mass, strength, speed; height calibration |
 | People, CharacterModel, Avatar | `player/` | Baked bodies, muscle morph, tearing cloth shader, body IK, mirror |

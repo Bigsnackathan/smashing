@@ -54,7 +54,7 @@ export class CitySystem {
     this.birds.instanceMatrix.needsUpdate = true;
     // Unscripted moments
     this.eventT -= dt;
-    if (this.eventT < 0) { this.eventT = 50 + Math.random() * 40; Math.random() < 0.5 ? this.mugging() : this.runaway(); }
+    if (this.eventT < 0) { this.eventT = 50 + Math.random() * 40; Math.random() < 0.5 && !this.g.response.peaceful ? this.mugging() : this.runaway(); }
   }
   mugging() {
     const { combat, player } = this.g, a = Math.random() * 6.28, s = this.g.streetSpot(player.pos.x + Math.cos(a) * 45, player.pos.z + Math.sin(a) * 45);

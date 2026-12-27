@@ -1,5 +1,6 @@
 import { AdditiveBlending, CanvasTexture, CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, ShaderMaterial, Vector3 } from 'three';
 import type { Game } from '../core/Game';
+import { LEVELS } from '../combat/Response';
 import { UP, V, clamp, damp } from '../core/util';
 
 const STAGE = ['NORMAL', 'STAGE 1', 'MAXIMUM'];
@@ -24,15 +25,15 @@ export class Hud {
   beacon(col: number) { const m = new Mesh(new CylinderGeometry(1.1, 1.1, 60, 20, 1, true), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { c: { value: [(col >> 16) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255] } }, vertexShader: 'varying float h; void main(){ h = uv.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying float h; uniform vec3 c; void main(){ gl_FragColor = vec4(c, 0.16*pow(1.0-h,2.5)*(1.0+1.5*smoothstep(0.03,0.0,h))); }' })); m.geometry.translate(0, 30, 0); this.g.render.scene.add(m); return m; }
 
   private paint() {
-    const { transform: t, scaling: s, player: p, destruct, slowmo, speed, challenges, combat } = this.g, c = this.wc.getContext('2d')!;
+    const { transform: t, scaling: s, player: p, destruct, slowmo, speed, challenges, combat, powers: pw, response: rs } = this.g, c = this.wc.getContext('2d')!;
     c.clearRect(0, 0, 512, 320); c.fillStyle = 'rgba(14,15,18,0.86)'; c.beginPath(); c.roundRect(0, 0, 512, 320, 26); c.fill();
-    c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = '#f3ede2'; c.font = '700 52px system-ui, sans-serif'; c.fillText(t.busy ? 'CHANGING' : STAGE[t.stage], 28, 68);
+    c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = '#f3ede2'; c.font = '700 52px system-ui, sans-serif'; c.fillText(t.busy ? 'CHANGING' : pw.green ? STAGE[t.stage] : pw.def.name.toUpperCase(), 28, 68);
     c.textAlign = 'right'; c.font = '600 34px system-ui, sans-serif'; c.fillStyle = '#c9c0b0'; c.fillText(`${(s.height).toFixed(2)} m`, 484, 64);
     const bar = (y: number, k: number, col: string, l: string) => { c.fillStyle = 'rgba(255,255,255,0.13)'; c.fillRect(150, y - 21, 334, 22); c.fillStyle = col; c.fillRect(150, y - 21, 334 * clamp(k, 0, 1), 22); c.textAlign = 'left'; c.fillStyle = '#c9c0b0'; c.font = '600 27px system-ui, sans-serif'; c.fillText(l, 28, y); };
-    bar(118, p.health / 100, '#7fb069', 'Health'); bar(160, t.rage, '#e2572b', 'Rage');
+    bar(118, p.health / 100, '#7fb069', 'Health'); if (pw.green) bar(160, t.rage, '#e2572b', 'Rage'); else bar(160, pw.energy, '#' + pw.def.glow.toString(16).padStart(6, '0'), 'Power');
     c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#f3ede2'; c.fillText(`${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, 28, 212); c.textAlign = 'right'; c.fillText(`${Math.round(Math.hypot(p.vel.x, p.vel.z) * 3.6)} km/h`, 484, 212);
-    c.textAlign = 'left'; c.fillStyle = '#f0b35a'; c.fillText(challenges.line() ?? ([speed.on ? 'Super speed' : '', slowmo.on ? 'Slow motion' : ''].filter(Boolean).join('  ·  ') || `${combat.kos} knocked out`), 28, 262);
-    const hold = t.hold / 0.55 || this.g.jump.charge; c.fillStyle = 'rgba(255,255,255,0.13)'; c.fillRect(28, 288, 456, 8); c.fillStyle = '#ffffff'; c.fillRect(28, 288, 456 * clamp(hold, 0, 1), 8); this.wt.needsUpdate = true;
+    c.textAlign = 'left'; c.fillStyle = '#f0b35a'; c.fillText(challenges.line() ?? ([pw.boost ? 'Boost' : pw.flying ? 'Flying' : speed.on ? 'Super speed' : '', rs.active ? LEVELS[rs.level] : '', slowmo.on ? 'Slow motion' : ''].filter(Boolean).join('  ·  ') || `${combat.kos} knocked out`), 28, 262);
+    const hold = t.hold / 0.55 || this.g.jump.charge || pw.charge; c.fillStyle = 'rgba(255,255,255,0.13)'; c.fillRect(28, 288, 456, 8); c.fillStyle = '#ffffff'; c.fillRect(28, 288, 456 * clamp(hold, 0, 1), 8); this.wt.needsUpdate = true;
   }
   update(raw: number) {
     const { player: p, vr, render, scaling: s } = this.g, S = s.rigScale;
@@ -43,7 +44,7 @@ export class Hud {
     this.toastT -= raw; if (this.toastT <= 0) { const n = this.queue.shift(); if (n) { this.toastT = 3.2; this.write(n); } else this.toastM.visible = false; }
     if (this.toastT > 0 && vr.active) { const f = p.gaze.clone().setY(0).normalize(), w = p.eye.clone().addScaledVector(f, 2.3 * S).add(V(0, 0.36 * S, 0)); if (!this.toastM.visible) this.toastP.copy(w); this.toastM.visible = true; this.toastP.lerp(w, damp(3.5, raw)); this.toastM.position.copy(this.toastP); this.toastM.scale.setScalar(S); this.toastM.quaternion.setFromAxisAngle(UP, Math.atan2(p.eye.x - this.toastP.x, p.eye.z - this.toastP.z)); }
     const u = (this.vig.material as ShaderMaterial).uniforms, v = p.vel.length();
-    const want = vr.active ? clamp((v - 3.5) / 20, 0, 1) * 0.92 : 0; u.k.value += (want - u.k.value) * damp(6, raw); u.hurt.value = p.hurtFlash; this.pulse = Math.max(0, this.pulse - raw * 2.4); u.surge.value = this.pulse;
+    const want = vr.active && this.g.settings.v.comfort === 'on' ? clamp((v - 3.5) / 20, 0, 1) * 0.92 : 0; u.k.value += (want - u.k.value) * damp(6, raw); u.hurt.value = p.hurtFlash; this.pulse = Math.max(0, this.pulse - raw * 2.4); u.surge.value = this.pulse;
     this.dark += ((p.downed > 0 ? clamp(1.4 - Math.abs(p.downed - 0.7) * 0.7, 0, 1) : 0) - this.dark) * damp(7, raw); u.dark.value = this.dark; this.vig.visible = u.k.value > 0.01 || p.hurtFlash > 0 || this.pulse > 0 || this.dark > 0.005;
     for (let i = this.pings.length - 1; i >= 0; i--) { const q = this.pings[i]; q.t -= raw; q.m.position.copy(q.p).setY(0); if (q.t <= 0) { render.scene.remove(q.m); this.pings.splice(i, 1); } }
   }
@@ -53,9 +54,9 @@ export class Hud {
     const e = this.dom['h-toast']; if (e) { e.replaceChildren(Object.assign(document.createElement('b'), { textContent: n.text }), Object.assign(document.createElement('span'), { textContent: n.sub ?? '' })); e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }
   }
   private desktop() {
-    const { transform: t, scaling: s, player: p, destruct, slowmo, speed, challenges, jump } = this.g, d = this.dom; if (!d.hud) return;
-    d['h-stage'].textContent = `${t.busy ? 'CHANGING' : STAGE[t.stage]}  ${s.height.toFixed(2)} m`; d['h-hp'].style.transform = `scaleX(${p.health / 100})`; d['h-rage'].style.transform = `scaleX(${t.rage})`;
-    d['h-info'].textContent = [`${Math.round(Math.hypot(p.vel.x, p.vel.z) * 3.6)} km/h`, `${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, speed.on ? 'super speed' : '', slowmo.on ? 'slow motion' : '', challenges.line() ?? ''].filter(Boolean).join('   ');
-    d['h-charge'].style.transform = `scaleX(${Math.max(jump.charge, t.hold / 0.55)})`;
+    const { transform: t, scaling: s, player: p, destruct, slowmo, speed, challenges, jump, powers: pw, response: rs } = this.g, d = this.dom; if (!d.hud) return;
+    d['h-stage'].textContent = `${t.busy ? 'CHANGING' : pw.green ? STAGE[t.stage] : pw.def.name.toUpperCase()}  ${s.height.toFixed(2)} m`; d['h-hp'].style.transform = `scaleX(${p.health / 100})`; d['h-rage'].style.transform = `scaleX(${pw.green ? t.rage : pw.energy})`;
+    d['h-info'].textContent = [`${Math.round(Math.hypot(p.vel.x, p.vel.z) * 3.6)} km/h`, `${Math.round(destruct.tonnes).toLocaleString('en')} t wrecked`, pw.boost ? 'boost' : pw.flying ? 'flying' : speed.on ? 'super speed' : '', rs.active ? LEVELS[rs.level].toLowerCase() : '', slowmo.on ? 'slow motion' : '', challenges.line() ?? ''].filter(Boolean).join('   ');
+    d['h-charge'].style.transform = `scaleX(${Math.max(jump.charge, t.hold / 0.55, pw.charge)})`;
   }
 }

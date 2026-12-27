@@ -6,6 +6,8 @@ import { BOUNDS, SEA } from '../world/Terrain';
 
 export interface Hand {
   world: Vector3; prev: Vector3; quat: Quaternion; vel: Vector3; relVel: Vector3; radius: number; body: Body; tracked: boolean;
+  /** Where the hand points, in the world. */
+  aim: Vector3;
 }
 
 /** Body of the player: capsule movement, gravity, room-scale tracking, hands and the camera rig. */
@@ -39,7 +41,7 @@ export class PlayerController {
     for (let i = 0; i < 2; i++) {
       const b = p.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, 1, z));
       p.own(p.world.createCollider(RAPIER.ColliderDesc.ball(0.09).setCollisionGroups(GROUPS.hand), b), { type: 'hand', ref: i });
-      this.hands.push({ world: V(x, 1, z), prev: V(x, 1, z), quat: new Quaternion(), vel: V(), relVel: V(), radius: 0.09, body: b, tracked: true });
+      this.hands.push({ world: V(x, 1, z), prev: V(x, 1, z), quat: new Quaternion(), vel: V(), relVel: V(), radius: 0.09, body: b, tracked: true, aim: V(0, 0, -1) });
     }
   }
   private rebuildCapsule() {
@@ -87,14 +89,15 @@ export class PlayerController {
     const cos = Math.cos(heading), sin = Math.sin(heading);
     const mx = this.downed > 0 ? 0 : inp.move.x, my = this.downed > 0 ? 0 : inp.move.y;
     this.wish.set(mx * cos - my * sin, 0, -mx * sin - my * cos);
+    const own = this.g.powers.drive(dt, raw, this.wish);
     const target = this.g.speed.targetSpeed(this.wish.length());
     const acc = this.grounded ? this.g.speed.accel : 1.1;
-    if (this.grounded || this.wish.lengthSq() > 0.01) {
+    if (!own && (this.grounded || this.wish.lengthSq() > 0.01)) {
       const k = damp(acc, dt), keep = !this.grounded && Math.hypot(this.vel.x, this.vel.z) > target;
       if (!keep) { this.vel.x += (this.wish.x * target - this.vel.x) * k; this.vel.z += (this.wish.z * target - this.vel.z) * k; }
       else { this.vel.x += this.wish.x * 32 * dt; this.vel.z += this.wish.z * 32 * dt; }
     }
-    if (this.climbing) this.vel.set(0, 0, 0); else this.vel.y = Math.max(-190, this.vel.y - this.g.jump.gravity * dt);
+    if (this.climbing) this.vel.set(0, 0, 0); else if (!own) this.vel.y = Math.max(-190, this.vel.y - this.g.jump.gravity * dt);
 
     // Collide and slide
     this.g.speed.smashThrough(dt);
@@ -121,7 +124,7 @@ export class PlayerController {
       if (lz > Math.abs(want.z) * 0.5 + 1e-4) this.vel.z = (got.z / dt) * 0.8;
       if (want.y > 0 && got.y < want.y * 0.4) this.vel.y = Math.min(this.vel.y, 0);
     }
-    if (this.grounded) {
+    if (this.grounded && !(own && this.vel.y > 0)) {
       const through = !was && vy < -3 ? this.g.jump.landed(-vy) : 0;
       if (through) { this.vel.y = -through; this.grounded = false; } else this.vel.y = Math.max(this.vel.y, -2); this.airTime = 0;
     } else this.airTime += dt;
@@ -175,7 +178,7 @@ export class PlayerController {
     for (let i = 0; i < 2; i++) {
       const h = this.hands[i], hi = inp.hands[i];
       h.prev.copy(h.world); h.tracked = hi.tracked;
-      if (hi.tracked) { h.world.copy(hi.pos).applyMatrix4(rig.matrixWorld); h.quat.copy(this.yq).multiply(hi.quat); }
+      if (hi.tracked) { h.world.copy(hi.pos).applyMatrix4(rig.matrixWorld); h.quat.copy(this.yq).multiply(hi.quat); h.aim.copy(hi.aim).applyQuaternion(this.yq); }
       if (raw > 0) {
         this.tmp.copy(h.world).sub(h.prev).divideScalar(Math.max(raw, 1e-3));
         if (this.tmp.lengthSq() > 120 * 120) this.tmp.set(0, 0, 0);
@@ -189,9 +192,9 @@ export class PlayerController {
   }
 
   hurt(amount: number, dir: Vector3) {
-    if (this.downed > 0) return;
-    const armor = [1, 0.22, 0.07][Math.round(this.g.scaling.power)];
-    this.health -= amount * armor; this.lastHurt = 0; this.hurtFlash = Math.min(1, this.hurtFlash + 0.3 + amount * armor * 0.02);
+    if (this.downed > 0 || this.g.powers.guards(dir, amount)) return;
+    const armor = this.g.powers.green ? [1, 0.22, 0.07][Math.round(this.g.scaling.power)] : this.g.powers.def.armor;
+    amount *= this.g.settings.hurt; this.health -= amount * armor; this.lastHurt = 0; this.hurtFlash = Math.min(1, this.hurtFlash + 0.3 + amount * armor * 0.02);
     this.g.transform.addRage(amount * 0.012);
     this.g.bus.emit('playerHurt', { amount: amount * armor, dir });
     if (this.health <= 0) { this.downed = 2.6; this.health = 1; this.g.bus.emit('blackout', {}); }

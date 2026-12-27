@@ -16,6 +16,9 @@ export class EnemyAI {
     n.t += dt; n.cool -= dt; n.think -= dt;
     const to = p.pos.clone().sub(n.pos); const dy = to.y; to.y = 0; const d = to.length(), dir = d > 0.01 ? to.clone().divideScalar(d) : V(0, 0, 1);
     if (n.think <= 0) { n.think = 0.25 + Math.random() * 0.2; this.sense(n, d, dir); }
+    const gun = n.kind === 'gunner' || n.kind === 'officer' || n.kind === 'swat' || n.kind === 'trooper'; if (n.leaving && !['flee', 'stagger'].includes(n.state)) n.go('flee');
+    if (n.shocked > 0) { this.move(n, V(), 0, n.yaw, dt); return; }
+    if (n.burn > 0) { const a = n.id + Math.sin(this.g.time * 2.3 + n.id) * 2; this.move(n, V(Math.cos(a), 0, Math.sin(a)), K.speed * 1.2, Math.atan2(-Math.cos(a), -Math.sin(a)), dt); return; } // on fire, nobody keeps aiming
     const reach = 0.95 * n.scale + s.radius, giant = s.power > 1.5;
     let want = V(), speed = K.speed, face = Math.atan2(-dir.x, -dir.z);
     switch (n.state) {
@@ -27,18 +30,18 @@ export class EnemyAI {
       case 'alert': if (n.t > 0.45) n.go('chase'); break;
       case 'chase': {
         if (p.downed > 0 || d > 70) { n.aware = 0; n.go('idle'); n.home.copy(n.pos); break; }
-        if (giant && n.kind !== 'brute' && n.hp < K.hp * 0.45) { n.go('flee'); break; }
+        if (giant && n.kind !== 'brute' && n.kind !== 'shield' && n.hp < K.hp * 0.45) { n.go('flee'); break; }
         // Keep more distance from a giant, circle while waiting for an opening
-        const range = n.kind === 'gunner' ? 13 : n.kind === 'runner' ? 8 : giant && n.kind === 'thug' ? (n.cool > 0 ? 6 : 0) : n.cool > 0 ? 2.6 : 0;
+        const range = n.kind === 'trooper' ? 30 : n.kind === 'officer' ? 17 : gun ? 13 : n.kind === 'runner' ? 8 : giant && n.kind === 'thug' ? (n.cool > 0 ? 6 : 0) : n.cool > 0 ? 2.6 : 0;
         const tang = V(-dir.z * n.side, 0, dir.x * n.side);
         if (d > range + 1.2) want.copy(dir).addScaledVector(tang, 0.25); else if (d < range - 1) want.copy(dir).negate().addScaledVector(tang, 0.6); else { want.copy(tang); speed *= 0.45; }
         if (Math.random() < dt * 0.35) n.side *= -1;
         if (n.cool <= 0 && Math.abs(dy) < 2.4 + s.height * 0.5) {
-          if (n.kind === 'gunner' && d < 26 && n.seen) n.go('aim');
+          if (gun && d < (n.kind === 'trooper' ? 65 : 32) && n.seen) { n.burst = 0; n.go('aim'); }
           else if (n.kind === 'runner' && d < 15 && d > 3 && n.seen) n.go('throw');
           else if (n.kind === 'brute' && d > 6 && d < 18 && n.seen) { n.target.copy(p.pos).addScaledVector(dir, 5); n.go('charge'); this.g.bus.emit('enemyShout', { p: n.pos.clone(), pitch: 0.6 }); }
           else if (d < reach + 0.25) { n.side = Math.random() < 0.5 ? 1 : -1; n.go('attack'); }
-        } else if (n.cool <= 0 && dy > 3 && n.kind !== 'gunner' && d < 25 && n.seen) n.go('throw'); // you cannot just stand on a roof
+        } else if (n.cool <= 0 && dy > 3 && !gun && d < 25 && n.seen) n.go('throw'); // you cannot just stand on a roof
         break;
       }
       case 'attack': {
@@ -56,14 +59,14 @@ export class EnemyAI {
       case 'throw': if (n.t > 0.4 && !n.hitDone) { n.hitDone = true; this.throwBrick(n); } if (n.t > 0.75) { n.cool = 1.8 + Math.random() * 1.6; n.go('chase'); } break;
       case 'aim': {
         this.g.combat.aimLine(n, clamp(n.t / 0.85, 0, 1));
-        if (n.t > 0.85) { this.g.combat.shoot(n); n.cool = 1.5 + Math.random() * 1.3; n.go('chase'); } break;
+        const hold = n.kind === 'trooper' ? 1.5 : n.kind === 'officer' ? 1.1 : 0.85; if (n.t > hold + n.burst * 0.1) { this.g.combat.shoot(n); if (++n.burst >= (n.kind === 'swat' ? 4 : 1)) { n.cool = (n.kind === 'trooper' ? 4 : n.kind === 'officer' ? 2.2 : 1.5) + Math.random() * 1.3; n.go('chase'); } } break;
       }
       case 'charge': {
         const c = n.target.clone().sub(n.pos).setY(0); want.copy(c.normalize()); speed = 10.5; face = Math.atan2(-want.x, -want.z);
         if (d < reach + 0.35 && !n.hitDone) { n.hitDone = true; p.hurt(K.damage, want.clone()); p.vel.addScaledVector(want, 13 / (1 + s.power)); if (s.power < 1.4) p.vel.y += 4; n.cool = 2; }
         if (n.pos.distanceTo(n.target) < 1.2 || n.t > 2.2) { n.cool = 1.6; n.go('chase'); } break;
       }
-      case 'flee': { want.copy(dir).negate(); speed = K.speed * 1.15; face = Math.atan2(dir.x, dir.z); if (d > 45) { n.go('idle'); n.home.copy(n.pos); n.aware = 0; } break; }
+      case 'flee': { want.copy(dir).negate(); speed = K.speed * 1.15; face = Math.atan2(dir.x, dir.z); if (n.leaving) { if (d > 75) n.gone = true; break; } if (d > 45) { n.go('idle'); n.home.copy(n.pos); n.aware = 0; } break; }
       case 'stagger': if (n.t > 0.5) n.go(n.aware > 0 ? 'chase' : 'alert'); break;
     }
     this.move(n, want, speed, face, dt);

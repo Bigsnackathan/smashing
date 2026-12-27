@@ -4,7 +4,7 @@ import type { Body } from '../physics/PhysicsSystem';
 import { OUTFITS, PART, PIVOT, newPose, type Look, type Outfit, type Pose } from './HumanoidRenderer';
 import type { Ragdoll } from './RagdollSystem';
 
-export type NpcKind = 'civilian' | 'thug' | 'runner' | 'brute' | 'gunner';
+export type NpcKind = 'civilian' | 'thug' | 'runner' | 'brute' | 'gunner' | 'officer' | 'swat' | 'shield' | 'trooper';
 export type NpcState = 'idle' | 'walk' | 'alert' | 'chase' | 'attack' | 'throw' | 'aim' | 'charge' | 'retreat' | 'flee' | 'stagger' | 'ragdoll' | 'getup' | 'ko';
 
 export const KINDS: Record<NpcKind, { hp: number; speed: number; scale: number; resist: number; damage: number; tint: number; pants: number }> = {
@@ -13,6 +13,10 @@ export const KINDS: Record<NpcKind, { hp: number; speed: number; scale: number; 
   runner: { hp: 30, speed: 6.2, scale: 1, resist: 1.15, damage: 8, tint: 0x8a7a1e, pants: 0x2d2f28 },
   brute: { hp: 240, speed: 3.8, scale: 1.52, resist: 0.42, damage: 30, tint: 0x3a2b52, pants: 0x1b1c20 },
   gunner: { hp: 46, speed: 3.6, scale: 1.08, resist: 1, damage: 9, tint: 0x24434c, pants: 0x1d2226 },
+  officer: { hp: 34, speed: 3.4, scale: 1.02, resist: 1, damage: 4, tint: 0x1c2a4a, pants: 0x1a2238 },
+  swat: { hp: 62, speed: 3.9, scale: 1.07, resist: 0.85, damage: 6, tint: 0x15181d, pants: 0x15181d },
+  shield: { hp: 105, speed: 3.1, scale: 1.12, resist: 0.7, damage: 14, tint: 0x15181d, pants: 0x15181d },
+  trooper: { hp: 95, speed: 2.7, scale: 1.2, resist: 0.65, damage: 24, tint: 0x3a4030, pants: 0x3a4030 },
 };
 
 const rng = new Rng(4242);
@@ -24,11 +28,12 @@ export class Npc {
   pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; readonly scale: number; look: Look; pose: Pose = newPose();
   phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
   target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
-  thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
+  leaving = false; burst = 0; burn = 0; shocked = 0; thrown = false; byPlayer = false; squad = -1; fear = 0; sm: number[] | null = null; path: Vector3[] = []; far = false; lean = 0; blend = 1.15;
   constructor(readonly kind: NpcKind) {
     const k = KINDS[kind]; this.hp = k.hp; this.scale = k.scale * (kind === 'civilian' ? rng.range(0.93, 1.07) : 1);
-    const o: Outfit = kind === 'civilian' ? rng.pick(['shirt', 'tee', 'tee', 'suit', 'casual', 'casual', 'office'] as Outfit[]) : kind === 'brute' ? 'brute' : kind === 'gunner' ? 'soldier' : 'thug', f = OUTFITS[o], one = () => new Color(1, 1, 1).multiplyScalar(rng.range(0.8, 1.05));
-    this.look = { outfit: o, skinLayer: rng.pick(f.skins as readonly number[] as number[]), hair: new Color(rng.pick(HAIRS)).multiplyScalar(1.6), gear: new Color(kind === 'gunner' ? 0x4a5136 : kind === 'brute' ? 0x2a2c30 : k.tint), shirt: kind === 'gunner' ? new Color(0.95, 1, 0.8) : kind === 'brute' ? new Color(0.45, 0.42, 0.4) : f.dye[0] ? new Color(rng.pick(SHIRTS)).multiplyScalar(1.25) : one(), pants: kind === 'gunner' ? new Color(0.62, 0.62, 0.38) : kind === 'brute' ? new Color(0.62, 0.38, 0.2) : f.dye[1] ? new Color(rng.pick(PANTS)).multiplyScalar(1.4) : one() };
+    const o: Outfit = kind === 'civilian' ? rng.pick(['shirt', 'tee', 'tee', 'suit', 'casual', 'casual', 'office'] as Outfit[]) : kind === 'brute' ? 'brute' : kind === 'thug' || kind === 'runner' ? 'thug' : 'soldier', f = OUTFITS[o], one = () => new Color(1, 1, 1).multiplyScalar(rng.range(0.8, 1.05));
+    const uni: Partial<Record<NpcKind, [number, number, number]>> = { gunner: [0x4a5136, 0xf2ffcc, 0x9e9e61], officer: [0x141a2a, 0x4a68b0, 0x2a3558], swat: [0x101216, 0x3a4048, 0x2c3138], shield: [0x1a1d22, 0x32373e, 0x282c32], trooper: [0x6b2a1a, 0xa89a6a, 0x6e6440] }, w = uni[kind];
+    this.look = { outfit: o, skinLayer: rng.pick(f.skins as readonly number[] as number[]), hair: new Color(rng.pick(HAIRS)).multiplyScalar(1.6), gear: new Color(w ? w[0] : kind === 'brute' ? 0x2a2c30 : k.tint), shirt: w ? new Color(w[1]) : kind === 'brute' ? new Color(0.45, 0.42, 0.4) : f.dye[0] ? new Color(rng.pick(SHIRTS)).multiplyScalar(1.25) : one(), pants: w ? new Color(w[2]) : kind === 'brute' ? new Color(0.62, 0.38, 0.2) : f.dye[1] ? new Color(rng.pick(PANTS)).multiplyScalar(1.4) : one() };
   }
   get hostile() { return this.kind !== 'civilian'; }
   get down() { return this.state === 'ragdoll' || this.state === 'ko' || this.state === 'getup'; }
@@ -49,6 +54,7 @@ export function poseNpc(n: Npc, dt: number) {
   const guard = () => { aL = [-0.35, -0.75, -0.5]; fL = [0.25, 0.55, -0.8]; aR = [0.35, -0.75, -0.5]; fR = [-0.25, 0.55, -0.8]; crouch = 0.08; };
   const t = n.t;
   if (n.hostile && ['chase', 'attack', 'alert', 'retreat', 'stagger'].includes(n.state) && sp < 3) guard();
+  if (n.kind === 'shield' && !n.down && n.state !== 'flee') { aL = [-0.05, -0.35, -0.9]; fL = [0.35, 0.35, -0.9]; }
   if (n.state === 'attack') {
     const k = clamp(t / 0.55, 0, 1), wind = k < 0.45 ? k / 0.45 : 0, hit = k >= 0.45 ? Math.sin(clamp((k - 0.45) / 0.55, 0, 1) * Math.PI) : 0;
     twist = n.side * (wind * 0.5 - hit * 0.7); lean -= hit * 0.18;
@@ -61,6 +67,8 @@ export function poseNpc(n: Npc, dt: number) {
   else if (n.state === 'stagger') { const k = Math.sin(clamp(t / 0.5, 0, 1) * Math.PI); lean = 0.5 * k; twist = n.side * 0.7 * k; crouch += 0.1 * k; aL = [-0.9, -0.2 + k * 0.5, 0.1]; aR = [0.9, -0.1 + k * 0.4, 0.2]; fL = [-0.4, 0.5, -0.5]; fR = [0.4, 0.4, -0.6]; }
   else if (n.state === 'idle' && sp < 0.2) { const br = Math.sin(n.phase * 0.2 + n.id + n.t * 1.6) * 0.03; lean += br; aL[2] += br; aR[2] -= br; if (n.id % 3 === 0 && !n.hostile) { fR = [-0.25, 0.75, -0.6]; aR = [0.15, -1, -0.15]; } }
   else if (n.state === 'flee') { aL = [-0.4, 0.75, -0.2 + sw * 0.3]; aR = [0.4, 0.75, -0.2 - sw * 0.3]; fL = [0.1, 1, -0.2]; fR = [-0.1, 1, -0.2]; lean = -0.25; }
+  if (n.shocked > 0) { const j = () => (Math.random() - 0.5) * 0.7; aL = [-0.8 + j(), 0.1 + j(), j()]; aR = [0.8 + j(), 0.1 + j(), j()]; fL = [-0.3, 0.8 + j(), j()]; fR = [0.3, 0.8 + j(), j()]; lean = 0.15 + j() * 0.3; }
+  else if (n.burn > 0) { const w = Math.sin(n.phase * 1.7); aL = [-0.7, 0.6 + w * 0.4, -0.3]; aR = [0.7, 0.6 - w * 0.4, -0.3]; fL = [-0.2, 0.7, -0.6 * w]; fR = [0.2, 0.7, 0.6 * w]; }
   // Poses flow into each other instead of snapping
   const now = [...aL, ...aR, ...fL, ...fR, lean, twist, crouch]; if (!n.sm) n.sm = now; else { const k = dt > 0 ? damp(n.state === 'attack' || n.state === 'throw' ? 26 : 12, dt) : 1; for (let i = 0; i < 15; i++) n.sm[i] += (now[i] - n.sm[i]) * k; }
   const m = n.sm; aL = m.slice(0, 3); aR = m.slice(3, 6); fL = m.slice(6, 9); fR = m.slice(9, 12); [lean, twist, crouch] = [m[12], m[13], m[14]]; const sway = sw * 0.09 * mv * (0.5 + run); twist += sway;

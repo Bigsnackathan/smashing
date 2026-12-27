@@ -50,7 +50,7 @@ export class DesktopInput {
   doSlam() { this.slam = 1; }
   setGrab(on: boolean) { this.grab = [on, on]; }
 
-  private e = new Euler(0, 0, 0, 'YXZ'); private t = new Vector3(); private head = new Vector3();
+  private e = new Euler(0, 0, 0, 'YXZ'); private t = new Vector3(); private head = new Vector3(); private v = new Vector3();
   poll(s: InputState, dt: number, eye: number) {
     const k = (c: string) => this.keys.has(c), hit = (c: string) => this.edges.has(c);
     s.move.x = (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0);
@@ -58,7 +58,7 @@ export class DesktopInput {
     s.turn = 0;
     s.jump = k('Space'); s.jumpUp ||= hit('-Space');
     s.sprint ||= hit('ShiftLeft'); s.slowmo ||= hit('KeyF'); s.menu ||= hit('KeyM'); s.recalibrate ||= hit('KeyR'); s.thirdPerson ||= hit('KeyV');
-    s.bothTriggers = k('KeyT');
+    s.bothTriggers = k('KeyT'); s.lift = k('KeyX') ? -1 : 0;
     if (k('KeyC')) this.wind = Math.min(1, this.wind + dt / 0.9); else if (hit('-KeyC') || this.wind > 0) { this.doClap(3 + this.wind * 6.5); this.wind = 0; } // hold to pull the arms wider and slap faster
     if (hit('KeyG')) this.doSlam();
     if (hit('KeyE')) this.setGrab(true);
@@ -89,7 +89,8 @@ export class DesktopInput {
       const fast = p > 0 || this.clapT >= 0 || this.slam > 0;
       h.pos.lerp(this.t, fast ? damp(60, dt) : damp(14, dt));
       h.quat.setFromEuler(this.e).multiply(FIST); h.tracked = true;
-      h.grip = this.grab[i] ? 1 : 0; h.trigger = s.bothTriggers ? 1 : p > 0 ? 0.6 : 0;
+      h.grip = this.grab[i] ? 1 : 0; h.trigger = s.bothTriggers ? 1 : p > 0 ? 0.6 : 0; h.cast = k(i ? 'KeyQ' : 'KeyZ') || (i === 1 && p > 0.45 && h.cast); h.aim.set(0, 0, -1).applyEuler(this.e);
+      if (h.cast && p <= 0) this.t.add(this.v.set(side * -0.04, 0.12, -0.3).applyEuler(this.e)); if (s.bothTriggers) this.t.set(side * 0.2, 0.42, -0.24).add(this.head); if ((h.cast && p <= 0) || s.bothTriggers) h.pos.lerp(this.t, damp(22, dt));
     }
   }
   quat(out: Quaternion) { return out.setFromEuler(this.e.set(this.pitch, 0, 0)); }

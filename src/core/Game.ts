@@ -31,6 +31,11 @@ import { HALF, MIRROR_Z, N, PITCH, ROAD, generateCity, roadAt, type CityLayout }
 import { LandmarkSystem } from '../world/Landmarks';
 import { PLATE } from '../world/Terrain';
 import { CombatSystem } from '../combat/CombatSystem';
+import { Response } from '../combat/Response';
+import { Glow } from '../powers/Glow';
+import { PowerSystem } from '../powers/PowerSystem';
+import { Menu } from '../ui/Menu';
+import { Settings } from './Settings';
 import { Military } from '../combat/Military';
 import { ThunderClap } from '../abilities/ThunderClap';
 import { EnemyAI } from '../combat/EnemyAI';
@@ -54,7 +59,7 @@ export class Game {
   shards!: ShardMesh; destruct!: DestructionSystem; structural!: StructuralDamageSystem; ground!: GroundSystem;
   interact!: ObjectInteractionSystem; combat!: CombatSystem; ai!: EnemyAI; ragdolls!: RagdollSystem;
   fx!: Effects; audio!: AudioSystem; hud!: Hud; challenges!: Challenges;
-  clap!: ThunderClap; military!: Military;
+  clap!: ThunderClap; military!: Military; response!: Response; glow!: Glow; powers!: PowerSystem; menu!: Menu; readonly settings = new Settings();
   /** Seconds of near-frozen world left after a heavy hit, so big blows read as heavy. */
   hitStop = 0;
   time = 0; paused = true; private calibrated = false; private xrTime = 0;
@@ -69,18 +74,19 @@ export class Game {
     const c = this.blockCenter(5, 6); this.player.init(c.x, c.z - MIRROR_Z + 2.3, 0);
     this.shards = new ShardMesh(tex, this.perf.shardVerts); this.render.scene.add(this.shards.mesh);
     this.fx = new Effects(this, this.perf.tier ? 1 : 0.55); this.render.scene.add(this.fx.group);
+    this.glow = new Glow(this.perf.tier ? 420 : 230); this.render.scene.add(this.glow.group); this.powers = new PowerSystem(this); this.menu = new Menu(this);
     this.transform = new TransformationSystem(this); this.slowmo = new SlowMotionSystem(this); this.jump = new SuperJumpSystem(this); this.speed = new SuperSpeedSystem(this);
     this.cityView = new CitySystem(this, tex);
     this.destruct = new DestructionSystem(this); this.structural = new StructuralDamageSystem(this); this.ground = new GroundSystem(this); this.landmarks = new LandmarkSystem(this);
     await progress('Meeting the locals', 0.5); await people.load(this.perf.tier ? 512 : 256);
     await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.people = new PeopleSystem(this);
-    this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this);
+    this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this); this.response = new Response(this);
     this.ground.init(); this.terrain.build(terrainMaterial(tex)); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init();
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.challenges = new Challenges(this);
-    this.perf.apply(); await progress('Warming up', 0.95); this.warmUp();
-    await progress('Ready', 1);
+    this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); this.warmUp();
+    this.calmStart = true; await progress('Ready', 1);
   }
 
   /** Runs the costly code paths once behind the loading bar, so the first punch does not stutter. */
@@ -104,6 +110,8 @@ export class Game {
     const dx = Math.min(lx - m, PITCH - m - lx), dz = Math.min(lz - m, PITCH - m - lz);
     return dx < dz ? V(a + (lx < PITCH / 2 ? m : PITCH - m), 0, b + lz) : V(a + lx, 0, b + (lz < PITCH / 2 ? m : PITCH - m));
   }
+  /** Fast travel: arrive standing, with nothing chasing you. */
+  travel(p: Vector3) { const y = this.ground.heightAt(p.x, p.z); this.response.calm(); this.player.teleport(p.x, Math.max(y, -3) + 0.3, p.z); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
   safeSpot(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.1); }
   /** Nearest place to climb out of the bay. */
   shore(p: Vector3) { return p.z < -690 ? V(0, 24.3, -1012) : this.streetSpot(clamp(p.x, -PLATE, PLATE), clamp(p.z, -PLATE, PLATE)).setY(0.1); }
@@ -131,16 +139,19 @@ export class Game {
       this.xrTime += raw; // the first frames can still carry the desktop camera's height
       if (!this.calibrated && this.xrTime > 0.35 && this.render.camera.position.y > 0.4) { this.calibrated = true; this.scaling.calibrate(this.render.camera.position.y); }
     } else { this.calibrated = false; this.xrTime = 0; this.scaling.calib = 1; this.scaling.lift = 0; this.aimAssist(); this.desktop.relaxed = this.player.thirdPerson; this.desktop.pace = this.player.grounded ? Math.hypot(this.player.vel.x, this.player.vel.z) / this.scaling.scale : 0; this.desktop.poll(this.input, raw, 1.585); }
-    this.slowmo.update(raw);
+    this.vr.snapTurn = this.settings.v.turn === 'snap'; this.slowmo.update(raw);
     this.hitStop = Math.max(0, this.hitStop - raw); const dt = raw * this.slowmo.world * (this.hitStop > 0 ? 0.12 : 1), pdt = raw * this.slowmo.player;
     this.transform.update(raw); this.jump.update(raw); this.speed.update(pdt);
-    this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw);
-    this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.clap.update(dt);
+    this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw); this.powers.update(dt, raw);
+    this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.response.update(dt); this.clap.update(dt);
     const n = dt > 1 / 45 ? 2 : 1;
     for (let i = 0; i < n; i++) { this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat]) if (this.phys.live(c)) s.contact(c); }
     this.props.update(dt, raw); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.cityView.update(dt);
-    this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.hud.update(raw); this.audio.update(raw);
+    this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); this.hud.update(raw); this.audio.update(raw);
     this.shards.flush(); this.render.follow(this.player.pos); this.input.clearEdges();
   }
+  /** While the start page is up, the hero in the mirror follows the choices made there. */
+  preview(raw: number) { if (!this.avatar || !this.calmStart) return; this.time += raw; this.avatar.update(raw); }
+  private calmStart = false;
   draw() { this.render.renderer.info.reset(); this.render.draw(this.perf.tier > 0 && this.perf.quality > 0.55 && !this.vr.active); }
 }

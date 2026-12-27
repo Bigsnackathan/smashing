@@ -1,4 +1,4 @@
-import { Bone, BufferAttribute, BufferGeometry, DoubleSide, Group, Matrix4, type Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, type Texture } from 'three';
+import { Color, Bone, BufferAttribute, BufferGeometry, DoubleSide, Group, Matrix4, type Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, type Texture } from 'three';
 import { people } from './People';
 
 /** Rest pose joints in metres, T-pose, facing -Z, right hand on +X. */
@@ -32,21 +32,25 @@ const NOISE = `
     return mix(mix(mix(n3h(i),n3h(i+vec3(1,0,0)),f.x),mix(n3h(i+vec3(0,1,0)),n3h(i+vec3(1,1,0)),f.x),f.y),
                mix(mix(n3h(i+vec3(0,0,1)),n3h(i+vec3(1,0,1)),f.x),mix(n3h(i+vec3(0,1,1)),n3h(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
 
-export interface CharacterUniforms { power: { value: number }; shirt: { value: number }; pants: { value: number }; strain: { value: number }; shoes: { value: number }; flush: { value: number } }
+export interface CharacterUniforms { power: { value: number }; shirt: { value: number }; pants: { value: number }; strain: { value: number }; shoes: { value: number }; flush: { value: number }; tone: { value: Color }; tint: { value: number }; glow: { value: Color }; pulse: { value: number }; time: { value: number } }
 
 function skinMaterial(u: CharacterUniforms, map: Texture) {
   const m = new MeshStandardMaterial({ map, roughness: 0.58 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.uPower = u.power; s.uniforms.uFlush = u.flush; s.uniforms.uShirt = u.shirt; s.uniforms.uShoes = u.shoes;
+    s.uniforms.uPower = u.power; s.uniforms.uFlush = u.flush; s.uniforms.uShirt = u.shirt; s.uniforms.uShoes = u.shoes; s.uniforms.uTone = u.tone; s.uniforms.uTint = u.tint; s.uniforms.uGlow = u.glow; s.uniforms.uPulse = u.pulse; s.uniforms.uTime = u.time;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCrease, aCover; uniform float uShirt, uShoes; varying float vCrease; varying vec3 vRest;').replace('#include <begin_vertex>', `#include <begin_vertex>
         vCrease = aCrease; vRest = position; float under = aCover < 0.5 ? 0.0 : aCover < 1.5 ? 0.011*(1.0 - smoothstep(0.0, 0.7, uShirt)) : aCover < 2.5 ? 0.02 : 0.012*(1.0 - uShoes);
         transformed -= normal * under;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uPower; uniform float uFlush; varying float vCrease; varying vec3 vRest; ${NOISE}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uTone, uGlow; uniform float uTint, uPulse, uTime; uniform float uPower; uniform float uFlush; varying float vCrease; varying vec3 vRest; ${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float cr = vCrease * smoothstep(0.2, 2.0, uPower);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.70,0.60,0.56), cr) * (0.95 + 0.1*n3(vRest*55.0));
         float vein = smoothstep(0.035, 0.0, abs(n3(vRest*vec3(16.0,30.0,30.0)) - 0.5)) * uFlush;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(1.05,0.72,0.66), uFlush*0.45 + vein*0.35);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(1.05,0.72,0.66), uFlush*0.45 + vein*0.35);
+        float lum = dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15)); vec3 dyed = uTone * (0.22 + lum*2.3) + vec3(0.05)*smoothstep(0.35, 0.8, lum); // the power colours the skin itself, shading and all
+        diffuseColor.rgb = mix(diffuseColor.rgb, dyed, uTint);`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float cx = abs(n3(vRest*vec3(9.0,13.0,9.0) + vec3(0.0,-uTime*0.12,0.0)) - 0.5), crack = smoothstep(0.045, 0.0, cx) * (0.55 + 0.45*sin(uTime*2.2 + vRest.y*9.0));
+        totalEmissiveRadiance += uGlow * crack * uPulse;`);
   };
   m.customProgramCacheKey = () => 'skin';
   return m;
@@ -81,7 +85,7 @@ function clothMaterial(u: CharacterUniforms, kind: 'shirt' | 'pants' | 'shoes', 
 /** Builds the hero once. Growth is morphing plus scale on one mesh, so he stays the same person at every stage. */
 export function buildCharacter(light = false) {
   const rig = makeRig();
-  const u: CharacterUniforms = { power: { value: 0 }, shirt: { value: 0 }, pants: { value: 0 }, strain: { value: 0 }, shoes: { value: 0 }, flush: { value: 0 } };
+  const u: CharacterUniforms = { power: { value: 0 }, shirt: { value: 0 }, pants: { value: 0 }, strain: { value: 0 }, shoes: { value: 0 }, flush: { value: 0 }, tone: { value: new Color(0x3f7d2c) }, tint: { value: 1 }, glow: { value: new Color(0x9dff5a) }, pulse: { value: 0 }, time: { value: 0 } };
   const t = people.tex, order = people.bones.map((n) => rig.index[n]), skin = skinMaterial(u, t.skin), shirt = clothMaterial(u, 'shirt', 0x5a7fb8), pants = clothMaterial(u, 'pants', 0xffffff), shoes = clothMaterial(u, 'shoes', 0xffffff);
   shirt.map = pants.map = t.cloth; shirt.normalMap = pants.normalMap = t.clothN; shoes.map = t.shoes;
   const hair = new MeshStandardMaterial({ map: t.hair, color: 0x8a6f60, roughness: 0.6, alphaTest: 0.42, side: DoubleSide }), face = new MeshStandardMaterial({ map: t.face, roughness: 0.25, alphaTest: 0.35, side: DoubleSide });
@@ -97,5 +101,5 @@ export function buildCharacter(light = false) {
     s.name = name; if (name === 'face') s.castShadow = false; (isHead ? heads : parts).push(s);
   };
   add('body', skin); add('shirt', shirt); add('pants', pants); add('shoes', shoes); add('head', skin, true); add('hair', hair, true); add('face', face, true);
-  return { rig, uniforms: u, group, parts, heads };
+  return { rig, uniforms: u, group, parts, heads, hair, shirt, pants };
 }

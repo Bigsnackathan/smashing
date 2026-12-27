@@ -23,7 +23,7 @@ export class ObjectInteractionSystem {
   forget(ref: any) { this.hold.forEach((h, i) => { if (h?.ref === ref) this.hold[i] = null; }); }
   releaseClimb() { this.climb = [null, null]; this.g.player.climbing = false; }
 
-  private reach() { return (this.g.vr.active ? 0.34 : 1.25) * this.g.scaling.scale; }
+  private reach() { if (this.g.powers.type === 'purple' && !this.g.vr.active) return 0.01; return (this.g.vr.active ? 0.34 : 1.25) * this.g.scaling.scale; }
 
   private tryGrab(i: number) {
     const { player: p, scaling: s, phys, haptics, bus } = this.g, h = p.hands[i], r = this.reach();
@@ -90,7 +90,7 @@ export class ObjectInteractionSystem {
     const { player: p, scaling: s, input } = this.g;
     this.climbDelta.set(0, 0, 0);
     for (let i = 0; i < 2; i++) {
-      const grip = input.hands[i].grip > (this.gripWas[i] ? 0.35 : 0.6) && p.downed <= 0;
+      const grip = !this.g.menu.open && input.hands[i].grip > (this.gripWas[i] ? 0.35 : 0.6) && p.downed <= 0;
       if (grip && !this.hold[i] && !this.climb[i]) { if (!this.gripWas[i] || (this.g.vr.active && p.hands[i].relVel.length() < 3)) this.tryGrab(i); }
       if (!grip) { if (this.hold[i]) this.release(i); if (this.climb[i]) { this.climb[i] = null; if (!this.climb[1 - i]) { p.climbing = false; p.vel.copy(p.hands[i].vel).multiplyScalar(-1.1).clampLength(0, 14); } } }
       this.gripWas[i] = grip;
@@ -134,11 +134,11 @@ export class ObjectInteractionSystem {
   private rip(i: number, c: { anchor: Vector3; n: Vector3; ref: any }) {
     this.climb[i] = null;
     if (c.ref.type === 'landmark') { this.g.destruct.strike(c.anchor, c.n, 90000 * this.g.scaling.power, true); this.g.haptics.pulse(i, 1, 140); return; }
-    const before = this.g.destruct.debris.length;
+    const before = new Set(this.g.destruct.debris);
     this.g.destruct.damage(c.ref.ref, c.anchor, c.n, 0.55 + this.g.scaling.power * 0.28, true);
     this.g.bus.emit('impact', { p: c.anchor, energy: 40000, material: c.ref.ref.spec.material, byPlayer: true });
     this.g.haptics.pulse(i, 1, 140);
-    const fresh = this.g.destruct.debris.slice(Math.min(before, this.g.destruct.debris.length)).sort((a, b) => b.area - a.area)[0];
+    const fresh = this.g.destruct.debris.filter((q) => !before.has(q)).sort((a, b) => b.area - a.area)[0];
     if (fresh) { fresh.held = true; fresh.body.collider(0).setCollisionGroups(GROUPS.held); this.hold[i] = { kind: 'shard', ref: fresh, body: fresh.body, mass: fresh.mass, local: V(), rot: new Quaternion(), age: 0 }; }
   }
 }

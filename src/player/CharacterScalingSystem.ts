@@ -1,4 +1,6 @@
 import { clamp, lerp } from '../core/util';
+import type { PowerType } from '../core/Settings';
+import { POWERS } from '../powers/Powers';
 
 export const BASE_HEIGHT = 1.7;
 const FT = 0.3048;
@@ -14,6 +16,8 @@ const EYE = 1.585;
 export class CharacterScalingSystem {
   /** Continuous body scale, animated by the transformation. */
   scale = 1;
+  /** Which of the four heroes this is. Only the strong one uses the size stages. */
+  form: PowerType = 'green';
   /** Continuous stage 0..2, used to blend strength and muscle. */
   power = 0;
   /** Adapts the real player to the character: a small scale for standing players, a lift for seated ones. */
@@ -30,12 +34,12 @@ export class CharacterScalingSystem {
   get mass() { return 62 * this.scale ** 3 * (1 + this.power * 0.55); }
   private by(a: number, b: number, c: number) { return this.power < 1 ? lerp(a, b, this.power) : lerp(b, c, this.power - 1); }
   /** Heaviest thing that can be carried, in kg. */
-  get liftLimit() { return this.by(30, 2600, 24000); }
+  get liftLimit() { return this.form === 'green' ? this.by(30, 2600, 24000) : POWERS[this.form].lift; }
   /** Joules delivered by a 6 m/s fist. */
-  get punchEnergy() { return this.by(160, 160000, 1100000); }
+  get punchEnergy() { return this.form === 'green' ? this.by(160, 160000, 1100000) : 160000 * POWERS[this.form].punch; }
   get throwBoost() { return this.by(1, 1.9, 2.9); }
-  get walk() { return this.by(2.3, 5, 6.5); }
-  get run() { return this.by(4.6, 24, 38); }
+  get walk() { return this.form === 'green' ? this.by(2.3, 5, 6.5) : POWERS[this.form].walk; }
+  get run() { return this.form === 'green' ? this.by(4.6, 24, 38) : POWERS[this.form].run; }
   /** Launch speed of a fully charged leap: at stage 2 it clears the bay. */
   get jumpSpeed() { return this.by(4.6, 62, 128); }
 }

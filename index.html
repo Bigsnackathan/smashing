@@ -10,15 +10,21 @@
   :root { --ink:#f5efe4; --hot:#e4572a; --dim:#c3b9a9; }
   * { box-sizing:border-box } html,body { margin:0; height:100%; overflow:hidden; background:#1a1512; color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif }
   canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none }
-  #start { position:fixed; inset:0; overflow:auto; display:grid; align-content:safe end; padding:max(24px,5vh) max(20px,6vw); background:linear-gradient(0deg,rgba(20,14,10,.94) 0%,rgba(20,14,10,.72) 60%,rgba(20,14,10,.2) 100%); transition:opacity .4s }
+  #start { position:fixed; inset:0; overflow:auto; display:grid; align-content:start; padding:max(24px,5vh) max(20px,6vw); background:linear-gradient(90deg,rgba(17,14,13,.95) 0%,rgba(17,14,13,.86) 46%,rgba(17,14,13,0) 74%); transition:opacity .4s }
   #start.off { opacity:0; pointer-events:none; visibility:hidden; transition:opacity .4s, visibility 0s .4s }
-  h1 { margin:0; font-size:clamp(54px,14vw,168px); line-height:.86; font-weight:900; letter-spacing:-.045em; transform:skewX(-7deg); transform-origin:0 100% }
+  h1 { margin:0; font-size:clamp(50px,9vw,120px); line-height:.86; font-weight:900; letter-spacing:-.045em; transform:skewX(-7deg); transform-origin:0 100% }
   #start p { max-width:46ch; margin:18px 0 22px; color:var(--dim); font-size:18px }
   .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
   button { font:700 18px/1 system-ui,sans-serif; padding:17px 26px; min-height:52px; border:0; border-radius:4px; cursor:pointer; background:var(--hot); color:#160b06 } button.alt { background:transparent; color:var(--ink); box-shadow:inset 0 0 0 2px rgba(245,239,228,.55) }
   button:disabled { opacity:.45; cursor:default } button:focus-visible { outline:3px solid #fff; outline-offset:3px }
   #bar { height:4px; width:min(420px,80vw); background:rgba(255,255,255,.16); margin-top:22px } #bar i { display:block; height:100%; width:100%; background:var(--hot); transform-origin:0 0; transform:scaleX(0); transition:transform .25s } #msg { margin-top:8px; color:var(--dim); min-height:1.5em }
   dl { display:grid; grid-template-columns:auto 1fr; gap:3px 18px; margin:24px 0 0; font-size:15px; max-width:760px } dt { color:var(--ink); font-weight:650 } dd { margin:0; color:var(--dim) } details { margin-top:18px } summary { cursor:pointer; font-weight:650 }
+  #powers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; width:min(560px,100%); margin-top:22px }
+  #powers button { display:grid; gap:7px; text-align:left; padding:14px 16px; background:color-mix(in srgb,var(--c) 34%,#17120f); color:var(--ink); font-size:20px; align-content:start } #powers button span { font:400 14px/1.35 system-ui,sans-serif; color:#d9d0c2 } #powers button[aria-checked=true] { background:var(--c); box-shadow:0 0 0 3px #fff } #powers button[aria-checked=true] span { color:#fff }
+  #how { width:min(560px,100%); margin-top:14px } #how dl { margin:0 } #how ul { margin:0 }
+  .sw { display:flex; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap } .sw b { width:84px; font-weight:600; color:var(--dim) } .sw button { width:44px; height:44px; min-height:44px; padding:0; background:var(--c) } .sw button[aria-pressed=true] { box-shadow:0 0 0 3px #17120f,0 0 0 6px #fff }
+  #opts { width:min(560px,100%) } .op { margin-top:14px } .op b { display:block; margin-bottom:7px; color:var(--dim); font-weight:600 } .op .row { gap:8px } .op button { font-size:15px; min-height:44px; padding:0 14px; background:rgba(255,255,255,.12); color:var(--ink) } .op button[aria-pressed=true] { background:var(--ink); color:#17120f } .op small { display:block; margin-top:6px; color:var(--dim) }
+  @media (max-width:760px) { #start { background:rgba(17,14,13,.84) } }
   #hud { position:fixed; inset:0; pointer-events:none; display:none; text-shadow:0 1px 5px rgba(0,0,0,.7) } #hud.on { display:block } #hud .l { position:absolute; left:20px; bottom:18px; width:260px } #h-stage { font-weight:800; font-size:20px }
   .m { height:7px; background:rgba(0,0,0,.4); margin-top:6px } .m i { display:block; height:100%; transform-origin:0 0 } #h-hp { background:#7fb069 } #h-rage { background:var(--hot) } #h-info { position:absolute; right:20px; bottom:18px; font-weight:600; white-space:pre }
   #cross { position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px; border-radius:50%; background:rgba(255,255,255,.85); box-shadow:0 0 0 1px rgba(0,0,0,.4) } .c { position:absolute; left:50%; top:calc(50% + 26px); width:120px; height:4px; margin-left:-60px } #h-charge { display:block; height:100%; background:#fff; transform:scaleX(0) }
@@ -30,19 +36,21 @@
 <div id="hud"><div class="l"><div id="h-stage"></div><div class="m"><i id="h-hp"></i></div><div class="m"><i id="h-rage"></i></div></div><div id="h-info"></div><div id="cross"></div><div class="c"><i id="h-charge"></i></div><div id="h-toast" role="status"></div></div>
 <main id="start">
   <h1>SMASHING</h1>
-  <p>An ordinary kid, a city by the bay, and a temper that turns him into a nine and a half foot wrecking machine. Every wall, car and street reacts.</p>
-  <div class="row"><button id="vr" disabled>Enter VR</button><button id="desk" class="alt" disabled>Play on desktop</button></div>
+  <p>Pick a power. The world is yours to explore, or to flatten.</p>
+  <div class="row go"><button id="vr" disabled>Enter VR</button><button id="desk" class="alt" disabled>Play on desktop</button></div>
   <div id="bar"><i></i></div><div id="msg" role="status">Loading</div>
-  <details><summary>Controls</summary>
+  <section id="powers" role="radiogroup" aria-label="Power"></section>
+  <div id="how"></div>
+  <div id="looks"></div>
+  <details><summary>Police, army and comfort</summary><div id="opts"></div></details>
+  <details><summary>Controls for every hero</summary>
     <dl>
-      <dt>Transform</dt><dd>Hold both triggers (T). Release, then hold again for the next stage.</dd>
       <dt>Punch, slam</dt><dd>Swing your fists for real (click, G)</dd>
-      <dt>Thunder clap</dt><dd>Slap your hands together. Faster slap, bigger blast (hold C, let go)</dd>
       <dt>Grab, throw, climb</dt><dd>Grip buttons (hold right mouse or E)</dd>
       <dt>Move, turn</dt><dd>Left stick, right stick (WASD, mouse)</dd>
-      <dt>Super jump</dt><dd>Hold and release A (Space): leap across the bay</dd>
       <dt>Super speed</dt><dd>Click left stick (Shift)</dd>
       <dt>Slow motion</dt><dd>B (F)</dd>
+      <dt>Menu: hero, travel, fights, settings</dt><dd>Y (Esc)</dd>
       <dt>Recalibrate height</dt><dd>X</dd>
       <dt>Drop a challenge</dt><dd>Y (M)</dd>
       <dt>Outside view</dt><dd>Desktop only (V)</dd>

@@ -75,6 +75,7 @@ export class Effects {
     if (this.bits.length >= max) this.bits.shift();
     this.bits.push({ p, v, q: new Quaternion().random(), w: V((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14), s, life, flat, glass });
   }
+  flame(p: Vector3, size: number) { this.dust(p, 1, size, V(0, 1.7, 0), 'metal', [0xffb347, 0xff7a1f, 0xff4a12, 0x3a3230][Math.floor(Math.random() * 3.4)], 0.9); }
   chips(p: Vector3, v: Vector3, n: number, size: number, mat: Mat, spread = 0.3) {
     n = Math.round(n * this.g.perf.particleScale);
     for (let i = 0; i < n; i++) this.bit(p.clone().add(V((Math.random() - 0.5) * spread, Math.random() * 0.1, (Math.random() - 0.5) * spread)), v.clone().multiplyScalar(0.6 + Math.random() * 0.6).add(V((Math.random() - 0.5) * 4, Math.random() * 2.5, (Math.random() - 0.5) * 4)), size * (0.6 + Math.random()), CHIP[mat], false, 4 + Math.random() * 5);

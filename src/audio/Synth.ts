@@ -39,6 +39,15 @@ export function makeSounds(ctx: BaseAudioContext): Record<string, AudioBuffer> {
   { const a = new LP(sr); make('zap', 0.34, (t, n) => Math.sin(TAU * (1500 * t - 1900 * t * t)) * exp(t, 11) * 0.7 + a.f(n(), 5000) * exp(t, 30), 0.55); }
   { const a = new BP(sr); make('slow', 1.1, (t, n) => Math.sin(TAU * (240 * t - 92 * t * t)) * exp(t, 2) * 0.7 + a.f(n(), 1500 * exp(t, 2), 2) * exp(t, 3) * 0.5, 0.55); }
   { make('chime', 0.9, (t) => [880, 1318, 1760].reduce((s, f, i) => s + (t > i * 0.07 ? Math.sin(TAU * f * t) * exp(t - i * 0.07, 5) : 0), 0), 0.4); }
+  // The four powers
+  { const a = new LP(sr), b = new BP(sr); make('fireball', 0.9, (t, n) => { const w = n(); return sat(a.f(w, 300 + 2600 * exp(t, 6)) * Math.min(1, t * 40) * exp(t, 4) * 3 + b.f(w, 700 * exp(t, 2), 1.5) * exp(t, 5) + Math.sin(TAU * (90 * t - 40 * t * t)) * exp(t, 8)); }); }
+  { const a = new LP(sr), b = new LP(sr); make('fwoosh', 1.6, (t, n) => { const w = n(); return sat((a.f(w, 200 + 3200 * Math.sin(Math.min(1, t * 2.2) * 1.57) * exp(t, 1.6)) * 3 + b.f(w, 90) * 4) * Math.min(1, t * 9) * exp(t, 2.3)); }); }
+  { const a = new BP(sr), g = grains(50, 0.4, 120); make('bolt', 0.7, (t, n) => sat(n() * exp(t, 34) * 2.4 + a.f(n(), 3600 * exp(t, 3) + 500, 1) * exp(t, 9) * 2 + g(t, () => n()) * 0.8 + Math.sin(TAU * 118 * t) * exp(t, 8) * 0.8)); }
+  { const a = new LP(sr), b = new LP(sr); make('thunder', 4.5, (t, n) => { const w = n(), r = 0.6 + 0.4 * Math.sin(t * 7) * Math.sin(t * 3.1); return sat(w * exp(t, 28) * 2.4 + a.f(w, 2600 * exp(t, 5) + 140) * exp(t, 1.5) * 3 * r + b.f(w, 70) * exp(t, 0.8) * 7 * r); }); }
+  { const S = [523, 784, 1175, 1568]; make('arcane', 0.45, (t) => S.reduce((s, f, i) => s + Math.sin(TAU * f * (1 + 0.6 * t) * t + 2.5 * Math.sin(TAU * f * 1.41 * t) * exp(t, 9)) * exp(t, 9 + i * 3) * 0.4, 0), 0.5); }
+  { make('arcaneHit', 0.6, (t, n) => sat(Math.sin(TAU * (660 * t - 500 * t * t) + 4 * Math.sin(TAU * 233 * t) * exp(t, 6)) * exp(t, 8) + n() * exp(t, 40)), 0.6); }
+  { make('field', 1.1, (t) => sat([110, 165, 222, 331].reduce((s, f, i) => s + Math.sin(TAU * f * t + 1.8 * Math.sin(TAU * f * 2.01 * t) * exp(t, 3)) * exp(t, 3 + i) * 0.7, 0)), 0.8); }
+  { make('blink', 0.55, (t, n) => sat(Math.sin(TAU * (1800 * t - 2600 * t * t)) * Math.sin((t / 0.55) * Math.PI) + n() * 0.2 * exp(t, 12)), 0.45); }
   // Loops: crossfaded so the seam is silent
   const loop = (name: string, dur: number, f: F, peak: number) => { make(name, dur + 0.5, f, peak); const s = out[name].getChannelData(0), L = Math.floor(dur * sr), X = s.length - L, b = ctx.createBuffer(1, L, sr), d = b.getChannelData(0); for (let i = 0; i < L; i++) d[i] = i < X ? s[i] * (i / X) + s[L + i] * (1 - i / X) : s[i]; out[name] = b; };
   { const a = new LP(sr), b = new BP(sr); loop('wind', 3, (t, n) => { const w = n(); return a.f(w, 480 + 200 * Math.sin(t * 2.1)) * 1.4 + b.f(w, 900 + 320 * Math.sin(t * 3.4), 2) * 0.5; }, 0.7); }
@@ -46,6 +55,9 @@ export function makeSounds(ctx: BaseAudioContext): Record<string, AudioBuffer> {
   { const a = new LP(sr); loop('engine', 1, (t, n) => { const f = 46; return a.f(sat((((f * t) % 1) * 2 - 1) * 1.6 + (((f * 1.5 * t) % 1) * 2 - 1) * 0.6 + n() * 0.35), 420); }, 0.6); }
   { let ph = 0; loop('siren', 4, (t) => { ph += (TAU * (760 + 330 * Math.sin(TAU * 0.5 * t))) / sr; return sat(Math.sin(ph) * 1.6); }, 0.45); }
   { const a = new LP(sr); loop('rumble', 3, (t, n) => a.f(n(), 85) * (1 + 0.3 * Math.sin(t * 6)), 0.9); }
+  { const a = new LP(sr), b = new BP(sr); loop('flame', 2, (t, n) => { const w = n(), c = 0.7 + 0.3 * Math.sin(t * 23) * Math.sin(t * 9.4); return a.f(w, 700) * 2.2 * c + b.f(w, 1900, 1.2) * 0.35 * c; }, 0.8); }
+  { const a = new BP(sr); let g = 0; loop('arc', 1.5, (t, n) => { g *= 0.9985; if (Math.abs(n()) > 0.9985) g = 1; return sat((((118 * t) % 1) * 2 - 1) * 0.3 + a.f(n(), 4200, 1) * (0.5 + g * 3)); }, 0.6); }
+  loop('hum', 2, (t) => Math.sin(TAU * 98 * t) * 0.6 + Math.sin(TAU * 147 * t + Math.sin(TAU * 4 * t)) * 0.4 + Math.sin(TAU * 294 * t) * 0.15 * (1 + Math.sin(TAU * 3 * t)), 0.5);
   return out;
 }
 export function makeImpulse(ctx: BaseAudioContext) {

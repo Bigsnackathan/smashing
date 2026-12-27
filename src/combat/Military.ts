@@ -5,12 +5,12 @@ import { G } from '../physics/PhysicsSystem';
 import type { Prop } from '../city/PropSystem';
 import { BASE } from '../world/Terrain';
 
-export interface Unit { kind: 'tank' | 'heli'; body: Prop; top: Prop; yaw: number; aim: number; v: number; cool: number; burst: number; t: number; side: number; home: boolean; alt: number; vel: Vector3; dead: boolean; gun: number }
+export interface Unit { kind: 'tank' | 'heli'; body: Prop; top: Prop; yaw: number; aim: number; v: number; cool: number; burst: number; t: number; side: number; home: boolean; alt: number; vel: Vector3; dead: boolean; gun: number; leaving?: boolean }
 interface Shell { p: Vector3; v: Vector3; r: number; dmg: number; age: number; mine: boolean; rocket: boolean }
 
-/** Tanks and helicopters: they guard the desert base and get called in when a city block too many comes down. */
+/** Tanks and helicopters: they guard the desert base, and the response system calls them in at its highest levels. */
 export class Military {
-  readonly units: Unit[] = []; readonly shells: Shell[] = []; private wave = 20; private base = 0; downed = 0;
+  readonly units: Unit[] = []; readonly shells: Shell[] = []; private base = 0; downed = 0;
   constructor(private g: Game) {}
 
   spawn(kind: Unit['kind'], x: number, z: number, home = false): Unit {
@@ -46,10 +46,10 @@ export class Military {
       const u = this.units[i], b = u.body; if (u.dead) { if (b.gone || b.pos.distanceTo(p.pos) > 260) { this.units.splice(i, 1); } continue; }
       if (b.gone || !b.driven) { this.lose(u); continue; }
       u.t += dt; u.cool -= dt; const to = mid.clone().sub(b.pos), flat = Math.hypot(to.x, to.z), bear = Math.atan2(-to.x, -to.z);
-      if (flat > (u.home ? 420 : 300)) { g.props.remove(b); if (!u.top.gone) g.props.remove(u.top); this.units.splice(i, 1); continue; }
-      const seen = flat < 130 && p.downed <= 0;
+      if (u.leaving) u.gun = 0, u.burst += dt; if (flat > (u.home ? 420 : u.leaving ? 170 : 300) || (u.leaving && u.burst > 14 && flat > 45 && to.dot(p.gaze) > 0)) { g.props.remove(b); if (!u.top.gone) g.props.remove(u.top); this.units.splice(i, 1); continue; }
+      const seen = flat < 130 && p.downed <= 0 && !u.leaving;
       if (u.kind === 'tank') {
-        const want = flat > 46 ? 1 : flat < 20 ? -0.8 : 0; let turn = wrapAngle(bear + (want === 0 ? u.side * 1.2 : 0) - u.yaw), f = V(-Math.sin(u.yaw), 0, -Math.cos(u.yaw));
+        const want = u.leaving ? -1 : flat > 46 ? 1 : flat < 20 ? -0.8 : 0; let turn = wrapAngle(bear + (want === 0 ? u.side * 1.2 : 0) - u.yaw), f = V(-Math.sin(u.yaw), 0, -Math.cos(u.yaw));
         const o = b.pos.clone().setY(b.pos.y + 0.7), fw = f.clone().multiplyScalar(want < 0 ? -1 : 1), wall = g.phys.ray(o, fw, 7.5, G.STATIC); if (wall && wall.owner?.type !== 'ground') { turn = u.side * 1.4; }
         u.yaw += clamp(turn, -1, 1) * dt * 0.75; const go = wall && wall.owner?.type !== 'ground' && wall.t < 4.6 ? -1.5 * Math.sign(want || 1) : (want || 0.25) * 8.5 * Math.max(0.15, Math.cos(want ? turn : 0)); u.v += (go - u.v) * damp(1.6, dt);
         f = V(-Math.sin(u.yaw), 0, -Math.cos(u.yaw)); const x = b.pos.x + f.x * u.v * dt, z = b.pos.z + f.z * u.v * dt, gy = g.ground.heightAt(x, z); u.vel.copy(f).multiplyScalar(u.v);
@@ -58,7 +58,7 @@ export class Military {
         if (seen && u.cool < 0 && Math.abs(wrapAngle(bear - u.aim)) < 0.05) { u.cool = 4 + Math.random() * 2.5; u.gun = 0.4; const m = this.muzzle(u), T = mid.clone().addScaledVector(p.vel, clamp(flat / 75, 0, 1) * 0.8), d = T.sub(m), t = d.length() / 75; this.fire(m, d.divideScalar(t).add(V(0, 4.5 * t, 0)), 5, 30, false); }
       } else {
         // Circle, bank, dive in for a run, climb away
-        const R = 34 + Math.sin(u.t * 0.5) * 12, a = Math.atan2(b.pos.z - p.pos.z, b.pos.x - p.pos.x) + u.side * 0.5, floor = g.ground.heightAt(b.pos.x, b.pos.z), T = V(p.pos.x + Math.cos(a) * R, Math.max(floor + 14, p.pos.y + 15 + Math.sin(u.t * 0.7) * 6), p.pos.z + Math.sin(a) * R), acc = T.sub(b.pos).clampLength(0, 22).sub(u.vel).clampLength(0, 15);
+        const R = u.leaving ? 400 : 34 + Math.sin(u.t * 0.5) * 12, a = Math.atan2(b.pos.z - p.pos.z, b.pos.x - p.pos.x) + (u.leaving ? 0 : u.side * 0.5), floor = g.ground.heightAt(b.pos.x, b.pos.z), T = V(p.pos.x + Math.cos(a) * R, Math.max(floor + 14, p.pos.y + 15 + Math.sin(u.t * 0.7) * 6), p.pos.z + Math.sin(a) * R), acc = T.sub(b.pos).clampLength(0, 22).sub(u.vel).clampLength(0, 15);
         const f0 = u.vel.clone().setY(0), l = f0.length(); if (l > 3) { const h = g.phys.ray(b.pos, f0.divideScalar(l), 24, G.STATIC); if (h) acc.y += 26 * (1 - h.t / 24); }
         u.vel.addScaledVector(acc, dt); b.pos.addScaledVector(u.vel, dt); u.yaw += wrapAngle(bear - u.yaw) * damp(2, dt); u.aim = u.yaw;
         const loc = u.vel.clone().applyAxisAngle(UP, -u.yaw), q = new Quaternion().setFromAxisAngle(UP, u.yaw).multiply(new Quaternion().setFromAxisAngle(V(1, 0, 0), clamp(loc.z * 0.022, -0.35, 0.3))).multiply(new Quaternion().setFromAxisAngle(V(0, 0, 1), clamp(-loc.x * 0.028, -0.5, 0.5))); b.quat.slerp(q, damp(4, dt));
@@ -78,9 +78,8 @@ export class Military {
     }
   }
   private director(dt: number) {
-    const { g } = this, p = g.player.pos, inBase = Math.hypot(p.x - BASE.x, p.z - BASE.z) < 230 && p.x > 560; this.base -= dt; this.wave -= dt; if (g.scaling.power < 0.5) return;
+    const { g } = this, p = g.player.pos, inBase = Math.hypot(p.x - BASE.x, p.z - BASE.z) < 230 && p.x > 560; this.base -= dt; if (g.response.peaceful || g.response.baseAlert <= 0) return;
     const lim = g.perf.tier ? 6 : 4;
     if (inBase && this.base <= 0 && this.alive === 0) { this.base = 75; for (const [x, z] of [[-70, 30], [-40, -60], [10, 86]]) if (this.alive < lim - 1) this.spawn('tank', BASE.x + x, BASE.z + z, true); this.spawn('heli', BASE.x + 60, BASE.z - 40, true); if (g.perf.tier) this.spawn('heli', BASE.x + 70, BASE.z + 60, true); g.bus.emit('toast', { text: 'THE BASE IS AWAKE', sub: 'Clap shells back at them' }); return; }
-    if (!inBase && g.combat.heat > 1.5 && this.wave <= 0 && this.alive < lim - 2) { this.wave = 45; const a = Math.random() * 6.28, q = g.streetSpot(p.x + Math.cos(a) * 75, p.z + Math.sin(a) * 75); if (q.y > -1) this.spawn('tank', q.x, q.z); this.spawn('heli', p.x - Math.cos(a) * 110, p.z - Math.sin(a) * 110); g.bus.emit('toast', { text: 'ARMY INBOUND', sub: 'Tank and helicopter' }); }
   }
 }

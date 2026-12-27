@@ -35,7 +35,7 @@ export class AudioSystem {
       const l = this.loops[n]; if (l) { l.src.stop(); this.loops[n] = this.loop(n, l.gain.gain.value, !!l.pan); }
       if (n === 'forest' || n === 'waves') this.loops[n] = this.loop(n, 0); if (n === 'rotor' || n === 'tank') this.loops[n] = this.loop(n, 0, true);
     });
-    this.loops.siren = this.loop('siren', 0, true); for (let i = 0; i < 3; i++) this.loops['engine' + i] = this.loop('engine', 0, true);
+    this.loops.siren = this.loop('siren', 0, true); for (const n of ['flame', 'arc', 'hum']) this.loops[n] = this.loop(n, 0); for (let i = 0; i < 3; i++) this.loops['engine' + i] = this.loop('engine', 0, true);
   }
   private loop(n: string, v: number, pos = false): Loop {
     const c = this.ctx!, src = c.createBufferSource(), gain = c.createGain(); src.buffer = this.snd[n][0]; src.loop = true; gain.gain.value = v; src.connect(gain);
@@ -85,7 +85,7 @@ export class AudioSystem {
     bus.on('enemyHit', (e) => { P('thud', e.p, clamp(0.35 + e.energy * 0.04, 0, 1.1), 1.2 - Math.min(0.4, e.energy * 0.015)); P('grunt', e.p, 0.55, e.kind === 'brute' ? 0.7 : 1.05, 0.15); });
     bus.on('enemyShout', (e) => P('shout', e.p, 0.8, e.pitch, 0.2)); bus.on('enemyShot', (e) => P('zap', e.p, 0.7)); bus.on('scream', (e) => P('scream', e.p, 0.5, 0.85 + Math.random() * 0.4, 0.35));
     bus.on('playerHurt', (e) => { if (e.amount > 0.5) P('grunt', null, 0.7, 1.2); this.g.haptics.pulse('both', clamp(0.25 + e.amount * 0.03, 0, 1), 110); });
-    bus.on('hydrant', (e) => P('whoosh', e.p, 0.9, 0.5)); bus.on('toast', () => P('chime', null, 0.35, 1, 0.5));
+    bus.on('power', (e) => { const S: Record<string, [string, number, number]> = { fireball: ['fireball', 0.9, 1], fwoosh: ['fwoosh', 1.1, 1], bolt: ['bolt', 0.9, 1], thunder: ['thunder', 1.5, 1], takeoff: ['launch', 0.9, 1.1], boom: ['explosion', 1, 1.5], float: ['field', 0.5, 1.3], arcane: ['arcane', 0.45, 1], arcaneHit: ['arcaneHit', 0.6, 1], field: ['field', 1, 0.9], block: ['field', 0.8, 1.6], grip: ['field', 0.6, 0.7], blink: ['blink', 0.6, 1], well: ['field', 1.3, 0.5] }, k = S[e.kind]; if (k) P(k[0], e.p, k[1], k[2]); }); bus.on('hydrant', (e) => P('whoosh', e.p, 0.9, 0.5)); bus.on('toast', () => P('chime', null, 0.35, 1, 0.5));
   }
 
   private f = V(); private u = V();
@@ -100,6 +100,7 @@ export class AudioSystem {
     const near = [...traffic.cars].sort((a, b) => a.prop.pos.distanceToSquared(p.eye) - b.prop.pos.distanceToSquared(p.eye));
     for (let i = 0; i < 3; i++) { const q = near[i]; if (q) { at('engine' + i, q.prop.pos); to('engine' + i, 0.3, 0.8 + q.v * 0.06); } else to('engine' + i, 0); }
     for (const [k, n, v] of [['heli', 'rotor', 0.9], ['tank', 'tank', 0.7]] as const) { const u = this.g.military.units.filter((x) => !x.dead && x.kind === k).sort((a, b) => a.body.pos.distanceToSquared(p.eye) - b.body.pos.distanceToSquared(p.eye))[0]; if (u) { at(n, u.body.pos); to(n, v, k === 'tank' ? 0.85 + Math.abs(u.v) * 0.05 : 1); } else to(n, 0); }
-    const s = near.find((q) => q.service); if (s) { at('siren', s.prop.pos); to('siren', s.parked > 6 ? 0 : 0.5); } else to('siren', 0);
+    { const L = this.g.powers.loud; to('flame', L.flame * 0.7 + L.jet * 0.8, 1 - L.jet * 0.25); to('arc', L.arc * 0.45); to('hum', L.hum * 0.4); }
+    const rp = this.g.response; const s = near.find((q) => q.service); if (s) { at('siren', s.prop.pos); to('siren', s.parked > 6 ? 0 : 0.5); } else if (rp.siren) { at('siren', rp.siren); to('siren', 0.45); } else to('siren', 0);
   }
 }

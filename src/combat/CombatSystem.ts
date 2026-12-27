@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments, Quaternion, Vector3 } from 'three';
+import { AdditiveBlending, BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { V, clamp, lerp, smooth, type Mat } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
@@ -16,7 +16,7 @@ export class CombatSystem {
   readonly missiles: { prop: Prop; age: number; dmg: number }[] = [];
   private lines: LineSegments; private linePts: number[] = []; private tracers: { a: Vector3; b: Vector3; t: number }[] = [];
   private camps: Camp[] = [];
-  heat = 0; private wave = 6; kos = 0;
+  kos = 0; private shields: InstancedMesh; private tubes: InstancedMesh;
   maxEnemies = 12;
 
   constructor(private g: Game) {
@@ -24,11 +24,12 @@ export class CombatSystem {
     this.crowd = new HumanoidRenderer(g.perf.people + 30, lo ? 5 : 9, lo ? 9 : 15, !lo); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 4 : 8;
     const lg = new BufferGeometry(); lg.setAttribute('position', new Float32BufferAttribute(new Float32Array(240), 3)); lg.setDrawRange(0, 0);
     this.lines = new LineSegments(lg, new LineBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false })); this.lines.frustumCulled = false;
-    g.render.scene.add(...this.crowd.meshes, this.lines);
+    this.shields = new InstancedMesh(new BoxGeometry(0.62, 1.15, 0.035), new MeshStandardMaterial({ color: 0x9fb4c0, roughness: 0.18, metalness: 0.5, transparent: true, opacity: 0.72 }), 10); this.tubes = new InstancedMesh(new CylinderGeometry(0.075, 0.075, 1.25, 10).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: 0x3c4232, roughness: 0.6, metalness: 0.4 }), 10); for (const m of [this.shields, this.tubes]) { m.frustumCulled = false; m.count = 0; }
+    g.render.scene.add(...this.crowd.meshes, this.lines, this.shields, this.tubes);
     g.bus.on('shock', (e) => { if (e.power > 1.5) this.alarm(e.p, e.r * 5); });
-    g.bus.on('impact', (e) => { if (e.byPlayer && e.energy > 5000) { this.alarm(e.p, 32); this.heat += 0.006; } });
-    g.bus.on('collapse', (e) => { this.alarm(e.p, 110); if (e.byPlayer) this.heat += 0.45; });
-    g.bus.on('explosion', (e) => { this.alarm(e.p, 80); this.heat += 0.1; });
+    g.bus.on('impact', (e) => { if (e.byPlayer && e.energy > 5000) { this.alarm(e.p, 32); } });
+    g.bus.on('collapse', (e) => { this.alarm(e.p, 110); });
+    g.bus.on('explosion', (e) => { this.alarm(e.p, 80); });
   }
   init() {
     const c = (x: number, z: number, ...kinds: NpcKind[]) => this.camps.push({ p: V(x, 0, z), kinds, active: false, cool: 0 });
@@ -57,10 +58,10 @@ export class CombatSystem {
       const v = h.relVel, sp = v.length() / s.rigScale; // speed of the real arm
       if (this.cool[i] > 0 || sp < 1.7) continue;
       const total = h.world.clone().sub(h.prev), len = total.length(); if (len < 1e-4) continue;
-      const dir = v.clone().normalize(), r = h.radius * 1.15; if (s.power > 0.5 && sp > 3 && this.gust[i] <= 0 && dir.dot(p.gaze) > 0.35) { this.gust[i] = 0.32; this.airPunch(h.world, dir, clamp(sp / 6, 0.5, 1.5)); }
+      const dir = v.clone().normalize(), r = h.radius * 1.15, hay = this.g.powers.haymaker[i]; if (s.power > 0.5 && sp > 3 && this.gust[i] <= 0 && dir.dot(p.gaze) > 0.35) { this.gust[i] = 0.32; this.airPunch(h.world, dir, clamp(sp / 6, 0.5, 1.5) * (1 + hay * 0.8)); if (hay > 0.5) { this.g.powers.haymaker[i] = 0; this.g.clap.gust(h.world.clone(), dir, 0.25 + hay * 0.4); } }
       const hit = phys.sweep(h.prev, total.clone().divideScalar(len), r, len + 0.03 * s.scale, G.STATIC | G.PROP | G.NPC | G.RAGDOLL | G.DEBRIS);
       if (!hit?.owner || hit.owner.type === 'player') continue;
-      const at = h.prev.clone().addScaledVector(total, Math.min(1, hit.t / len)).addScaledVector(dir, r), k = clamp(sp / 6, 0.3, 1.6);
+      const at = h.prev.clone().addScaledVector(total, Math.min(1, hit.t / len)).addScaledVector(dir, r), k = clamp(sp / 6, 0.3, 1.6) * (1 + hay * 0.9);
       const run = Math.max(0, p.vel.dot(dir)) / 30;
       const E = s.punchEnergy * k * k * transform.rageBoost * (1 + run), o = hit.owner;
       let mat: Mat = 'flesh';
@@ -108,7 +109,9 @@ export class CombatSystem {
   /** dv is the speed the hit would give an average adult. */
   struck(n: Npc, dir: Vector3, dv: number, at: Vector3, byPlayer: boolean) {
     if (n.state === 'ko' && !n.ragdoll) return;
-    const eff = dv * KINDS[n.kind].resist; n.byPlayer = byPlayer; n.aware = 1;
+    // A riot shield turns a frontal blow aside until something heavy enough comes along
+    const front = n.kind === 'shield' && !n.down && n.shocked <= 0 && dir.x * Math.sin(n.yaw) + dir.z * Math.cos(n.yaw) > 0.35 && dv < 24; if (front) { this.g.fx.chips(at, dir.clone().multiplyScalar(-3), 5, 0.05, 'metal'); this.g.bus.emit('impact', { p: at.clone(), energy: 3000, material: 'metal', byPlayer: false }); }
+    const eff = dv * KINDS[n.kind].resist * (front ? 0.3 : 1); n.byPlayer = byPlayer; n.aware = 1;
     n.hp -= eff * (n.hostile ? 5.2 : 1.5);
     const ko = n.hp <= 0 && n.hostile;
     this.g.bus.emit('enemyHit', { p: at.clone(), energy: eff, ko: ko && n.state !== 'ko', kind: n.kind });
@@ -159,9 +162,10 @@ export class CombatSystem {
   private muzzle(n: Npc) { return V(0.42 * n.scale, 0, 0).applyQuaternion(n.pose.q[PART.foreR]).add(n.pose.p[PART.foreR]); }
   shoot(n: Npc) {
     const { player: p, scaling: s, phys } = this.g, a = this.muzzle(n), t = p.pos.clone().setY(p.pos.y + s.height * 0.6).add(V((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.7).multiplyScalar(1 + p.vel.length() * 0.12)), d = t.clone().sub(a), l = d.length(); d.divideScalar(l);
+    if (n.kind === 'trooper') { this.g.military.fire(a, d.multiplyScalar(30), 3.2, KINDS.trooper.damage, true); return; }
     const h = phys.ray(a, d, 60, G.STATIC | G.PROP), end = h ? h.t : 60; this.g.bus.emit('enemyShot', { p: a });
     const b = a.clone().addScaledVector(d, Math.min(end, l + 20)); this.tracers.push({ a, b, t: 0.09 });
-    if (end > l - s.radius && t.distanceTo(p.pos.clone().setY(t.y)) < s.radius + 0.1) p.hurt(KINDS.gunner.damage, d);
+    if (end > l - s.radius && t.distanceTo(p.pos.clone().setY(t.y)) < s.radius + 0.1) p.hurt(KINDS[n.kind].damage, d);
     else if (h) { this.g.fx.chips(b, d.clone().multiplyScalar(-2), 4, 0.05, 'concrete'); if (h.owner?.type === 'prop') this.g.props.hit(h.owner.ref, b, d, 900, false); else if (h.owner?.type === 'structure' || h.owner?.type === 'landmark') this.g.destruct.strike(b, d, 220, false); }
   }
 
@@ -172,6 +176,7 @@ export class CombatSystem {
     const { player: p, ragdolls } = this.g;
     this.linePts.length = 0; this.director(dt); ragdolls.update();
     for (const n of [...this.npcs]) {
+      n.shocked = Math.max(0, n.shocked - dt); if (n.burn > 0) this.scorch(n, dt);
       const d = n.pos.distanceTo(p.pos); n.far = d > 45;
       if (n.ragdoll) { const c = n.pose.p[0]; n.pos.set(c.x, c.y - 0.2, c.z); }
       if (n.state === 'ragdoll') {
@@ -186,7 +191,7 @@ export class CombatSystem {
         if (n.t > n.blend) { n.from = null; if (n.hostile) { n.go('chase'); n.cool = 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
       } else { if (n.hostile) this.g.ai.update(n, dt); else this.g.people.think(n, dt, d); poseNpc(n, dt); }
       this.bodyOf(n, d);
-      if (n.gone || (n.hostile && d > 170)) { ragdolls.stop(n); if (n.body) this.g.phys.removeBody(n.body); this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
+      if (n.gone || (n.hostile && d > 240)) { ragdolls.stop(n); if (n.body) this.g.phys.removeBody(n.body); this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
     }
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i]; m.age += dt; const q = m.prop.pos, s = this.g.scaling;
@@ -198,7 +203,15 @@ export class CombatSystem {
     this.crowd.begin(); this.order.length = 0;
     const f = p.gaze; for (const q of this.npcs) { const dx = q.pos.x - p.eye.x, dz = q.pos.z - p.eye.z; if (dx * f.x + dz * f.z < -8 && !p.thirdPerson) continue; this.order.push([Math.hypot(dx, dz), q]); }
     this.order.sort((a, b) => a[0] - b[0]); for (const [d, q] of this.order) this.crowd.push(q.pose, q.scale, q.look, d);
-    this.crowd.end();
+    this.crowd.end(); let sh = 0, tu = 0;
+    for (const [, q] of this.order) if (!q.down && q.kind === 'shield' && sh < 10) { const o = V(0, 0, -0.42 * q.scale).applyAxisAngle(V(0, 1, 0), q.yaw); this.shields.setMatrixAt(sh++, this.mt.compose(q.pose.p[1].clone().add(o).setY(q.pos.y + 0.95 * q.scale), this.tq.setFromAxisAngle(V(0, 1, 0), q.yaw), this.ts.setScalar(q.scale))); } else if (!q.down && q.kind === 'trooper' && tu < 10) { const o = V(0.24, 0.42, -0.1).multiplyScalar(q.scale).applyAxisAngle(V(0, 1, 0), q.yaw); this.tubes.setMatrixAt(tu++, this.mt.compose(q.pose.p[1].clone().add(o), this.tq.setFromAxisAngle(V(0, 1, 0), q.yaw), this.ts.setScalar(q.scale))); }
+    this.shields.count = sh; this.tubes.count = tu; this.shields.instanceMatrix.needsUpdate = this.tubes.instanceMatrix.needsUpdate = true;
+  }
+  private mt = new Matrix4(); private tq = new Quaternion(); private ts = V();
+  /** Flames eat at whoever is on fire. Civilians beat them out and only get a fright. */
+  private scorch(n: Npc, dt: number) {
+    n.burn -= dt; if (Math.random() < dt * 14) this.g.fx.flame(n.pose.p[1].clone().add(V((Math.random() - 0.5) * 0.4, Math.random() * 0.5, (Math.random() - 0.5) * 0.4)), 0.5);
+    if (n.hostile && n.state !== 'ko') { n.hp -= dt * 13; if (n.hp <= 0 && !n.ko) { n.byPlayer = true; this.struck(n, V(0, 1, 0), 2, n.pose.p[1], true); } }
   }
   /** Standing people near the player get a capsule so fists, cars and debris can touch them. */
   private bodyOf(n: Npc, d: number) {
@@ -207,20 +220,14 @@ export class CombatSystem {
     else if (!need && n.body) { this.g.phys.removeBody(n.body); n.body = null; }
     n.body?.setNextKinematicTranslation({ x: n.pos.x, y: n.pos.y + 0.86 * n.scale, z: n.pos.z });
   }
-  /** Gang camps wake up when approached; heavy destruction brings response squads. */
+  /** Gang camps wake up when approached; everyone else comes through the response system. */
   private director(dt: number) {
-    const p = this.g.player.pos; this.heat = Math.max(0, Math.min(3, this.heat - dt * 0.012));
+    const p = this.g.player.pos; if (this.g.response.peaceful) return;
     this.camps.forEach((c, i) => {
       const d = c.p.distanceTo(p), mine = this.npcs.filter((n) => n.squad === i && n.state !== 'ko');
       if (c.active && !mine.length) { c.active = false; c.cool = 80; }
       if (!c.active) { c.cool -= dt; if (d < 75 && d > 18 && c.cool <= 0 && this.hostiles.length + c.kinds.length <= this.maxEnemies + 2) { c.active = true; c.kinds.forEach((k, j) => this.spawn(k, c.p.x + Math.cos(j * 1.7) * 2.6, c.p.z + Math.sin(j * 1.7) * 2.6, i)); } }
     });
-    this.wave -= dt;
-    if (this.heat > 0.5 && this.wave < 0 && this.hostiles.length < this.maxEnemies - 2 && this.g.scaling.power > 0.5) {
-      this.wave = 26 - this.heat * 5; const a = Math.random() * 6.28, k: NpcKind[] = this.heat > 1.6 ? ['gunner', 'gunner', 'brute', 'brute'] : ['gunner', 'thug', 'runner', 'brute'];
-      const s = this.g.streetSpot(p.x + Math.cos(a) * 42, p.z + Math.sin(a) * 42); k.forEach((x, j) => { const n = this.spawn(x, s.x + (j - 1.5) * 1.6, s.z + (j % 2) * 1.5); n.aware = 1; });
-      this.g.bus.emit('toast', { text: 'BLACKLINE SQUAD INBOUND', sub: 'They want you contained' });
-    }
   }
 }
-void Quaternion;
+

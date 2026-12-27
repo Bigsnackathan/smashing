@@ -38,6 +38,7 @@ export class TransformationSystem {
   update(raw: number) {
     const { input, haptics, scaling: sc, bus, player: p } = this.g;
     this.rage = Math.max(0, this.rage - raw * 0.012);
+    if (!this.g.powers.green) { this.hold = 0; return; }
     if (!this.seq) {
       if (!input.bothTriggers) { this.armed = true; this.hold = Math.max(0, this.hold - raw * 3); }
       else if (this.armed && p.downed <= 0) {

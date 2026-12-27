@@ -16,7 +16,7 @@ export class SuperSpeedSystem {
   }
   update(dt: number) {
     const { input, scaling, bus, player } = this.g;
-    if (input.sprint) { this.on = !this.on; if (scaling.power > 0.5) bus.emit('speed', { on: this.on }); this.g.haptics.pulse(0, 0.4, 60); }
+    if (input.sprint && !this.g.powers.ownsSprint) { this.on = !this.on; if (scaling.power > 0.5) bus.emit('speed', { on: this.on }); this.g.haptics.pulse(0, 0.4, 60); }
     if (this.on && input.move.x === 0 && input.move.y === 0 && this.speed < 1.5 && player.grounded) this.on = false;
     const v = this.speed;
     if (v < 13 || scaling.power < 0.5) return;

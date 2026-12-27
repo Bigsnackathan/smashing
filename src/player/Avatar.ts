@@ -3,6 +3,8 @@ import type { Game } from '../core/Game';
 import { UP, V, clamp, damp, lerp, wrapAngle } from '../core/util';
 import { J, buildCharacter } from './CharacterModel';
 
+import { HAIRS, PANTS, SHIRTS } from '../powers/Powers';
+
 /** Two-bone solve: returns the middle joint, bent toward the pole. */
 export function solveJoint(a: Vector3, t: Vector3, l1: number, l2: number, pole: Vector3, out: Vector3) {
   const d = t.clone().sub(a), len = clamp(d.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3); d.normalize();
@@ -16,7 +18,7 @@ export class Avatar {
   readonly group = new Group();
   private c: ReturnType<typeof buildCharacter>;
   private b: Record<string, Bone>;
-  private bodyYaw = 0; private phase = 0; private crouch = 1; private lean = 0; private tuck = 0; private breath = 0; private impact = 0; private twist = 0;
+  private bodyYaw = 0; private phase = 0; private crouch = 1; private lean = 0; private tuck = 0; private prone = 0; private breath = 0; private impact = 0; private twist = 0;
   private fist = [0, 0];
   readonly HEAD_LAYER = 5;
   mirror: { plane: { z: number; x0: number; x1: number }; root: Group } | null = null;
@@ -53,7 +55,8 @@ export class Avatar {
     const u = this.c.uniforms;
     u.power.value = s.power; u.shirt.value = t.shirtTear; u.pants.value = t.pantsTear; u.strain.value = t.strain; u.shoes.value = s.power > 1.55 || t.pantsTear > 0.6 ? 1 : 0;
     u.flush.value += ((t.busy ? 0.9 : t.rage * 0.35) - u.flush.value) * damp(3, dt);
-    const muscle = clamp(s.power * 0.52 + (s.power > 1 ? (s.power - 1) * -0.04 : 0), 0, 1) + t.strain * 0.07 * Math.min(1, s.power + 0.2);
+    const P = this.g.powers, v = this.g.settings.v, d = P.def; u.tone.value.setHex(d.skin[v.tone] ?? d.skin[1]); u.glow.value.setHex(d.glow); u.time.value += dt; u.pulse.value += ((P.green ? t.rage * 0.2 : 0.3 + P.charge * 2 + (P.flying ? 0.35 : 0)) - u.pulse.value) * damp(4, dt); this.c.hair.color.setHex(HAIRS[v.hair]); this.c.shirt.color.setHex(SHIRTS[v.shirt]); this.c.pants.color.setHex(PANTS[v.pants]);
+    const muscle = clamp(s.power * (P.green ? 1 : 0.6) * 0.52 + (s.power > 1 ? (s.power - 1) * -0.04 : 0), 0, 1) + t.strain * 0.07 * Math.min(1, s.power + 0.2);
     for (const m of [...this.c.parts, ...this.c.heads]) if (m.morphTargetInfluences?.length) m.morphTargetInfluences[0] = muscle;
     for (const o of [this.c.parts, this.mirror?.root.children ?? []]) for (const m of o) if (m.name === 'shirt') m.visible = u.shirt.value <= 1.05; else if (m.name === 'shoes') m.visible = !u.shoes.value; // nothing left to draw
     const third = p.thirdPerson && !this.g.vr.active;
@@ -78,8 +81,11 @@ export class Avatar {
     const headOff = V(p.eye.x - p.pos.x, 0, p.eye.z - p.pos.z).divideScalar(S).applyAxisAngle(UP, -this.bodyYaw);
     const drop = pose > 0 ? pose * 0.12 : 0;
     b.hips.position.set(headOff.x, J.hips[1] * lerp(1, this.crouch, 0.95) - drop - 0.012, headOff.z + back + bend * 0.12);
+    // In flight the body trails behind the head instead of standing under it
+    this.prone += ((this.g.powers.flying ? clamp(f / 30, 0, 1) * 1.25 : 0) - this.prone) * damp(4, dt);
+    if (this.prone > 0.01) { const l = 0.655, y = (p.eye.y - p.pos.y) / S - 0.03; b.hips.position.set(headOff.x, y - Math.cos(this.prone) * l, headOff.z + back + Math.sin(this.prone) * l); }
     const Rx = (a: number) => new Quaternion().setFromAxisAngle(V(1, 0, 0), a);
-    b.hips.quaternion.copy(Rx(-this.lean * 0.5 - bend * 0.35 - pose * 0.1));
+    b.hips.quaternion.copy(Rx(-this.lean * 0.5 * (1 - this.prone) - bend * 0.35 - pose * 0.1 - this.prone));
     b.spine.quaternion.copy(Rx(-this.lean * 0.4 - bend * 0.3 - pose * 0.3 + br));
     // The shoulders follow the fists: a punch comes from the hips up
     { const fwd = V(-Math.sin(this.bodyYaw), 0, -Math.cos(this.bodyYaw)), reach = (i: number) => (p.hands[i].tracked ? p.hands[i].world.clone().sub(p.eye).dot(fwd) / S : 0); this.twist += (clamp((reach(1) - reach(0)) * 0.95 + Math.sin(this.phase) * 0.12 * clamp(hs / 4, 0, 1), -0.6, 0.6) - this.twist) * damp(16, dt); }
@@ -125,7 +131,7 @@ export class Avatar {
       const T = i ? 'R' : 'L', sg = i ? 1 : -1, H = this.jointPos('leg' + T), ph = this.phase + (i ? Math.PI : 0), sw = Math.sin(ph), lift = Math.max(0, Math.cos(ph));
       const foot = V(H.x + sg * (0.015 + s.power * 0.035) + mvx * sw * stride * moving, 0.085 + lift * lerp(0.09, 0.38, run) * moving, b.hips.position.z * 0.8 - mvf * sw * stride * moving - 0.01);
       const wide = Math.abs(pose) * 0.1; foot.x += sg * wide;
-      foot.lerp(V(H.x + sg * 0.04, H.y - (i ? 0.52 : 0.68), H.z + (i ? -0.16 : 0.2)), this.tuck);
+      foot.lerp(V(H.x + sg * 0.04, H.y - (i ? 0.52 : 0.68), H.z + (i ? -0.16 : 0.2)), this.tuck * (this.g.powers.flying ? 0 : 1)); if (this.g.powers.flying) foot.copy(V(H.x + sg * 0.03, H.y - Math.cos(this.prone) * (i ? 0.78 : 0.7), H.z + Math.sin(this.prone) * 0.78 + 0.1 + Math.sin(this.breath * 1.3 + i) * 0.03));
       const K = solveJoint(H, foot, 0.41, 0.407, V(sg * 0.12, 0.1, -1), V());
       const legQ = (d: Vector3) => { const X = d.clone().cross(V(0, 0, -1)); X.negate(); if (X.lengthSq() < 1e-5) X.set(1, 0, 0); X.normalize(); if (X.x < 0) X.negate(); const Yy = d.clone().negate(), Z = X.clone().cross(Yy).normalize(); return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(Yy.clone().cross(Z).normalize(), Yy, Z)); };
       this.setWorld(b['leg' + T], legQ(K.clone().sub(H).normalize())); this.setWorld(b['shin' + T], legQ(foot.clone().sub(K).normalize()));

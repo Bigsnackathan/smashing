@@ -73,6 +73,8 @@ export interface GameEvents {
   toast: { text: string; sub?: string };
   hydrant: { p: Vector3 };
   ko: { kind: string };
+  siren: { p: Vector3 };
+  power: { kind: string; p: Vector3; k: number };
 }
 export type Mat = 'concrete' | 'brick' | 'wood' | 'metal' | 'glass' | 'asphalt' | 'flesh' | 'dirt';
 
