@@ -4,7 +4,8 @@ import { SUN } from './Film';
 import type { Comic } from './Comic';
 import { GradeTable, gradeFor } from './Grade';
 import { FILM } from './Film';
-import { OVERLAY, Pipeline } from './Pipeline';
+import { Blit, OVERLAY, Pipeline } from './Pipeline';
+import { Air } from './Air';
 import { Sky } from './Sky';
 export { SUN };
 
@@ -40,7 +41,7 @@ export class RenderSystem {
     s.shadow.bias = -0.0006; s.shadow.normalBias = 0.08;
     this.scene.add(s, s.target);
 
-    this.sky = new Sky(r, this.scene, s, hemi); this.pipeline = new Pipeline(r); FILM.tGrade.value = this.table.tex; this.table.set(gradeFor('golden', ''), 99);
+    this.sky = new Sky(r, this.scene, s, hemi); this.pipeline = new Pipeline(r); this.air = new Air(new Blit(r), s, this.sky.clouds.noise.texture); FILM.tGrade.value = this.table.tex; this.table.set(gradeFor('golden', ''), 99);
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -55,7 +56,7 @@ export class RenderSystem {
   reach(h: number) { this.half = h; const c = this.sun.shadow.camera; c.left = c.bottom = -h; c.right = c.top = h; c.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.05 + h * 0.0006; }
   private snapped = new Vector3();
   /** Light, glow and grading for everything the player sees. */
-  pipeline!: Pipeline; readonly table = new GradeTable(); exposure = 1;
+  pipeline!: Pipeline; readonly air: Air; readonly table = new GradeTable();
   private pools: InstancedMesh[] | null = null; private resting = new Set<InstancedMesh>();
   /** An empty pool still costs a draw call for each eye, so it sits out until something is in it. */
   private rest() {

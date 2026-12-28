@@ -46,6 +46,7 @@ import { ThunderClap } from '../abilities/ThunderClap';
 import { EnemyAI } from '../combat/EnemyAI';
 import { RagdollSystem } from '../combat/RagdollSystem';
 import { AudioSystem } from '../audio/AudioSystem';
+import { Director } from '../render/Director';
 import { NightLights } from '../render/NightLights';
 import { Guide } from '../ui/Guide';
 import { Hud } from '../ui/Hud';
@@ -67,7 +68,7 @@ export class Game {
   interact!: ObjectInteractionSystem; combat!: CombatSystem; ai!: EnemyAI; ragdolls!: RagdollSystem;
   fx!: Effects; audio!: AudioSystem; hud!: Hud; challenges!: Challenges;
   clap!: ThunderClap; military!: Military; response!: Response; glow!: Glow; powers!: PowerSystem; menu!: Menu; readonly settings = new Settings();
-  lights!: NightLights; guide!: Guide;
+  lights!: NightLights; director!: Director; guide!: Guide;
   /** Seconds of near-frozen world left after a heavy hit, so big blows read as heavy. */
   hitStop = 0;
   /** Length of this frame before it was capped: a hitch must not make an arm look faster than it was. */
@@ -95,7 +96,7 @@ export class Game {
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.challenges = new Challenges(this); this.guide = new Guide(this);
-    this.lights = new NightLights(this); const { sky } = this.render; sky.onThunder = () => this.bus.emit('power', { kind: 'thunder', p: this.player.pos.clone().add(V(200, 120, 90)), k: 0.8 }); sky.set(this.settings.v.sky); this.settings.on((k) => { if (k === 'sky') sky.set(this.settings.v.sky); if (k === 'power') this.showOff(); });
+    this.lights = new NightLights(this); this.director = new Director(this); const { sky } = this.render; sky.onThunder = () => this.bus.emit('power', { kind: 'thunder', p: this.player.pos.clone().add(V(200, 120, 90)), k: 0.8 }); sky.set(this.settings.v.sky); this.settings.on((k) => { if (k === 'sky') sky.set(this.settings.v.sky); if (k === 'power') this.showOff(); });
     this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); this.warmUp();
     this.calmStart = true; await progress('Ready', 1);
   }
@@ -169,7 +170,7 @@ export class Game {
     for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat, this.destruct]) if (this.phys.live(c)) s.contact(c); }
     this.props.update(dt); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.react.update(dt); this.cityView.update(dt);
     this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
-    this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.input.clearEdges();
+    this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.render.air.update(raw, this.player.eye, this.perf.volume); this.director.update(raw); this.input.clearEdges();
   }
   /** True until the first time someone presses play. */
   private attract = true; private calmStart = false; private still = new PerspectiveCamera(36, 1, 0.1, 7000); private kick = 0;

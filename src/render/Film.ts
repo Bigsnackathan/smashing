@@ -25,7 +25,7 @@ export const uShade = new Float32Array(4);
 export const uMirror = new Float32Array(4), uMirrorM = new Float32Array(16);
 /** Where the reflection probe stood, and how far it has faded from the old picture to the new one. */
 export const uProbe = new Float32Array([0, 0, 0, 1]);
-/** What this pass is for: x is 1 while drawing a mirror, the probe or anything else that will only be seen at second hand. */
+/** What this pass is for: x is 1 while drawing a mirror, the probe or anything else that will only be seen at second hand. y: where the weather starts to be cloud. */
 export const uPass = new Float32Array(4);
 /** Seconds, for things that move by themselves in a shader. */
 export const uClock = { value: 0 };
@@ -86,7 +86,7 @@ export const AIR_GLSL = `
     return c;
   }
   /** Sunlight left under the clouds. */
-  float cloudShade(vec3 p){ return uShade.w <= 0.0 ? 1.0 : 1.0 - uShade.w * texture2D(tShade, (p.xz - uSky.xz / max(uSky.y, 0.25) * p.y) * uShade.z + uShade.xy).r; }`;
+  float cloudShade(vec3 p){ return uShade.w <= 0.0 ? 1.0 : 1.0 - uShade.w * smoothstep(uPass.y, uPass.y + 0.34, texture2D(tShade, (p.xz - uSky.xz / max(uSky.y, 0.25) * p.y) * uShade.z + uShade.xy).r); }`;
 ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogRay;\n#endif';
 // View space is scaled with the player's body, so distances are turned back into world metres first
 ShaderChunk.fog_vertex = `#ifdef USE_FOG

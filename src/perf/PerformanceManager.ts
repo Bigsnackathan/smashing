@@ -15,7 +15,7 @@ export class PerformanceManager {
     this.shadowSize = lo ? 1024 : 4096; this.particleScale = lo ? 0.6 : 1;
   }
   /** Whether there is time for the full light pipeline. */
-  rich = true;
+  rich = true; /** And for light in the air. */ volume = true;
   apply() {
     const { renderer, sun } = this.g.render;
     sun.shadow.mapSize.set(this.shadowSize, this.shadowSize); this.g.render.reach(this.tier ? 95 : 44);

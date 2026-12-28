@@ -1,10 +1,10 @@
 import { AdditiveBlending, BackSide, Color, type DirectionalLight, DoubleSide, type FogExp2, type HemisphereLight, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PMREMGenerator, PlaneGeometry, Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer, type WebGLRenderTarget } from 'three';
-import { FILM as SHARED, OCT, SUN, uFilm, uGlow, uHaze, uSky } from './Film';
+import { FILM as SHARED, OCT, SUN, uFilm, uFog, uGlow, uHaze, uSky } from './Film';
 import { Clouds, SKY, skyUniforms } from './Clouds';
 import { Blit } from './Pipeline';
 
 export type SkyName = 'day' | 'golden' | 'sunset' | 'night' | 'storm';
-interface Look { sun: number[]; light: number; power: number; above: number; below: number; fill: number; horizon: number; zenith: number; glow: number; glowK: number; haze: number; fog: number; exposure: number; night: number; wet: number; cloud: number; lit: number; shade: number }
+interface Look { mist?: number[]; sun: number[]; light: number; power: number; above: number; below: number; fill: number; horizon: number; zenith: number; glow: number; glowK: number; haze: number; fog: number; exposure: number; night: number; wet: number; cloud: number; lit: number; shade: number }
 /** Five skies. Everything that depends on the hour is here: the lamps, windows, haze and puddles all read from it. */
 const LOOKS: Record<SkyName, Look> = {
   day: { sun: [-0.42, 0.72, 0.5], light: 0xfff1dc, power: 4.3, above: 0xb4d2ff, below: 0x857a68, fill: 1.0, horizon: 0xb9d6ec, zenith: 0x1b5cb4, glow: 0xfff0d0, glowK: 0.45, haze: 0x9dbcd8, fog: 0.00036, exposure: 0.74, night: 0, wet: 0, cloud: 0.5, lit: 0xffffff, shade: 0xa3b0c4 },
@@ -15,17 +15,17 @@ const LOOKS: Record<SkyName, Look> = {
 };
 /** The same hours as seen while playing: harder sun, darker shade, more air. The start page is printed from the ones above and keeps its look. */
 const FILM: Record<SkyName, Partial<Look>> = {
-  day: { power: 5.8, fill: 0.62, fog: 0.00055, exposure: 0.76 },
-  golden: { power: 6.6, light: 0xffcf94, fill: 0.56, above: 0x9ab8ea, fog: 0.00075, haze: 0xccb8a8, glowK: 0.95, exposure: 0.78 },
-  sunset: { power: 4.9, fill: 0.66, fog: 0.00075, haze: 0xa88ea4, glowK: 1.0, exposure: 0.86 },
-  night: { light: 0xc2d0f0, power: 2.1, above: 0x566080, below: 0x3a3028, fill: 0.62, haze: 0x222c40, fog: 0.0009, exposure: 1.22 },
-  storm: { power: 2.4, light: 0xd2dcea, above: 0x8a9cb0, fill: 0.66, haze: 0x66747f, fog: 0.0016, exposure: 0.9 },
+  day: { mist: [0.0007, 0.02, 0.00008, 0.0009], power: 5.8, fill: 0.62, fog: 0.00055, exposure: 0.76 },
+  golden: { mist: [0.0014, 0.016, 0.00011, 0.001], power: 6.6, light: 0xffcf94, fill: 0.56, above: 0x9ab8ea, fog: 0.00075, haze: 0xccb8a8, glowK: 0.95, exposure: 0.78 },
+  sunset: { mist: [0.0016, 0.016, 0.00014, 0.001], power: 4.9, fill: 0.66, fog: 0.00075, haze: 0xa88ea4, glowK: 1.0, exposure: 0.86 },
+  night: { mist: [0.0016, 0.02, 0.0001, 0.001], light: 0xc2d0f0, power: 2.1, above: 0x566080, below: 0x3a3028, fill: 0.62, haze: 0x222c40, fog: 0.0009, exposure: 1.22 },
+  storm: { mist: [0.0034, 0.011, 0.00024, 0.0007], power: 2.4, light: 0xd2dcea, above: 0x8a9cb0, fill: 0.66, haze: 0x66747f, fog: 0.0016, exposure: 0.9 },
 };
 /** How dark a cloud's shadow is on the ground. Under a closed sky there is none to see. */
 const SHADE: Record<SkyName, number> = { day: 0.6, golden: 0.5, sunset: 0.35, night: 0.3, storm: 0 };
 const ORDER: SkyName[] = ['golden', 'day', 'golden', 'sunset', 'night', 'storm'], SPELL = 200, BLEND = 34;
 const rgb = (h: number) => { const c = new Color(h); return [c.r, c.g, c.b]; };
-const pack = (l: Look) => { const s = new Vector3(...l.sun).normalize(); return [s.x, s.y, s.z, l.power, l.fill, l.glowK, l.fog, l.exposure, l.night, l.wet, l.cloud, ...rgb(l.light), ...rgb(l.above), ...rgb(l.below), ...rgb(l.horizon), ...rgb(l.zenith), ...rgb(l.glow), ...rgb(l.haze), ...rgb(l.lit), ...rgb(l.shade)]; };
+const pack = (l: Look) => { const s = new Vector3(...l.sun).normalize(); return [s.x, s.y, s.z, l.power, l.fill, l.glowK, l.fog, l.exposure, l.night, l.wet, l.cloud, ...rgb(l.light), ...rgb(l.above), ...rgb(l.below), ...rgb(l.horizon), ...rgb(l.zenith), ...rgb(l.glow), ...rgb(l.haze), ...rgb(l.lit), ...rgb(l.shade), ...(l.mist ?? [0, 0, 0, 0])]; };
 
 const look = (n: SkyName, film: boolean) => pack(film ? { ...LOOKS[n], ...FILM[n] } : LOOKS[n]);
 
@@ -57,7 +57,7 @@ export class Sky {
   /** The light that comes from the whole sky, clouds included. */
   private bake() { if (this.film) this.clouds.fresh(this.eye); const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01); this.scene.environment = this.env.texture; old?.dispose(); }
   private show(v: number[]) {
-    const c = (i: number, o: Color) => o.setRGB(v[i], v[i + 1], v[i + 2]), u = this.mat.uniforms; SUN.set(v[0], v[1], v[2]).normalize(); uSky.set([SUN.x, SUN.y, SUN.z, v[8]]); uHaze.set([v[29], v[30], v[31], v[9]]); uGlow.set([v[26], v[27], v[28], v[5]]);
+    const c = (i: number, o: Color) => o.setRGB(v[i], v[i + 1], v[i + 2]), u = this.mat.uniforms; SUN.set(v[0], v[1], v[2]).normalize(); uSky.set([SUN.x, SUN.y, SUN.z, v[8]]); uHaze.set([v[29], v[30], v[31], v[9]]); uGlow.set([v[26], v[27], v[28], v[5]]); uFog.set(v.slice(38, 42));
     c(11, this.sun.color); this.sun.intensity = v[3]; c(14, this.hemi.color); c(17, this.hemi.groundColor); this.hemi.intensity = this.fill = v[4]; (this.scene.fog as FogExp2).density = v[6]; this.exposure = v[7]; this.scene.environmentIntensity = this.film ? 0.44 + v[8] * 0.12 : 0.55 + v[8] * 0.35;
     c(20, u.hor.value); c(23, u.zen.value); c(26, u.glow.value); c(32, u.lit.value); c(35, u.shade.value); u.night.value = Math.max(0, v[8] - v[9] * v[10] * 0.4); u.cloud.value = v[10];
     const sunk = 1 - 0.75 * v[8] * (1 - v[9]); this.clouds.set(0.18 + v[10] * 0.42, Math.max(0, v[9] - 0.5) * 2, 0.75 * (1 - v[9]), this.sun.color, v[3] * sunk, this.zone.setRGB(v[20] * 0.5 + v[14] * 0.5, v[21] * 0.5 + v[15] * 0.5, v[22] * 0.5 + v[16] * 0.5), this.floor.setRGB(v[17], v[18], v[19]).multiplyScalar(0.5 + v[3] * 0.08));

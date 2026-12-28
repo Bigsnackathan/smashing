@@ -1,5 +1,5 @@
 import { Color, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector2, Vector3, Vector4, WebGL3DRenderTarget, type ShaderMaterial, type WebGLRenderTarget } from 'three';
-import { FILM, OCT, SUN, uShade } from './Film';
+import { FILM, OCT, SUN, uPass, uShade } from './Film';
 import { Blit, light, pass } from './Pipeline';
 
 const HASH = `vec3 h3(vec3 p, float n){ p = mod(p, n); p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -25,7 +25,7 @@ const WIDE = 16000, BASE = 950, TOP = 2700;
  * sky fades into the next one. What the player sees is one picture on a dome, so a deep sky costs the headset one lookup.
  */
 export class Clouds {
-  private noise: WebGL3DRenderTarget; private weather: WebGLRenderTarget; private maps: WebGLRenderTarget[]; private low: WebGLRenderTarget; private at = 0; private tile = 0; private readonly tiles: number;
+  readonly noise: WebGL3DRenderTarget; private weather: WebGLRenderTarget; private maps: WebGLRenderTarget[]; private low: WebGLRenderTarget; private at = 0; private tile = 0; private readonly tiles: number;
   private march: ShaderMaterial; private lowMat: ShaderMaterial; private box = new Vector4(); private wind = new Vector2(0.31, 0.12); private tick = 0;
   /** For the dome: the sky before, the sky now, and how far one has turned into the other. */
   readonly shown = { tCloudA: { value: null as unknown }, tCloudB: { value: null as unknown }, turn: { value: 1 } };
@@ -46,7 +46,7 @@ export class Clouds {
     FILM.tSkyLow.value = this.low.texture;
   }
   /** What the weather asks for. power: the sun's light. amb: light from the sky above, gnd: from below. */
-  set(cover: number, dark: number, ice: number, power: Color, k: number, amb: Color, gnd: Color) { const u = this.march.uniforms; u.cover.value = cover; u.dark.value = dark; u.ice.value = ice; u.power.value.copy(power).multiplyScalar(k); u.amb.value.copy(amb); u.gnd.value.copy(gnd); }
+  set(cover: number, dark: number, ice: number, power: Color, k: number, amb: Color, gnd: Color) { const u = this.march.uniforms; u.cover.value = cover; uPass[1] = 1 - cover; u.dark.value = dark; u.ice.value = ice; u.power.value.copy(power).multiplyScalar(k); u.amb.value.copy(amb); u.gnd.value.copy(gnd); }
   private paint(i: number, t: WebGLRenderTarget) { const n = this.tiles, s = Math.ceil(this.size / n), x = i % n, y = (i / n) | 0; this.blit.run(this.march, t, this.box.set(x * s, y * s, Math.min(s, this.size - x * s), Math.min(s, this.size - y * s))); }
   private next() { return this.maps[(this.at + 1) % 3]; }
   /** Draws a whole sky at once, for a new hour. */
