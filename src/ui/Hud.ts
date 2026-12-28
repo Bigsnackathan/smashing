@@ -1,4 +1,5 @@
 import { AdditiveBlending, CanvasTexture, CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, ShaderMaterial, Vector3 } from 'three';
+import { OVERLAY } from '../render/Pipeline';
 import type { Game } from '../core/Game';
 import { UP, V, clamp, damp } from '../core/util';
 import { blast, count, prepare, say, vitals, type Vitals } from './art';
@@ -17,7 +18,7 @@ export class Hud {
   constructor(private g: Game) {
     const { scene } = g.render;
     this.wc.width = 512; this.wc.height = 320; this.wt = new CanvasTexture(this.wc); this.pc.width = 1024; this.pc.height = 200; this.pt = new CanvasTexture(this.pc); for (const t of [this.wt, this.tt, this.pt]) t.colorSpace = SRGBColorSpace;
-    const mk = (t: CanvasTexture, w: number, h: number) => { const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: DoubleSide, fog: false, toneMapped: false })); m.frustumCulled = false; m.renderOrder = 20; scene.add(m); return m; };
+    const mk = (t: CanvasTexture, w: number, h: number) => { const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: DoubleSide, fog: false, toneMapped: false })); m.frustumCulled = false; m.renderOrder = 20; m.layers.set(OVERLAY); scene.add(m); return m; };
     this.wrist = mk(this.wt, 0.13, 0.081); this.toastM = mk(this.tt, 1.6, 0.625); this.toastM.visible = false; (this.toastM.material as MeshBasicMaterial).depthTest = false;
     this.tipM = mk(this.pt, 1.12, 0.219); this.tipM.visible = false; (this.tipM.material as MeshBasicMaterial).depthTest = false;
     this.vision = new Vision(g);
@@ -28,7 +29,7 @@ export class Hud {
   private ahead: [string, number][] = [];
   /** Light column that marks something worth walking to. */
   ping(p: Vector3, secs: number) { this.pings.push({ m: this.beacon(0xff7a3a), t: secs, p }); }
-  beacon(col: number) { const m = new Mesh(new CylinderGeometry(1.1, 1.1, 60, 20, 1, true), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { c: { value: [(col >> 16) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255] } }, vertexShader: 'varying float h, e; void main(){ h = uv.y; vec3 q = normalize((modelMatrix*vec4(0.0,30.0,0.0,1.0)).xyz*vec3(1.0,0.0,1.0) - cameraPosition*vec3(1.0,0.0,1.0)); e = abs(dot(normalize(normal*vec3(1.0,0.0,1.0)), q)); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying float h, e; uniform vec3 c; void main(){ gl_FragColor = vec4(c, (0.2*e*e*e + 0.05*pow(e,24.0))*pow(1.0-h,2.5)*(1.0+2.0*smoothstep(0.02,0.0,h))); }' })); m.geometry.translate(0, 30, 0); this.g.render.scene.add(m); return m; }
+  beacon(col: number) { const m = new Mesh(new CylinderGeometry(1.1, 1.1, 60, 20, 1, true), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { c: { value: [(col >> 16) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255] } }, vertexShader: 'varying float h, e; void main(){ h = uv.y; vec3 q = normalize((modelMatrix*vec4(0.0,30.0,0.0,1.0)).xyz*vec3(1.0,0.0,1.0) - cameraPosition*vec3(1.0,0.0,1.0)); e = abs(dot(normalize(normal*vec3(1.0,0.0,1.0)), q)); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying float h, e; uniform vec3 c; void main(){ gl_FragColor = vec4(HDR ? c * c * 2.2 : c, (0.2*e*e*e + 0.05*pow(e,24.0))*pow(1.0-h,2.5)*(1.0+2.0*smoothstep(0.02,0.0,h))); }' })); m.geometry.translate(0, 30, 0); this.g.render.scene.add(m); return m; }
 
   private get theme() { return THEME[this.g.powers.type]; }
   private get title() { const { transform: t, powers: pw } = this.g; return t.busy ? 'Changing' : pw.green ? STAGE[t.stage] : pw.def.name; }

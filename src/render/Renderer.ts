@@ -1,13 +1,10 @@
-import { InstancedMesh,
-  CustomToneMapping, DirectionalLight, FogExp2, Group, HalfFloatType, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
-} from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { CustomToneMapping, DirectionalLight, FogExp2, Group, HemisphereLight, InstancedMesh, Layers, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Mesh } from 'three';
 
-import { SUN } from './CityMaterial';
+import { SUN } from './Film';
 import type { Comic } from './Comic';
+import { GradeTable, gradeFor } from './Grade';
+import { FILM } from './Film';
+import { OVERLAY, Pipeline } from './Pipeline';
 import { Sky } from './Sky';
 export { SUN };
 
@@ -43,7 +40,7 @@ export class RenderSystem {
     s.shadow.bias = -0.0006; s.shadow.normalBias = 0.08;
     this.scene.add(s, s.target);
 
-    this.sky = new Sky(r, this.scene, s, hemi);
+    this.sky = new Sky(r, this.scene, s, hemi); this.pipeline = new Pipeline(r); FILM.tGrade.value = this.table.tex; this.table.set(gradeFor('golden', ''), 99);
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -52,29 +49,31 @@ export class RenderSystem {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
     this.renderer.setSize(innerWidth, innerHeight);
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
-    if (this.composer) { const v = this.renderer.getDrawingBufferSize(new Vector2()); this.composer.setSize(v.x, v.y); }
   }
   private half = 48;
   /** Half the width of the area that casts shadows. */
   reach(h: number) { this.half = h; const c = this.sun.shadow.camera; c.left = c.bottom = -h; c.right = c.top = h; c.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.05 + h * 0.0006; }
-  private snapped = new Vector3(); private composer: EffectComposer | null = null; private bloom: UnrealBloomPass | null = null; private pass: RenderPass | null = null;
-  /** Flat-screen glow around the sun, windows and fire. A headset keeps the direct path, which is much cheaper. */
-  glow() {
-    const { x, y } = this.renderer.getDrawingBufferSize(new Vector2()), rt = new WebGLRenderTarget(x, y, { type: HalfFloatType, samples: 4 }); this.composer = new EffectComposer(this.renderer, rt); this.composer.setPixelRatio(1); this.composer.setSize(x, y);
-    this.bloom = new UnrealBloomPass(new Vector2(x / 2, y / 2), 0.34, 0.6, 1.25); this.composer.addPass((this.pass = new RenderPass(this.scene, this.camera))); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
-  }
+  private snapped = new Vector3();
+  /** Light, glow and grading for everything the player sees. */
+  pipeline!: Pipeline; readonly table = new GradeTable(); exposure = 1;
   private pools: InstancedMesh[] | null = null; private resting = new Set<InstancedMesh>();
   /** An empty pool still costs a draw call for each eye, so it sits out until something is in it. */
   private rest() {
     if (!this.pools) { const l: InstancedMesh[] = []; this.scene.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) l.push(o as InstancedMesh); }); this.pools = l; }
     for (const m of this.pools) if (m.count === 0 && m.visible) { m.visible = false; this.resting.add(m); } else if (m.count > 0 && this.resting.delete(m)) m.visible = true;
   }
-  draw(rich: boolean) {
-    this.rest(); const cam = this.view ?? this.camera; if (this.pass) this.pass.camera = cam;
-    const printed = !!(this.view && this.comic); this.sky.shoot(!printed); this.extras.visible = !printed;
-    if (this.view && this.comic) { this.comic.draw(this.renderer, this.scene, this.view); return; }
-    if (!rich || !this.composer || this.renderer.xr.isPresenting) { this.renderer.render(this.scene, cam); return; }
-    this.composer.render();
+  /** full: scene light through bloom and grading. Otherwise every pixel is graded where it is drawn, which costs a headset less. */
+  draw(full: boolean) {
+    this.rest(); const { renderer: r, scene, camera } = this, cam = this.view ?? camera, printed = !!(this.view && this.comic); this.sky.shoot(!printed); this.extras.visible = !printed; r.toneMappingExposure = this.sky.exposure;
+    if (this.view && this.comic) { this.comic.draw(r, scene, this.view); return; }
+    if (full) this.pipeline.draw(scene, cam, this.sky.exposure); else r.render(scene, cam);
+    this.over(cam);
+  }
+  private lay = new Layers(); private panels: Mesh[] | null = null;
+  /** Panels, messages and tints: last, straight onto the display, in the exact colours they were painted. */
+  private over(cam: PerspectiveCamera) {
+    if (!this.panels) { const l: Mesh[] = []; this.scene.traverse((o) => { if (o.layers.mask === 1 << OVERLAY) l.push(o as Mesh); }); this.panels = l; } if (!this.panels.some((m) => m.visible)) return;
+    const { renderer: r, scene } = this, bg = scene.background, auto = r.autoClear, sh = r.shadowMap.needsUpdate; this.lay.mask = cam.layers.mask; cam.layers.set(OVERLAY); r.autoClear = false; r.shadowMap.needsUpdate = false; scene.background = null; r.clearDepth(); r.render(scene, cam); r.autoClear = auto; r.shadowMap.needsUpdate = sh; scene.background = bg; cam.layers.mask = this.lay.mask;
   }
   /** Shadow frustum follows the player, snapped to texels so edges do not shimmer. */
   follow(p: Vector3) {

@@ -1,7 +1,7 @@
 import { AdditiveBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, PlaneGeometry, Quaternion, ShaderMaterial, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { UP, V } from '../core/util';
-import { uHaze, uSky } from './CityMaterial';
+import { uHaze, uSky } from './Film';
 import { Contact } from './Contact';
 import { Flashes, type LampSpot } from './Flashes';
 import { Motes } from './Motes';
@@ -15,7 +15,7 @@ export class NightLights {
     const geo = new PlaneGeometry(2, 2).rotateX(-Math.PI / 2); geo.setAttribute('aC', new InstancedBufferAttribute(this.col, 4).setUsage(DynamicDrawUsage));
     this.mesh = new InstancedMesh(geo, new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
       vertexShader: 'attribute vec4 aC; varying vec4 c; varying vec2 p; void main(){ c = aC; p = position.xz; vec4 w; if (aC.a > 0.5) { vec4 o = viewMatrix * vec4(instanceMatrix[3].xyz, 1.0); o.xy += p * instanceMatrix[0].x * length(viewMatrix[0].xyz); w = o; } else w = viewMatrix * instanceMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * w; }',
-      fragmentShader: 'varying vec4 c; varying vec2 p; void main(){ float r = max(0.0, 1.0 - dot(p, p)); gl_FragColor = vec4(c.rgb * (c.a > 0.5 ? pow(r, 5.0) : r * r * r), 1.0); }' }), MAX);
+      fragmentShader: 'varying vec4 c; varying vec2 p; void main(){ float r = max(0.0, 1.0 - dot(p, p)); vec3 k = HDR ? c.rgb * c.rgb * (c.a > 0.5 ? 3.0 : 0.5) : c.rgb; gl_FragColor = vec4(k * (c.a > 0.5 ? pow(r, 5.0) : r * r * r), 1.0); }' }), MAX);
     this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.instanceMatrix.setUsage(DynamicDrawUsage); g.render.scene.add(this.mesh);
     this.flashes = new Flashes(g); this.contact = new Contact(g); this.motes = new Motes(g, g.perf.tier ? 420 : 220);
   }

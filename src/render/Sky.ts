@@ -1,5 +1,7 @@
 import { AdditiveBlending, BackSide, Color, type DirectionalLight, DoubleSide, type FogExp2, type HemisphereLight, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PMREMGenerator, PlaneGeometry, Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer, type WebGLRenderTarget } from 'three';
-import { SUN, uFilm, uGlow, uHaze, uSky } from './CityMaterial';
+import { FILM as SHARED, OCT, SUN, uFilm, uGlow, uHaze, uSky } from './Film';
+import { Clouds, SKY, skyUniforms } from './Clouds';
+import { Blit } from './Pipeline';
 
 export type SkyName = 'day' | 'golden' | 'sunset' | 'night' | 'storm';
 interface Look { sun: number[]; light: number; power: number; above: number; below: number; fill: number; horizon: number; zenith: number; glow: number; glowK: number; haze: number; fog: number; exposure: number; night: number; wet: number; cloud: number; lit: number; shade: number }
@@ -19,6 +21,8 @@ const FILM: Record<SkyName, Partial<Look>> = {
   night: { light: 0xc2d0f0, power: 2.1, above: 0x566080, below: 0x3a3028, fill: 0.62, haze: 0x222c40, fog: 0.0009, exposure: 1.22 },
   storm: { power: 2.4, light: 0xd2dcea, above: 0x8a9cb0, fill: 0.66, haze: 0x66747f, fog: 0.0016, exposure: 0.9 },
 };
+/** How dark a cloud's shadow is on the ground. Under a closed sky there is none to see. */
+const SHADE: Record<SkyName, number> = { day: 0.6, golden: 0.5, sunset: 0.35, night: 0.3, storm: 0 };
 const ORDER: SkyName[] = ['golden', 'day', 'golden', 'sunset', 'night', 'storm'], SPELL = 200, BLEND = 34;
 const rgb = (h: number) => { const c = new Color(h); return [c.r, c.g, c.b]; };
 const pack = (l: Look) => { const s = new Vector3(...l.sun).normalize(); return [s.x, s.y, s.z, l.power, l.fill, l.glowK, l.fog, l.exposure, l.night, l.wet, l.cloud, ...rgb(l.light), ...rgb(l.above), ...rgb(l.below), ...rgb(l.horizon), ...rgb(l.zenith), ...rgb(l.glow), ...rgb(l.haze), ...rgb(l.lit), ...rgb(l.shade)]; };
@@ -29,34 +33,37 @@ const look = (n: SkyName, film: boolean) => pack(film ? { ...LOOKS[n], ...FILM[n
 export class Sky {
   readonly dome: Mesh; name: SkyName = 'golden'; private moving = false; private step = 0; private t = 0; private from: number[]; private to: number[]; private envT = 0; private env: WebGLRenderTarget | null = null; private envScene = new Scene(); private pm: PMREMGenerator;
   private mat: ShaderMaterial; private rain: Mesh; private bolt = 9; flash = 0; onThunder: (() => void) | null = null;
-  constructor(private r: WebGLRenderer, private scene: Scene, private sun: DirectionalLight, private hemi: HemisphereLight) {
-    this.mat = skyMaterial(); this.dome = new Mesh(new SphereGeometry(1, 32, 20), this.mat); this.dome.scale.setScalar(1500); this.dome.frustumCulled = false; this.dome.renderOrder = -10; scene.add(this.dome);
+  readonly clouds: Clouds; private eye = new Vector3(0, 20, 0);
+  constructor(r: WebGLRenderer, private scene: Scene, private sun: DirectionalLight, private hemi: HemisphereLight) {
+    const su = skyUniforms(); this.clouds = new Clouds(new Blit(r), 768, su, 64); this.mat = skyMaterial(su, this.clouds); this.dome = new Mesh(new SphereGeometry(1, 32, 20), this.mat); this.dome.scale.setScalar(1500); this.dome.frustumCulled = false; this.dome.renderOrder = -10; scene.add(this.dome);
     this.envScene.add(new Mesh(new SphereGeometry(10, 32, 20), this.mat)); this.pm = new PMREMGenerator(r); this.from = this.to = pack(LOOKS.golden);
     const q = new PlaneGeometry(1, 1), g = new InstancedBufferGeometry(), n = 900, seed = new Float32Array(n * 3); for (let i = 0; i < seed.length; i++) seed[i] = Math.random(); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('aS', new InstancedBufferAttribute(seed, 3)); g.instanceCount = n;
     this.rain = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { t: { value: 0 }, eye: { value: new Vector3() }, a: { value: 0 } },
       vertexShader: 'attribute vec3 aS; uniform float t; uniform vec3 eye; varying float k; void main(){ vec3 b = vec3(34.0, 22.0, 34.0), v = vec3(2.5, -(17.0 + 6.0*aS.x), 1.5), p = eye + mod(aS*b + v*t - eye, b) - b*0.5; vec3 d = normalize(v), s = normalize(cross(d, p - eye)); float l = distance(p, eye); p += s*position.x*(0.006 + l*0.0009) + d*position.y*0.75; k = (position.y + 0.5) * smoothstep(0.6, 2.5, l) * smoothstep(17.0, 9.0, l); gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.0); }',
-      fragmentShader: 'varying float k; uniform float a; void main(){ gl_FragColor = vec4(vec3(0.62,0.7,0.8)*k*a, 1.0); }' })); this.rain.frustumCulled = false; this.rain.visible = false; scene.add(this.rain);
+      fragmentShader: 'varying float k; uniform float a; void main(){ gl_FragColor = vec4(vec3(0.62,0.7,0.8)*k*a*(HDR ? 0.3 : 1.0), 1.0); }' })); this.rain.frustumCulled = false; this.rain.visible = false; scene.add(this.rain);
     this.show(this.to); this.bake();
   }
-  private film = false; private fill = 1;
+  private film = false; private zone = new Color(); private floor = new Color(); /** How far the lens is open, for the pipeline. */ exposure = 1; private fill = 1;
   /** Switches between the printed cover and the film. Called before every frame, does nothing unless it changes. */
   shoot(on: boolean) {
     if (on === this.film) return; this.film = on; uFilm[0] = on ? 1 : 0; const same = this.from === this.to, was = ORDER[(this.step + ORDER.length - 1) % ORDER.length]; this.to = look(this.name, on); this.from = same ? this.to : look(was, on);
-    const k = same ? 1 : Math.min(1, this.t / BLEND), e = k * k * (3 - 2 * k); this.show(this.from.map((x, i) => x + (this.to[i] - x) * e));
+    const k = same ? 1 : Math.min(1, this.t / BLEND), e = k * k * (3 - 2 * k); this.show(this.from.map((x, i) => x + (this.to[i] - x) * e)); this.bake();
   }
   /** 'auto' lets the hours pass by themselves. */
   /** How wet the streets are and how deep the night is, 0 to 1. */
   get wet() { return uHaze[3]; }
   get night() { return uSky[3]; }
   set(w: SkyName | 'auto') { this.moving = w === 'auto'; this.t = 0; if (this.moving) { this.step = 0; w = ORDER[0]; } this.name = w as SkyName; this.from = this.to = look(this.name, this.film); this.show(this.to); this.bake(); }
-  private bake() { const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01); this.scene.environment = this.env.texture; old?.dispose(); }
+  /** The light that comes from the whole sky, clouds included. */
+  private bake() { if (this.film) this.clouds.fresh(this.eye); const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01); this.scene.environment = this.env.texture; old?.dispose(); }
   private show(v: number[]) {
     const c = (i: number, o: Color) => o.setRGB(v[i], v[i + 1], v[i + 2]), u = this.mat.uniforms; SUN.set(v[0], v[1], v[2]).normalize(); uSky.set([SUN.x, SUN.y, SUN.z, v[8]]); uHaze.set([v[29], v[30], v[31], v[9]]); uGlow.set([v[26], v[27], v[28], v[5]]);
-    c(11, this.sun.color); this.sun.intensity = v[3]; c(14, this.hemi.color); c(17, this.hemi.groundColor); this.hemi.intensity = this.fill = v[4]; (this.scene.fog as FogExp2).density = v[6]; this.r.toneMappingExposure = v[7]; this.scene.environmentIntensity = this.film ? 0.44 + v[8] * 0.12 : 0.55 + v[8] * 0.35;
+    c(11, this.sun.color); this.sun.intensity = v[3]; c(14, this.hemi.color); c(17, this.hemi.groundColor); this.hemi.intensity = this.fill = v[4]; (this.scene.fog as FogExp2).density = v[6]; this.exposure = v[7]; this.scene.environmentIntensity = this.film ? 0.44 + v[8] * 0.12 : 0.55 + v[8] * 0.35;
     c(20, u.hor.value); c(23, u.zen.value); c(26, u.glow.value); c(32, u.lit.value); c(35, u.shade.value); u.night.value = Math.max(0, v[8] - v[9] * v[10] * 0.4); u.cloud.value = v[10];
+    const sunk = 1 - 0.75 * v[8] * (1 - v[9]); this.clouds.set(0.18 + v[10] * 0.42, Math.max(0, v[9] - 0.5) * 2, 0.75 * (1 - v[9]), this.sun.color, v[3] * sunk, this.zone.setRGB(v[20] * 0.5 + v[14] * 0.5, v[21] * 0.5 + v[15] * 0.5, v[22] * 0.5 + v[16] * 0.5), this.floor.setRGB(v[17], v[18], v[19]).multiplyScalar(0.5 + v[3] * 0.08));
   }
   update(raw: number, eye: Vector3) {
-    this.dome.position.copy(eye); this.t += raw; this.mat.uniforms.t.value += raw;
+    this.dome.position.copy(eye); this.eye.copy(eye); if (this.film) this.clouds.update(raw, eye, SHADE[this.name]); this.t += raw; this.mat.uniforms.t.value += raw;
     if (this.moving) {
       if (this.t > SPELL) { this.t = 0; this.envT = 0; this.from = this.to; this.step = (this.step + 1) % ORDER.length; this.name = ORDER[this.step]; this.to = look(this.name, this.film); }
       if (this.from !== this.to) { const k = Math.min(1, this.t / BLEND), e = k * k * (3 - 2 * k); this.show(this.from.map((x, i) => x + (this.to[i] - x) * e)); if (this.t > this.envT || k === 1) { this.envT = this.t + BLEND / 3; this.bake(); } if (k === 1) this.from = this.to; }
@@ -67,17 +74,25 @@ export class Sky {
   }
 }
 
-function skyMaterial() {
+function skyMaterial(su: ReturnType<typeof skyUniforms>, clouds: Clouds) {
   return new ShaderMaterial({
     side: BackSide, depthWrite: false, fog: false,
-    uniforms: { sun: { value: SUN }, hor: { value: new Color() }, zen: { value: new Color() }, glow: { value: new Color() }, lit: { value: new Color() }, shade: { value: new Color() }, night: { value: 0 }, cloud: { value: 0.5 }, t: { value: 0 }, flash: { value: 0 } },
+    uniforms: { ...su, ...clouds.shown, uFilm: { value: uFilm }, tGrade: SHARED.tGrade, lit: { value: new Color() }, shade: { value: new Color() }, cloud: { value: 0.5 }, t: { value: 0 }, flash: { value: 0 } },
     vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `varying vec3 d; uniform vec3 sun, hor, zen, glow, lit, shade; uniform float night, cloud, t, flash;
+    fragmentShader: `varying vec3 d; ${SKY} ${OCT} uniform vec3 lit, shade; uniform vec4 uFilm; uniform float cloud, t, flash, turn; uniform sampler2D tCloudA, tCloudB;
       float h(vec2 p){ p=fract(p*vec2(127.1,311.7)); p+=dot(p,p+34.5); return fract(p.x*p.y); }
       float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       float fbm(vec2 p){ float a=0.0,w=0.5; for(int i=0;i<4;i++){ a+=w*n(p); p=mat2(1.6,1.2,-1.2,1.6)*p+7.1; w*=0.5; } return a; }
       void main(){
         vec3 v = normalize(d); float y = max(v.y, 0.0), s = max(dot(v, sun), 0.0);
+        if (uFilm.x > 0.5) {
+          vec3 r = normalize(vec3(v.x, max(v.y, 0.004), v.z)); vec2 o = octa(r); vec4 k = mix(texture2D(tCloudA, o), texture2D(tCloudB, o), turn); vec3 c = clearSky(r);
+          if (night > 0.5 && v.y > 0.0) { vec3 q = v * 190.0, i = floor(q), f = fract(q) - 0.5; float r1 = h(i.xy + i.z * 17.3); c += mix(vec3(0.6,0.75,1.0), vec3(1.0,0.86,0.66), h(i.yz)) * step(0.985, r1) * smoothstep(0.3, 0.0, length(f)) * (0.5 + 170.0 * (r1 - 0.985)) * smoothstep(0.02, 0.35, v.y) * smoothstep(0.55, 1.0, night);
+            float band = exp(-pow(dot(v, normalize(vec3(0.6, 0.35, -0.7))) * 4.5, 2.0)) * (0.35 + 0.65 * n(v.xz * 5.0 + v.y * 3.0)) * smoothstep(0.05, 0.4, v.y); c += vec3(0.05, 0.055, 0.085) * band * night; }
+          float disc = smoothstep(0.99955, 0.99972, s), moon = smoothstep(0.99925, 0.99935, s); c += mix(glow * disc * 42.0, vec3(0.95, 0.97, 1.05) * moon * (1.6 + 1.6 * n(v.xy * 90.0 + v.z * 70.0)), step(0.8, night)) * (1.0 - step(0.8, night) * 0.0);
+          c = c * k.a + k.rgb; c += flash * vec3(0.75, 0.82, 1.0) * (1.0 - k.a) * (0.25 + 5.0 * exp(-3.5 * distance(normalize(v.xz + 1e-4), vec2(0.86, 0.5)))) * (0.6 + n(v.xz / (v.y + 0.2) * 3.0));
+          gl_FragColor = vec4(c, 1.0);
+        } else {
         vec3 c = mix(hor, zen, pow(smoothstep(0.0, 0.7, y), 0.5));
         c = mix(c, glow, 0.6 * pow(s, 4.0) * (1.0 - y) * (1.0 - night * 0.8));
         if (night > 0.6 && v.y > 0.0) { vec3 q = v * 190.0, i = floor(q); float r = h(i.xy + i.z * 17.3); vec3 f = fract(q) - 0.5; c += vec3(0.8,0.88,1.0) * step(0.985, r) * smoothstep(0.32, 0.0, length(f)) * (0.4 + 40.0 * (r - 0.985)) * smoothstep(0.02, 0.3, v.y) * smoothstep(0.6, 1.0, night) * 1.5; }
@@ -90,6 +105,7 @@ function skyMaterial() {
           c = mix(c, cc + flash * vec3(0.8,0.85,1.0) * (0.4 + a), k * mix(0.86, 1.0, cloud));
         }
         gl_FragColor = vec4(c, 1.0);
+        }
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

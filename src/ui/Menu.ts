@@ -1,4 +1,5 @@
 import { AdditiveBlending, DoubleSide, CanvasTexture, CylinderGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, SphereGeometry, Vector3 } from 'three';
+import { OVERLAY } from '../render/Pipeline';
 import type { Game } from '../core/Game';
 import { UP, V } from '../core/util';
 import { CHOICES, type PowerType, type SettingsData } from '../core/Settings';
@@ -21,7 +22,7 @@ export class Menu {
   constructor(private g: Game) {
     this.cv.width = W; this.cv.height = H; this.tex = new CanvasTexture(this.cv); this.tex.colorSpace = SRGBColorSpace; this.tex.anisotropy = 4; const mat = (o: object) => new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, ...o });
     this.mesh = new Mesh(curved(), mat({ map: this.tex, side: DoubleSide })); this.beam = new Mesh(new CylinderGeometry(0.0025, 0.004, 1, 6).rotateX(Math.PI / 2).translate(0, 0, -0.5), mat({ color: 0xffffff, opacity: 0.55, blending: AdditiveBlending })); this.dot = new Mesh(new SphereGeometry(0.009, 10, 8), mat({ color: 0xffffff }));
-    this.mesh.renderOrder = 30; this.beam.renderOrder = 31; this.dot.renderOrder = 32; for (const m of [this.mesh, this.beam, this.dot]) { m.visible = false; m.frustumCulled = false; g.render.scene.add(m); }
+    this.mesh.renderOrder = 30; this.beam.renderOrder = 31; this.dot.renderOrder = 32; for (const m of [this.mesh, this.beam, this.dot]) { m.visible = false; m.frustumCulled = false; m.layers.set(OVERLAY); g.render.scene.add(m); }
   }
   toggle(on = !this.open) {
     this.open = on; this.was = [true, true]; this.armed = 0.25; for (const m of [this.mesh, this.beam, this.dot]) m.visible = on; if (!on) return;

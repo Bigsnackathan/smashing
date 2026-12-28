@@ -1,7 +1,7 @@
 import { AdditiveBlending, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { V, damp } from '../core/util';
-import { SUN, uGlow } from './CityMaterial';
+import { SUN, uGlow } from './Film';
 
 /**
  * Specks in the air, only when there is a reason for them: dust hanging after a collapse, bright where you look towards the sun,
@@ -18,7 +18,7 @@ export class Motes {
           vec3 d = w - eye; float l = length(d), s = max(dot(d / l, sun), 0.0), near = smoothstep(0.7, 2.2, l) * smoothstep(9.0, 6.0, l);
           c = hot > 0.5 ? vec3(1.6, 0.55, 0.12) * (0.6 + 0.4 * sin(t * 5.0 + aS.y * 60.0)) * near : tint * (0.10 + 1.1 * pow(s, 3.0)) * near * step(aS.w, k.x);
           vec4 o = viewMatrix * vec4(w, 1.0); p = position.xy * 2.0; o.xy += position.xy * (0.012 + 0.02 * aS.y + 0.0035 * l) * length(viewMatrix[0].xyz); gl_Position = projectionMatrix * o; }`,
-      fragmentShader: 'varying vec2 p; varying vec3 c; void main(){ float r = max(0.0, 1.0 - dot(p, p)); gl_FragColor = vec4(c * r * r, 1.0); }' });
+      fragmentShader: 'varying vec2 p; varying vec3 c; void main(){ float r = max(0.0, 1.0 - dot(p, p)); gl_FragColor = vec4(c * r * r * (HDR ? 1.0 + 5.0 * step(c.b * 4.0, c.r) : 1.0), 1.0); }' });
     this.u = m.uniforms; this.mesh = new Mesh(geo, m); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 6; g.render.extras.add(this.mesh);
   }
   /** air: dust in it, 0 to 1. dt runs with the world, so slow motion holds the specks still. */

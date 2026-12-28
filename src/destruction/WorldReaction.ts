@@ -2,7 +2,7 @@ import { CanvasTexture, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttr
 import type { Prop } from '../city/PropSystem';
 import type { Game } from '../core/Game';
 import { UP, V, clamp, type Mat } from '../core/util';
-import { uSky } from '../render/CityMaterial';
+import { uSky } from '../render/Film';
 import { L } from '../render/TextureLab';
 
 /** Rooted things that give before they break: how stiff they are (radians per second) and how far they go. */

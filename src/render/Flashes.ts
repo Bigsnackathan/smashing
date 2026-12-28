@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { V, clamp, damp } from '../core/util';
 import { plateAt } from '../world/Atlas';
-import { uFilm, uFlash } from './CityMaterial';
+import { uFilm, uFlash } from './Film';
 
 interface Flash { p: Vector3; r: number; g: number; b: number; reach: number; t: number; life: number; on: boolean; rank: number }
 export interface LampSpot { x: number; y: number; z: number; d: number }

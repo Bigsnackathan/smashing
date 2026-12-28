@@ -14,9 +14,11 @@ export class PerformanceManager {
     this.shardVerts = lo ? 400000 : 900000; this.fractureDetail = lo ? 0.75 : 1; this.people = lo ? 34 : 60; this.cars = lo ? 22 : 38;
     this.shadowSize = lo ? 1024 : 4096; this.particleScale = lo ? 0.6 : 1;
   }
+  /** Whether there is time for the full light pipeline. */
+  rich = true;
   apply() {
     const { renderer, sun } = this.g.render;
-    sun.shadow.mapSize.set(this.shadowSize, this.shadowSize); this.g.render.reach(this.tier ? 95 : 44); if (this.tier) this.g.render.glow();
+    sun.shadow.mapSize.set(this.shadowSize, this.shadowSize); this.g.render.reach(this.tier ? 95 : 44);
     this.g.destruct.maxDebris = this.tier ? 185 : 84;
     renderer.xr.setFoveation(this.tier ? 0.3 : 0.8);
   }

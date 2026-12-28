@@ -3,7 +3,7 @@ import {
 } from 'three';
 import type { Game } from '../core/Game';
 import { V, clamp, type Mat } from '../core/util';
-import { uGlow, uHaze, uSky } from './CityMaterial';
+import { uGlow, uHaze, uSky } from './Film';
 
 const DUST: Record<Mat, number> = { concrete: 0xb5aa9b, brick: 0xab9788, wood: 0xb39a76, metal: 0x8f8f8f, glass: 0xb8c4cc, asphalt: 0x9a938a, flesh: 0xa09890, dirt: 0xa89272 };
 const CHIP: Record<Mat, number> = { concrete: 0x9d968a, brick: 0x8a4a37, wood: 0x9a6f42, metal: 0x707478, glass: 0xcfe6ee, asphalt: 0x4a4a4c, flesh: 0x777777, dirt: 0x7a6245 };

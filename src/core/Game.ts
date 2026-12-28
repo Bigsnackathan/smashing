@@ -193,5 +193,5 @@ export class Game {
   private showOff() { if (!this.attract || !this.calmStart) return; const { player: p, powers: w } = this, m = p.pos.clone().setY(p.pos.y + 1.2); this.kick = 1; this.glow.burst(m, 26, 7, 0.22, 0.5, w.def.hot, w.def.glow, 1); this.fx.ring(p.pos, 4, 0.35); if (w.type === 'blue') this.glow.bolt(m.clone().add(V(1, 40, 6)), p.pos.clone(), 0.14, 0x9ad8ff, 0.3, 0.3); }
   /** Leaves the start page: the hero turns to face the plaza and the skyline. */
   begin() { if (!this.attract) return; this.attract = false; if (this.avatar) this.avatar.cover = null; this.powers.become(this.settings.v.power); const p = this.player; p.thirdPerson = false; p.yaw = this.desktop.yaw = Math.PI; this.desktop.pitch = 0.04; p.teleport(p.pos.x, p.pos.y, p.pos.z); this.menu.warm(); }
-  draw() { this.render.renderer.info.reset(); this.render.view = this.paused && this.calmStart && !this.vr.active ? (this.attract ? this.still : this.render.camera) : null; this.render.draw(this.perf.tier > 0 && this.perf.quality > 0.55 && !this.vr.active); }
+  draw() { this.render.renderer.info.reset(); this.render.view = this.paused && this.calmStart && !this.vr.active ? (this.attract ? this.still : this.render.camera) : null; this.render.draw(this.perf.rich); }
 }

@@ -34,7 +34,7 @@ export class ThunderClap {
         fragmentShader: `uniform float a; uniform float t; uniform vec3 c; varying vec3 n; varying vec3 e; varying vec3 q;
           void main(){ float rim = pow(1.0 - abs(dot(normalize(n), normalize(e))), 2.2), edge = smoothstep(0.5, 0.62, -q.z) , an = atan(q.y, q.x);
           float streak = 0.72 + 0.28 * sin(an * 23.0 + t * 9.0) * sin(an * 11.0 - t * 5.0), lip = smoothstep(0.75, 0.55, -q.z);
-          float al = (rim * 0.9 + lip * 0.55) * edge * streak * a; if (al < 0.004) discard; gl_FragColor = vec4(c * al, al); }` }));
+          float al = (rim * 0.9 + lip * 0.55) * edge * streak * a; if (al < 0.004) discard; gl_FragColor = HDR ? vec4(c * c * (al * 0.35 + al * al * 2.2), 1.0) : vec4(c * al, al); }` }));
       m.visible = false; m.frustumCulled = false; m.renderOrder = 6; this.pool.push(m); this.group.add(m);
     }
     g.render.scene.add(this.group);

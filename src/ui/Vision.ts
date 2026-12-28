@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, NormalBlending, Quaternion, ShaderMaterial, Vector3, Vector4, type FogExp2, type PerspectiveCamera } from 'three';
+import { OVERLAY } from '../render/Pipeline';
 import type { Game } from '../core/Game';
 import { clamp, smooth } from '../core/util';
 import { COMFORT, ComfortModel, Glide, opening, type Motion, type Opening } from '../player/Comfort';
@@ -24,7 +25,7 @@ export class Vision {
   private ext = new Vector4(1, 1, 1, 1); private warps = 0; private at = new Vector3(); private fight = 0; private turnN = 0; private left = 60; private right = 60;
   private hurt = new Glide(26, 3.2); private surge = new Glide(20, 3); private dark = new Glide(6, 3.4); private pulse = 0; private veil = 0; private d = new Vector3();
   constructor(private g: Game) {
-    const geo = ring(), mk = (order: number, uniforms: ShaderMaterial['uniforms'], fragmentShader: string) => { const m = new Mesh(geo, new ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: NormalBlending, uniforms: { ext: { value: this.ext }, from: { value: 0 }, shift: { value: 0 }, ...uniforms }, vertexShader: VERT, fragmentShader })); m.renderOrder = order; m.frustumCulled = false; m.visible = false; g.render.camera.add(m); return m; };
+    const geo = ring(), mk = (order: number, uniforms: ShaderMaterial['uniforms'], fragmentShader: string) => { const m = new Mesh(geo, new ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: NormalBlending, uniforms: { ext: { value: this.ext }, from: { value: 0 }, shift: { value: 0 }, ...uniforms }, vertexShader: VERT, fragmentShader })); m.renderOrder = order; m.frustumCulled = false; m.visible = false; m.layers.set(OVERLAY); g.render.camera.add(m); return m; };
     // Under the wrist, messages and menu in drawing order, and thinned out around both fists
     this.edge = mk(15, { o: { value: new Vector3() }, tone: { value: new Color() }, grid: { value: 0 }, room: { value: g.render.camera.matrix }, hands: { value: [new Vector4(), new Vector4(), new Vector4(), new Vector4()] } },
       `uniform vec3 o, tone; uniform float grid, shift; uniform vec4 ext, hands[4]; uniform mat4 room; varying vec2 v; ${NOISE}

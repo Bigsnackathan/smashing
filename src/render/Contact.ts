@@ -17,7 +17,7 @@ export class Contact {
     const geo = new PlaneGeometry(2, 2).rotateX(-Math.PI / 2); geo.setAttribute('aD', new InstancedBufferAttribute(this.a, 2).setUsage(DynamicDrawUsage));
     this.mesh = new InstancedMesh(geo, new ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
       vertexShader: 'attribute vec2 aD; varying vec2 d, p; void main(){ d = aD; p = position.xz; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'varying vec2 d, p; void main(){ vec2 q = max(abs(p) - d.y, 0.0) / (1.0 - d.y); float r = max(0.0, 1.0 - dot(q, q)); gl_FragColor = vec4(0.012, 0.014, 0.022, r * r * d.x); }' }), MAX);
+      fragmentShader: 'varying vec2 d, p; void main(){ vec2 q = max(abs(p) - d.y, 0.0) / (1.0 - d.y); float r = max(0.0, 1.0 - dot(q, q)); r *= r * d.x; gl_FragColor = HDR ? vec4(0.0, 0.0, 0.0, 1.0 - pow(1.0 - r, 2.2)) : vec4(0.012, 0.014, 0.022, r); }' }), MAX);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 1; this.mesh.instanceMatrix.setUsage(DynamicDrawUsage); g.render.extras.add(this.mesh);
   }
   /** box 0 is a blob, towards 1 a box with soft edges. */
