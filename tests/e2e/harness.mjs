@@ -19,6 +19,7 @@ export async function open({ query = '', vr = false, width = 960, height = 540, 
   const loadMs = Date.now() - t0;
   await page.evaluate(() => {
     const g = window.game;
+    g.perf.hold = true; g.perf.look(0);
     window.run = (n, dt = 1 / 72) => { let t = 0, m = 0; for (let i = 0; i < n; i++) { const a = performance.now(); g.update(dt); const d = performance.now() - a; t += d; m = Math.max(m, d); } return { avg: +(t / n).toFixed(2), max: +m.toFixed(1) }; };
     /** Draws from a free camera without disturbing the player's rig. */
     window.view = (p, l, fov = 60) => {
