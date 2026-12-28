@@ -315,7 +315,7 @@ export class PropSystem {
    * added first and what has gone out of sight leaves only after the distant woods have moved up, so there is never a gap.
    */
   private patrol(all = false) {
-    const { from: c } = this, me = this.g.player.pos, gone = this.lastRefresh.distanceTo(me), lod = this.g.perf.tier ? 1 : 0.72, R = 460 * lod, W = Math.ceil((R * 2) / CELL) + 1, frames = gone > 14 ? 5 : 28;
+    const { from: c } = this, me = this.g.player.pos, gone = this.lastRefresh.distanceTo(me), lod = this.g.perf.tier ? 1 : 0.72, R = 460 * lod, W = Math.ceil((R * 2) / CELL) + 1, frames = gone > 14 ? 10 : 28;
     if (gone > 60) { all = true; this.spot = 0; } if (this.spot === 0) c.copy(me);
     const total = W * W, a0 = Math.floor((c.x - R) / CELL), b0 = Math.floor((c.z - R) / CELL);
     if (this.spot < total) {
@@ -324,7 +324,7 @@ export class PropSystem {
       if (this.spot < total) return;
       this.lastRefresh.copy(c); this.kind = 0; this.kinds = Object.keys(this.meshes); this.retire(c); this.tidy(c); if (!all) return;
     }
-    const end = all ? this.kinds.length : Math.min(this.kinds.length, this.kind + (frames > 5 ? 6 : 30)); for (; this.kind < end; this.kind++) this.sweep(this.meshes[this.kinds[this.kind]], c, lod);
+    const end = all ? this.kinds.length : Math.min(this.kinds.length, this.kind + (frames > 10 ? 6 : 15)); for (; this.kind < end; this.kind++) this.sweep(this.meshes[this.kinds[this.kind]], c, lod);
     if (this.kind >= this.kinds.length) this.spot = 0;
   }
   /** Bodies far behind the player are given back to the solver. */
