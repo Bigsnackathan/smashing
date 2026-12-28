@@ -213,9 +213,20 @@ export class GroundSystem {
     if (!heap) return;
     const m: Mound = { x: c.x, y: c.y, z: c.z, r, h, c: this.g.phys.own(this.g.phys.world.createCollider(heap.setCollisionGroups(GROUPS.static).setFriction(0.9)), { type: 'ground', ref: 'mound' }) };
     pile.mound = m; this.mounds.push(m); this.heapCells(m, (k) => { const l = this.heaps.get(k); if (l) l.push(m); else this.heaps.set(k, [m]); });
+    this.unbury(m);
     if (this.mounds.length > 40) { // the furthest one stops being solid
       const p = this.g.player.pos; let far = 0, best = -1; this.mounds.forEach((q, i) => { const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2; if (d > best) { best = d; far = i; } });
       this.flatten(this.mounds[far]);
+    }
+  }
+  /** Whoever is where a heap comes down is thrown clear by it, not left inside. */
+  private unbury(m: Mound) {
+    for (const n of this.g.combat.npcs) {
+      const R = n.ragdoll?.bodies, q = R ? R[0].translation() : n.pos, x = q.x - m.x, z = q.z - m.z, l = Math.hypot(x, z); if (l > m.r + 1) continue;
+      let up = this.heapAt(q.x, q.z) - q.y; for (const b of R ?? []) { const t = b.translation(); up = Math.max(up, this.heapAt(t.x, t.z) + 0.15 - t.y); } if (!(up > 0.1)) continue;
+      const out = l > 0.1 ? 3 / l : 0, v = V(x * out, R ? 1.5 : Math.min(8, Math.sqrt(20 * up) + 1.5), z * out); if (!R) { if (n.down) continue; n.pos.y += up; this.g.combat.knock(n, v); continue; }
+      // A limp body has no way out between a heap and the road, and pushing it through would tear it apart: it comes to lie on top
+      for (const b of R) { const t = b.translation(); b.setTranslation({ x: t.x, y: t.y + up, z: t.z }, true); b.setLinvel(v, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); }
     }
   }
   /** A heap stops being solid, for the feet and for the physics alike. */

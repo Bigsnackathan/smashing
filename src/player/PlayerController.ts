@@ -119,7 +119,9 @@ export class PlayerController {
     if (!own && !this.grounded && this.wish.lengthSq() > 0.01) {
       const k = damp(1.1, dt), keep = Math.hypot(this.vel.x, this.vel.z) > target;
       if (!keep) { this.vel.x += (this.wish.x * target - this.vel.x) * k; this.vel.z += (this.wish.z * target - this.vel.z) * k; }
-      else { this.vel.x += this.wish.x * 32 * dt; this.vel.z += this.wish.z * 32 * dt; }
+      else { // in a leap the stick bends the path, it is not an engine: without this, holding it sped a long flight up without end
+        const was = Math.hypot(this.vel.x, this.vel.z); this.vel.x += this.wish.x * 32 * dt; this.vel.z += this.wish.z * 32 * dt; const over = was / Math.hypot(this.vel.x, this.vel.z); if (over < 1) { this.vel.x *= over; this.vel.z *= over; }
+      }
     }
     const vy0 = this.vel.y; if (this.climbing) this.vel.set(0, 0, 0); else if (!own) this.vel.y = Math.max(-190, this.vel.y - this.g.jump.gravity * dt);
 
