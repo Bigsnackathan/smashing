@@ -144,7 +144,7 @@ export class CombatSystem {
     } else return 1.01;
     w.hit.add(o.ref); if (stop) { this.cool[i] = 0.2; w.landed = w.solid = true; } const strength = k * (0.5 + s.power * 0.75);
     bus.emit('punchHit', { hand: i, p: at, energy: E }); bus.emit('impact', { p: at, energy: E, material: mat, byPlayer: true }); bus.emit('blow', { hand: i, p: at.clone(), dir: dir.clone(), strength, energy: E, material: mat, target, ko: false, charge: hay });
-    haptics.blow(i, clamp(strength * (stop ? 0.8 : 0.3), 0.15, 1.7), mat); if (big && stop) { p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); this.g.fx.ring(at, 0.7 + strength * 0.8, 0.18); } if (stop) this.spend(i, at, dir, hay);
+    haptics.blow(i, clamp(strength * (stop ? 0.8 : 0.3), 0.15, 1.7), mat); if (big && stop) { p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); if (hay > 0.2) this.g.fx.ring(at, 0.7 + strength * 0.8, 0.18); } if (stop) this.spend(i, at, dir, hay);
     return stop ? t : 1.01;
   }
   /** A slow hand moves people instead of hurting them. */

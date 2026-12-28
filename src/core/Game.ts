@@ -72,7 +72,7 @@ export class Game {
   hitStop = 0;
   /** Length of this frame before it was capped: a hitch must not make an arm look faster than it was. */
   real = 0;
-  time = 0; paused = true; private calibrated = false; private xrTime = 0; private settler = new HeightSettler();
+  time = 0; paused = true; private calibrated = false; private xrTime = 0; private settler = new HeightSettler(); private visit: unknown = null;
 
   async init(canvas: HTMLCanvasElement, progress: (t: string, k: number) => Promise<void>, quality?: string | null) {
     await progress('Starting physics', 0.05); await this.phys.init();
@@ -155,6 +155,7 @@ export class Game {
     this.real = raw; raw = Math.min(raw, 0.05); this.time += raw;
     const inXR = this.vr.active;
     if (inXR) {
+      const now = this.render.renderer.xr.getSession(); if (now !== this.visit) { this.visit = now; this.calibrated = false; this.xrTime = 0; this.settler.reset(); } // taken off and put on again, maybe by someone else, maybe sitting down
       this.vr.poll(this.input, frame, raw);
       this.xrTime += raw; // the first frames can still carry the desktop camera's height
       if (!this.calibrated && this.xrTime > 0.1 && this.settler.update(this.render.camera.position.y, raw)) { this.calibrated = true; this.scaling.calibrate(this.render.camera.position.y); }

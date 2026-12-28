@@ -5,7 +5,7 @@ import type { Game } from '../core/Game';
 import { V, clamp, type Mat } from '../core/util';
 import { uGlow, uHaze, uSky } from './CityMaterial';
 
-const DUST: Record<Mat, number> = { concrete: 0xb5aa9b, brick: 0xa8836f, wood: 0xb39a76, metal: 0x8f8f8f, glass: 0xb8c4cc, asphalt: 0x9a938a, flesh: 0xa09890, dirt: 0xa89272 };
+const DUST: Record<Mat, number> = { concrete: 0xb5aa9b, brick: 0xab9788, wood: 0xb39a76, metal: 0x8f8f8f, glass: 0xb8c4cc, asphalt: 0x9a938a, flesh: 0xa09890, dirt: 0xa89272 };
 const CHIP: Record<Mat, number> = { concrete: 0x9d968a, brick: 0x8a4a37, wood: 0x9a6f42, metal: 0x707478, glass: 0xcfe6ee, asphalt: 0x4a4a4c, flesh: 0x777777, dirt: 0x7a6245 };
 const LEAVES = [0x587a31, 0x4b6b2a, 0x6d8a38, 0x3f5f2b];
 
@@ -110,7 +110,7 @@ export class Effects {
   }
   /** A ring of dust that runs out along the ground from p: r is where it starts, speed how fast it leaves. */
   roll(p: Vector3, r: number, n: number, speed: number, size: number, mat: Mat, alpha = 0.6) {
-    const R = Math.random, a0 = R() * 6.283; n = Math.max(4, this.many(n)); for (let i = 0; i < n; i++) { const a = a0 + ((i + R() * 0.6) / n) * 6.283, c = Math.cos(a), s = Math.sin(a), v = speed * (0.7 + R() * 0.6), k = size * (0.8 + R() * 0.5); this.puff(ROLL, p.x + c * r, p.y + k * 0.42, p.z + s * r, c * v, 0.1, s * v, 1.3 + size * 0.55 + R() * 1.2, k * 0.45, k * (1.3 + R() * 0.7), DUST[mat], alpha); }
+    const R = Math.random, a0 = R() * 6.283; n = Math.max(4, this.many(n)); for (let i = 0; i < n; i++) { const a = a0 + ((i + R() * 0.6) / n) * 6.283, c = Math.cos(a), s = Math.sin(a), v = speed * (0.7 + R() * 0.6), k = size * (0.8 + R() * 0.5); this.puff(ROLL, p.x + c * r, p.y + k * (0.3 + R() * 0.45), p.z + s * r, c * v, 0.1 + R() * size * 0.3, s * v, 1.3 + size * 0.55 + R() * 1.2, k * 0.45, k * (1.3 + R() * 0.7), DUST[mat], alpha); }
   }
   /** What stays in the air afterwards and catches the light. */
   haze(p: Vector3, r: number, n: number, mat: Mat, alpha = 0.2) {
