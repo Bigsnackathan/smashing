@@ -72,7 +72,7 @@ export class EnemyAI {
           const i = n.side > 0 ? PART.foreR : PART.foreL, f = V(n.side * 0.32, 0, 0).multiplyScalar(n.scale).applyQuaternion(n.pose.q[i]).add(n.pose.p[i]);
           // anywhere along the arm: a big man's fist ends up behind someone standing right in front of him
           const c = n.pose.p[1], ax = f.x - c.x, az = f.z - c.z, u = clamp(((p.pos.x - c.x) * ax + (p.pos.z - c.z) * az) / (ax * ax + az * az || 1), 0, 1);
-          if (Math.hypot(c.x + ax * u - p.pos.x, c.z + az * u - p.pos.z) < s.radius + 0.24 * n.scale && f.y > p.pos.y && f.y < p.pos.y + s.height + 0.3 * n.scale) {
+          if (Math.hypot(c.x + ax * u - p.pos.x, c.z + az * u - p.pos.z) < s.radius + 0.17 * n.scale && f.y > p.pos.y && f.y < p.pos.y + s.height + 0.3 * n.scale) {
             n.hitDone = true; if (this.open(n)) { p.hurt(K.damage, n.aim.clone()); const kb = (n.kind === 'brute' ? 9 : 2.4) / (1 + s.power * 1.6); 
 this.g.combat.shove(n.aim.clone().multiplyScalar(kb).setY(n.kind === 'brute' && s.power < 1 ? 3 : 0)); }
 
