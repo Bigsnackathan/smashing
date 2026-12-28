@@ -28,7 +28,7 @@ export class Terrain {
     if (d.tiles) d.tiles.forEach((h, i) => putTile(node.a * 2 + (i & 1), node.b * 2 + (i >> 1), h));
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(d.pos, 3)); g.setAttribute('normal', new BufferAttribute(d.nor, 4, true)); g.setAttribute('aTint', new BufferAttribute(d.tint, 4, true)); g.setAttribute('aSplat', new BufferAttribute(d.splat, 4, true)); g.setAttribute('aMix', new BufferAttribute(d.mix, 4, true)); g.setIndex(new BufferAttribute(d.index, 1));
     const s = 240 << node.level; g.boundingSphere = new Sphere(new Vector3((node.a + 0.5) * s, (d.lo + d.hi) / 2, (node.b + 0.5) * s), Math.hypot(s * 0.708, (d.hi - d.lo) / 2 + 6));
-    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.castShadow = node.level === 0; m.matrixAutoUpdate = false; m.visible = false; this.g!.render.scene.add(m);
+    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.userData.top = d.hi; m.castShadow = node.level === 0; m.matrixAutoUpdate = false; m.visible = false; this.g!.render.scene.add(m);
     if (!node.level) { this.fine.set(`${node.a},${node.b}`, m); for (let i = 0; i < 4; i++) { const a = node.a * 2 + (i & 1), b = node.b * 2 + (i >> 1), c = this.cuts.get(`${a},${b}`); if (c) for (const k of c.keys()) this.hide(a, b, k); } }
   }
   drop(node: Node) { if (!node.mesh) return; this.g!.render.scene.remove(node.mesh); node.mesh.geometry.dispose(); node.mesh = null; if (!node.level) this.fine.delete(`${node.a},${node.b}`); }
