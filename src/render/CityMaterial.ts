@@ -90,7 +90,7 @@ export function cityMaterial(tex: Surfaces, bodies: DataTexture | null): MeshSta
       .replace('#include <begin_vertex>', `
         vec3 transformed = position;
         ${bodies ? 'vOP = position; transformed = qrot(bodyQ, transformed) + bodyP;' : ''}
-        vCUv = aUv; vTint = aTint; vLR = vec2(aData.x, aData.y); vWd = floor(aData.w / 8.0 + 0.01); vWP = transformed;`);
+        vCUv = aUv; vTint = aTint; vLR = vec2(aData.x, aData.y); vWd = floor(aData.w / 8.0 + 0.01); ${bodies ? '' : `if (aData.z > 0.5) { float sd = mod(aData.z, 4.0); transformed -= (sd < 0.5 ? vec3(0.0, 0.0, 1.0) : sd < 1.5 ? vec3(1.0, 0.0, 0.0) : sd < 2.5 ? vec3(0.0, 0.0, -1.0) : vec3(-1.0, 0.0, 0.0)) * floor(aData.z / 4.0) * 0.021 * smoothstep(34.0, 63.0, distance(transformed, cameraPosition)); }`} vWP = transformed;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform mediump sampler2DArray uCity, uRelief, uGrain; uniform float uClock;
@@ -110,7 +110,7 @@ export function cityMaterial(tex: Surfaces, bodies: DataTexture | null): MeshSta
             if (o > 0.0) { reveal = 1.0 - o; side = over.x > over.y ? normalize(Tw) * -sign(mv.x) : normalize(Bw) * -sign(mv.y); q = f + mv * reveal; q = over.x > over.y ? vec2(mv.x > 0.0 ? w.z + 0.03 : w.x - 0.03, q.y) : vec2(q.x, mv.y > 0.0 ? w.w + 0.035 : w.y - 0.035); }
             cuv = floor(vCUv) + q; } }
         vec4 cityTexel = textureGrad(uCity, vec3(cuv, lf), dx, dy), rel = textureGrad(uRelief, vec3(cuv, lf), dx, dy);
-        glassMask = smoothstep(0.5, 0.8, cityTexel.a) * step(0.02, vTint.a) * step(reveal, 0.0); aoK = cityTexel.a > 0.5 ? 1.0 : cityTexel.a * 2.04; roughK = rel.b; metalK = rel.a; vec2 sl = (rel.rg * 2.0 - 1.0); sl /= sqrt(max(1.0 - dot(sl, sl), 0.15)); slopeW = (length(Tw) > 0.0 ? normalize(Tw) * sl.x + normalize(Bw) * sl.y : vec3(0.0)) * (gl_FrontFacing ? 1.0 : 0.0);
+        bool lit = abs(vTint.a - 0.502) < 0.02; glassMask = lit ? 0.0 : smoothstep(0.5, 0.8, cityTexel.a) * step(0.02, vTint.a) * step(reveal, 0.0); aoK = cityTexel.a > 0.5 ? 1.0 : cityTexel.a * 2.04; roughK = rel.b; metalK = rel.a; vec2 sl = (rel.rg * 2.0 - 1.0); sl /= sqrt(max(1.0 - dot(sl, sl), 0.15)); slopeW = (length(Tw) > 0.0 ? normalize(Tw) * sl.x + normalize(Bw) * sl.y : vec3(0.0)) * (gl_FrontFacing ? 1.0 : 0.0);
         diffuseColor.rgb = cityTexel.rgb * mix(vTint.rgb * 2.0, vec3(1.0), glassMask);
         if (reveal > 0.0) { slopeW = vec3(0.0); wN = side; aoK *= mix(1.0, 0.45, reveal); diffuseColor.rgb *= mix(1.0, 0.7, reveal); }
         float up = smoothstep(0.7, 0.95, abs(vWN.y)); vec2 mq = mix(vec2(vOP.x + vOP.z, vOP.y * 0.35), vOP.xz, up);
@@ -166,7 +166,7 @@ export function cityMaterial(tex: Surfaces, bodies: DataTexture | null): MeshSta
       .replace('#include <normal_fragment_maps>', 'if (reveal > 0.0) normal = normalize(mat3(viewMatrix) * wN); normal = normalize(normal + mat3(viewMatrix) * slopeW / length(viewMatrix[0].xyz));')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughK;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalK;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += roomLight * glassMask;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += roomLight * glassMask; if (lit) totalEmissiveRadiance += vTint.rgb * vTint.rgb * 4.0 * mix(0.55, 2.6, uSky.w) * step(vWd, 15.5);')
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         if (mirrorK > 0.01) { vec4 mr = mirrored(vWP, normalize(vec3(0.0, 1.0, 0.0) + slopeW * vec3(0.35, 0.0, 0.35)), roughnessFactor); radiance = mix(radiance, mr.rgb, mr.a * mirrorK); }`)
       .replace('#include <aomap_fragment>', SHADE);

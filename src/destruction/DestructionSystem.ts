@@ -160,6 +160,7 @@ export class DestructionSystem {
 
   // ------------------------------------------------------------------ fracturing
   private trims(p: Panel, burst: boolean) {
+    if (p.kind === 'wall') this.strip(p, burst);
     const t = p.kind === 'wall' ? p.s.trims.get(p.floor * 1000 + p.side * 100 + p.bay) : undefined; if (!t) return; p.s.trims.delete(p.floor * 1000 + p.side * 100 + p.bay);
     for (let i = 0; i < t.n; i++) this.g.chunks[p.s.chunk].hide(t.q + i); if (!burst) return;
     const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h / 2).addScaledVector(p.n, 0.8);
@@ -167,6 +168,11 @@ export class DestructionSystem {
     else if (t.kind === 'balcony' || t.kind === 'escape') this.loosePlate(p.o.clone().addScaledVector(p.n, 1.1).addScaledVector(p.v, 0.1), p.u, p.n.clone().negate(), p.v, p.w, 1.1, 0.14, t.kind === 'escape' ? L.STEEL : L.CONCRETE, L.CONCRETE, t.kind === 'escape' ? 'metal' : 'concrete', [0.7, 0.7, 0.7], 3, p.n.clone().multiplyScalar(2), 1, 0.4);
     else if (t.kind === 'pier' || t.kind === 'trim') { const pier = t.kind === 'pier', w = pier ? 0.48 : p.w, h = pier ? p.h : 0.24; this.loosePlate(p.o.clone().addScaledVector(p.n, pier ? 0.34 : 0.3).addScaledVector(p.u, pier ? -0.24 : 0).addScaledVector(p.v, pier ? 0 : p.h - h), p.u, p.v, p.n, w, h, 0.3, L.CONCRETE, L.RUBBLE, 'concrete', p.s.spec.tint, 2, p.n.clone().multiplyScalar(1.6), w / 4, h / 4); }
     else this.g.fx.chips(c, p.n.clone().multiplyScalar(3), 5, 0.16, p.s.spec.material as Mat, p.w * 0.6);
+  }
+  /** The small parts of a bay come off: sills, ledges and signs, as a handful of chips. */
+  strip(p: Panel, burst: boolean) {
+    const k = p.floor * 1000 + p.side * 100 + p.bay, f = p.s.fine.get(k); if (f === undefined) return; p.s.fine.delete(k); this.g.chunks[p.s.chunk].drop(f);
+    if (burst) this.g.fx.chips(p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h * 0.6).addScaledVector(p.n, 0.3), p.n.clone().multiplyScalar(2), 3, 0.14, p.s.spec.material as Mat, p.w * 0.6);
   }
   /** Reinforcing bars left bent and bare along the broken edge of a panel. */
   private rebar(p: Panel) {
@@ -219,7 +225,7 @@ export class DestructionSystem {
       this.makeRoom(runs.length * 36); e.range = this.g.shards.begin(runs.length * 36); if (e.range) for (const [a, b] of runs) this.boxQuads(s.stretch(e, a, b), e.layer, e.tint, 0);
     }
   }
-  private hideExtra(s: Structure, e: Extra) { for (let i = 0; i < e.n; i++) this.g.chunks[s.chunk].hide(e.q + i); this.g.shards.free(e.range); e.range = null; }
+  private hideExtra(s: Structure, e: Extra) { for (let i = 0; i < e.n; i++) this.g.chunks[s.chunk].hide(e.q + i); if (e.part !== undefined) this.g.chunks[s.chunk].drop(e.part); this.g.shards.free(e.range); e.range = null; }
   /** Six faces of a box into the open range. o moves it into the space of a body. */
   boxQuads([x, y, z, sx, sy, sz]: Extra['box'], layer: number, c: RGB, body: number, o = ZERO) {
     const sm = this.g.shards, X = x - o.x, Yb = y - o.y, Z = z - o.z, hx = sx / 2, hz = sz / 2, k = 0.25;

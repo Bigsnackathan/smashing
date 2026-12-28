@@ -8,6 +8,7 @@ import type { GroundQuad, PropSpawn } from '../city/Blocks';
 import type { Surfaces } from '../render/TextureLab';
 import { cityMaterial, terrainMaterial } from '../render/CityMaterial';
 import { QuadMesh } from '../render/GeoWriter';
+import { uPass } from '../render/Film';
 import { CITIES, LAND, PLACES, PLATE, ROADS, SITES, TILE, cityRect, placeAt, roadAt, type Place } from './Atlas';
 import { JOBS, LEVELS, NODE, SPAN, WOOD, farBox, type FarData, type Job, type NodeData, type RoadData, type SectorData, type TreeData } from './Baker';
 import type { Node } from './Terrain';
@@ -82,9 +83,9 @@ export class WorldStream {
     for (const f of this.far) { const p = f.parts.get(key); if (!p) continue; f.q.toggle(p[0], p[1], on); const gone = this.fallen.get(key); if (on && gone) for (const i of gone) f.q.toggle(p[0] + 1 + SPAN * SPAN + i * 5, 5, false); return; }
   }
   private open(key: string, d: SectorData, now: boolean) {
-    const { g } = this; if (this.sectors.get(key) || !this.sectors.has(key)) return; const chunk = this.free.pop() ?? g.chunks.length, q = QuadMesh.from(d.mesh), mesh = new Mesh(q.geo, this.city); g.chunks[chunk] = q; mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; g.render.scene.add(mesh); this.skyline(key, false);
+    const { g } = this; if (this.sectors.get(key) || !this.sectors.has(key)) return; const chunk = this.free.pop() ?? g.chunks.length, q = QuadMesh.from(d.mesh), mesh = q.attach(new Mesh(q.geo, this.city), () => uPass[0] > 0); g.chunks[chunk] = q; mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; g.render.scene.add(mesh); this.skyline(key, false);
     const list = d.structures.map((s) => Structure.revive(s, chunk)), gone = this.fallen.get(key); d.structures.forEach((s, i) => { if (s.above) { list[i].above = list[i + s.above]; list[i + s.above].below = list[i]; } });
-    const s: Sector = { key, chunk, mesh, structures: [], ground: d.ground, props: [], x: d.x, z: d.z, r: d.r }; this.sectors.set(key, s); list.forEach((st, i) => { (st as { home?: [string, number] }).home = [key, i]; if (gone?.has(i)) { q.toggle(st.quad0, st.quad1 - st.quad0, false); st.top = 0; } else s.structures.push(st); });
+    const s: Sector = { key, chunk, mesh, structures: [], ground: d.ground, props: [], x: d.x, z: d.z, r: d.r }; this.sectors.set(key, s); list.forEach((st, i) => { (st as { home?: [string, number] }).home = [key, i]; if (gone?.has(i)) { q.toggle(st.quad0, st.quad1 - st.quad0, false); q.drop(st.fine0, st.fine1 - st.fine0); st.top = 0; } else s.structures.push(st); });
     const alive = (f: () => void) => () => { if (this.sectors.get(key) === s) f(); }, jobs: (() => void)[] = [];
     jobs.push(() => { for (const x of s.ground) x.chunk = chunk; g.ground.add(s.ground); }); for (let i = 0; i < s.structures.length; i += 8) { const part = s.structures.slice(i, i + 8); jobs.push(() => { for (const x of part) { g.city.structures.push(x); g.destruct.raise(x); } }); }
     for (const x of s.structures) { const id = this.idOf(x), m = this.scars.get(id); if (m) jobs.push(() => { g.destruct.restore(x, m, id); this.scars.delete(id); }); }
@@ -132,13 +133,16 @@ export class WorldStream {
 
   /** Everything needed to stand at the player's position, at once. */
   arrive() {
-    this.t += 0.01; this.eye.value.copy(this.g.player.pos); this.g.terrain.solid(this.g.player.pos, 170, 99); this.g.ground.solid(this.g.player.pos, 170, 999); this.patches(true); this.blocks(true); this.country(true); this.flush();
+    this.t += 0.01; this.eye.value.copy(this.g.player.pos); this.g.terrain.solid(this.g.player.pos, 170, 99); this.g.ground.solid(this.g.player.pos, 170, 999); this.patches(true); this.blocks(true); this.country(true); this.flush(); this.nearby(true);
   }
+  private turn = 0;
+  /** Which small parts are drawn follows the player, one neighbourhood a frame. */
+  private nearby(all = false) { const { x, y, z } = this.g.player.eye, l = this.g.chunks; for (let i = 0; i < l.length; i++) { const q = l[(this.turn = (this.turn + 1) % l.length)]; if (q.geo && q.lod(x, y, z) && !all) return; } }
   flush() { for (const f of this.steps.splice(0)) f(); }
   update(raw: number) {
     this.t += raw; this.tick -= raw; const { g } = this, p = g.player.pos, t0 = performance.now(), room = g.perf.tier ? 4 : 2.2; if (this.steps.length) do this.steps.shift()!(); while (this.steps.length && performance.now() - t0 < room);
     const fast = Math.hypot(g.player.vel.x, g.player.vel.z); g.terrain.solid(p, 150 + clamp(fast, 0, 80), 1); g.ground.solid(p, 150 + clamp(fast, 0, 80), 12); this.eye.value.copy(g.props.center); this.near.value = 210 * (g.perf.tier ? 1 : 0.72);
-    if (this.tick > 0) return; this.tick = 0.2; this.patches(false); this.blocks(false); this.country(false);
+    this.nearby(); if (this.tick > 0) return; this.tick = 0.2; this.patches(false); this.blocks(false); this.country(false);
     if (this.bay) { const d = Math.hypot(Math.max(0, Math.abs(p.x) - 390), Math.max(0, Math.abs(p.z) - 390)), out = d > (g.perf.tier ? 900 : 520); this.bay.far.visible = out; for (const m of this.bay.full) { const b = m.geometry.boundingSphere!; m.visible = Math.abs(b.center.x) < PLATE && Math.abs(b.center.z) < PLATE ? !out : b.center.distanceTo(p) - b.radius < 1300; } }
     const at = placeAt(p.x, p.z); if (at && at !== this.place) { const fresh = !this.found.has(at.name); this.found.add(at.name); if (this.t > 3) g.bus.emit('toast', { text: at.name.toUpperCase(), sub: fresh ? `${at.sub}  ·  ${this.found.size} of ${PLACES.length} places found` : at.sub }); } this.place = at;
   }

@@ -211,7 +211,7 @@ export class StructuralDamageSystem {
     g.destruct.dropRoof(s, carried); if (!quiet && f < 1) g.destruct.dropBelt(s); if (!quiet) g.destruct.unsettle(s, -1e9, 1e9, -1e9, 1e9, s.spec.y + f * s.spec.fh + 1.6);
     for (let l = f; l < s.top; l++) for (let side = 0; side < 4; side++) {
       g.phys.removeCollider(s.strips[l][side]); s.strips[l][side] = null;
-      for (const p of s.walls[l][side]) { if (p.quad >= 0) m.hide(p.quad); g.shards.free(p.range); p.range = null; g.shards.free(p.rebar); p.rebar = null; const t = s.trims.get(l * 1000 + side * 100 + p.bay); if (t) for (let i = 0; i < t.n; i++) m.hide(t.q + i); for (const c of p.cols) g.phys.removeCollider(c); p.cols.length = 0; p.shards = null; p.state = 'gone'; p.frac = 0; }
+      for (const p of s.walls[l][side]) { if (p.quad >= 0) m.hide(p.quad); g.shards.free(p.range); p.range = null; g.shards.free(p.rebar); p.rebar = null; const t = s.trims.get(l * 1000 + side * 100 + p.bay); if (t) for (let i = 0; i < t.n; i++) m.hide(t.q + i); g.destruct.strip(p, false); for (const c of p.cols) g.phys.removeCollider(c); p.cols.length = 0; p.shards = null; p.state = 'gone'; p.frac = 0; }
     }
     for (let l = f + 1; l < s.slabs.length; l++) {
       const sl = s.slabs[l];
@@ -325,7 +325,7 @@ export class StructuralDamageSystem {
     if (Math.random() < (dt * 16) / busy) { const q = panel(Math.min(s.top - 1, f + Math.floor(Math.random() ** 2 * (s.top - f)))); if (q) destruct.mark(q, 3); }
     const k = clamp(1 - s.failing / (s.failFor || 1), 0, 1), was = clamp(1 - (s.failing + dt) / (s.failFor || 1), 0, 1), sp = s.spec, sup = supportOf(s, f);
     // The weak storey bellies outwards, most on its worst side, while grit runs from its seams
-    if (Math.floor(k * 12) !== Math.floor(was * 12)) { const m = this.g.chunks[s.chunk]; for (let i = 0; i < 4; i++) { const out = 0.34 * k * k * (0.35 + 0.65 * (1 - sup.side[i])); for (const q of s.walls[f][i]) if (q.quad >= 0) m.bend(q.quad, q.o, q.u, q.v, q.n, q.w, q.h, 0, out); for (const q of s.walls[f + 1]?.[i] ?? []) if (q.quad >= 0 && f + 1 < s.top) m.bend(q.quad, q.o, q.u, q.v, q.n, q.w, q.h, out, 0); } }
+    if (Math.floor(k * 12) !== Math.floor(was * 12)) { const m = this.g.chunks[s.chunk]; for (let i = 0; i < 4; i++) { const out = 0.34 * k * k * (0.35 + 0.65 * (1 - sup.side[i])); for (const q of s.walls[f][i]) if (q.quad >= 0) { if (out > 0.08) destruct.strip(q, true); m.bend(q.quad, q.o, q.u, q.v, q.n, q.w, q.h, 0, out); } for (const q of s.walls[f + 1]?.[i] ?? []) if (q.quad >= 0 && f + 1 < s.top) m.bend(q.quad, q.o, q.u, q.v, q.n, q.w, q.h, out, 0); } }
     if (Math.floor(k * 4) !== Math.floor(was * 4) && k < 1) { this.g.bus.emit('strain', { p: V(sp.x, sp.y + (f + 0.5) * sp.fh, sp.z), k, size: Math.max(s.w, s.d) }); destruct.unzip(s, Math.min(s.top - 1, f + Math.floor(k * 4)), Math.floor(Math.random() * 4)); }
     if (Math.random() < (dt * 4.5) / busy) { const q = panel(f); if (q && q.state !== 'gone' && sup.cap > 0.12) { destruct.shatterPanel(q, q.n.clone().multiplyScalar(4 + Math.random() * 4), 0.55); const c = q.o.clone().addScaledVector(q.u, q.w / 2).addScaledVector(q.v, q.h / 2); fx.jetOut(c, q.n, 3, 9, 1.5, s.spec.material); this.g.bus.emit('impact', { p: c, energy: 60000, material: s.spec.material, byPlayer: false }); } }
     const d = Math.hypot(player.pos.x - s.spec.x, player.pos.z - s.spec.z); if (d < 60) { player.shake = Math.max(player.shake, 0.5 * (1 - d / 60)); if (Math.random() < dt * 9) this.g.haptics.pulse('both', 0.35 * (1 - d / 60), 60); }

@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedMesh, Matr
 import type { Game } from '../core/Game';
 import { Rng, UP, V } from '../core/util';
 import { QuadMesh } from '../render/GeoWriter';
-import { FILM, MIRROR } from '../render/Film';
+import { FILM, MIRROR, uPass } from '../render/Film';
 import { cityMaterial } from '../render/CityMaterial';
 import { L, type Surfaces } from '../render/TextureLab';
 import { HALF } from './CityGenerator';
@@ -14,7 +14,7 @@ export class CitySystem {
   private birds: InstancedMesh; private flock: { p: Vector3; v: Vector3; home: Vector3; scared: number; ph: number }[] = []; private eventT = 35; private t = { value: 0 };
   constructor(private g: Game, tex: Surfaces) {
     const { scene } = g.render, mat = cityMaterial(tex, null);
-    for (const q of g.chunks) { if (!q.quads) continue; const m = new Mesh(q.build(), mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); this.meshes.push(m); }
+    for (const q of g.chunks) { if (!q.quads) continue; const m = q.attach(new Mesh(q.build(), mat), () => uPass[0] > 0); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); this.meshes.push(m); }
     // Shore, sea and a far skyline so the island sits in a world
     const far = new QuadMesh(), r = new Rng(8), E = HALF + 7, S = HALF + 30, c: [number, number, number] = [0.9, 0.9, 0.9];
     for (const [x0, z0, x1, z1] of [[-S, -S, S, -E], [-S, E, S, S], [-S, -E, -E, E], [E, -E, S, E]]) far.quad(V(x0, -0.02, z1), V(1, 0, 0), V(0, 0, -1), UP, x1 - x0, z1 - z0, [0, 0, (x1 - x0) / 8, (z1 - z0) / 8], L.CONCRETE, c);

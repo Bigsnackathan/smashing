@@ -5,6 +5,7 @@ import type { Range } from '../render/ShardMesh';
 import type { Collider } from '../physics/PhysicsSystem';
 import { L } from '../render/TextureLab';
 import type { Shard } from 'physx-1';
+import { cooler, dress, parapet, roofGear } from './Facade';
 
 export interface StructureSpec {
   kind: 'building' | 'highway'; name: string;
@@ -21,7 +22,7 @@ export interface StructureSpec {
 }
 
 /** A structure as sent from the worker; its geometry is already in the sector's mesh. */
-export interface StructureData { id: number; spec: StructureSpec; quad0: number; quad1: number; roofQuad0: number; extras: Extra[]; pillars: [number, number][]; trims: [number, { q: number; n: number; kind: string }][]; above: number }
+export interface StructureData { id: number; spec: StructureSpec; quad0: number; quad1: number; roofQuad0: number; extras: Extra[]; pillars: [number, number][]; trims: [number, { q: number; n: number; kind: string }][]; fine: [number, number][]; fine0: number; fine1: number; above: number }
 
 /** Something built onto the outside of a structure: it stands as long as the wall or floor plate beneath it does. */
 export interface Extra {
@@ -29,7 +30,7 @@ export interface Extra {
   /** Centre of the foot, and size. */
   box: [number, number, number, number, number, number]; layer: number; tint: RGB; side: number;
   /** Segments that have already fallen, once the first has. */
-  lost?: boolean[]; range?: Range | null; gone?: boolean;
+  lost?: boolean[]; range?: Range | null; gone?: boolean; /** Its small parts, if it has any. */ part?: number;
 }
 export type PanelState = 'intact' | 'glassless' | 'fractured' | 'gone';
 
@@ -60,6 +61,8 @@ export class Structure {
   quad0 = 0; roofQuad0 = 0; extras: Extra[] = []; pillars: [number, number][] = [];
   /** Things bolted to a wall bay (floor * 1000 + side * 100 + bay): they leave with it. */
   trims = new Map<number, { q: number; n: number; kind: string }>();
+  /** The group of small parts on each bay, same keys: they leave with it too. */
+  fine = new Map<number, number>(); fine0 = 0; fine1 = 0;
   gx = 1; gz = 1;                                 // floor-plate grid
   active = false;
   walls: Panel[][][] = [];                        // [floor][side][bay]
@@ -81,8 +84,8 @@ export class Structure {
   }
   /** One past the last quad this structure owns in its chunk. */
   quad1 = 0;
-  data(): StructureData { return { id: this.id, spec: this.spec, quad0: this.quad0, quad1: this.quad1, roofQuad0: this.roofQuad0, extras: this.extras, pillars: this.pillars, trims: [...this.trims], above: this.above ? this.above.id - this.id : 0 }; }
-  static revive(d: StructureData, chunk: number) { const s = new Structure(d.id, d.spec, chunk); s.quad0 = d.quad0; s.quad1 = d.quad1; s.roofQuad0 = d.roofQuad0; s.extras = d.extras; s.pillars = d.pillars; s.trims = new Map(d.trims); return s; }
+  data(): StructureData { return { id: this.id, spec: this.spec, quad0: this.quad0, quad1: this.quad1, roofQuad0: this.roofQuad0, extras: this.extras, pillars: this.pillars, trims: [...this.trims], fine: [...this.fine], fine0: this.fine0, fine1: this.fine1, above: this.above ? this.above.id - this.id : 0 }; }
+  static revive(d: StructureData, chunk: number) { const s = new Structure(d.id, d.spec, chunk); s.quad0 = d.quad0; s.quad1 = d.quad1; s.roofQuad0 = d.roofQuad0; s.extras = d.extras; s.pillars = d.pillars; s.trims = new Map(d.trims); s.fine = new Map(d.fine); s.fine0 = d.fine0; s.fine1 = d.fine1; return s; }
   bays(side: number) { return side % 2 ? this.spec.nz : this.spec.nx; }
   bayWidth(side: number) { return side % 2 ? this.spec.bd : this.spec.bw; }
   /** Outward distance from the centre to a side. */
@@ -138,7 +141,7 @@ export class Structure {
   /** Emits the undamaged look: two triangles per bay, detail comes from the texture array and shader. */
   buildIntact(m: QuadMesh, rng: Rng) {
     const s = this.spec;
-    this.quad0 = m.quads;
+    this.quad0 = m.quads; this.fine0 = m.fine.parts.length / 8;
     for (let f = 0; f < s.ny; f++) for (let side = 0; side < 4; side++) for (let b = 0; b < this.bays(side); b++) {
       const p = this.wallPanel(f, side, b);
       if (s.roof === 'deck') { m.quad(p.o, p.u, p.v, p.n, 0, 0, [0, 0, 1, 1], p.layer, s.tint); continue; }
@@ -150,11 +153,11 @@ export class Structure {
       if (s.roof === 'deck') { const v0 = 1 - (iz + 1) / this.gz; m.quad(p.o.clone().add(V(0, 0, -p.h)), V(0, 0, 1), V(1, 0, 0), Y, p.h, p.w, [v0, (2 * ix) / this.gx, v0 + 1 / this.gz, (2 * (ix + 1)) / this.gx], L.ROAD, [1.1, 1.1, 1.1]); }
       else m.quad(p.o, p.u, p.v, p.n, p.w, p.h, [0, 0, p.uvw, p.uvh], p.layer, [1, 1, 1]);
     }
-    const H = s.y + this.height, box = (kind: Extra['kind'], side: number, ...a: Parameters<QuadMesh['box']>) => { const [q, n] = m.box(...a); this.extras.push({ q, n, kind, side, box: [a[0], a[1], a[2], a[3], a[4], a[5]], layer: a[6], tint: a[7] }); };
+    const H = s.y + this.height, put = (kind: Extra['kind'], at: [number, number, number], size: [number, number, number], layer: number, tint: RGB, build: () => void, near?: (f: QuadMesh) => void) => { const q = m.quads, f = m.fine, k = f.quads; build(); near?.(f); this.extras.push({ q, n: m.quads - q, kind, side: -1, box: [...at, ...size], layer, tint, part: f.quads > k ? f.part(k, at[0], at[1] + size[1] / 2, at[2], 0, 0, 125) : undefined }); }, box = (kind: Extra['kind'], side: number, ...a: Parameters<QuadMesh['box']>) => { const [q, n] = m.box(...a); this.extras.push({ q, n, kind, side, box: [a[0], a[1], a[2], a[3], a[4], a[5]], layer: a[6], tint: a[7] }); };
     if (s.roof === 'flat' && !s.skeleton) {
       const c: RGB = s.material === 'glass' ? [0.7, 0.75, 0.8] : [0.95, 0.92, 0.86], t = 0.35, ph = s.ny > 8 ? 1.1 : 0.8;
-      box('parapet', 0, s.x, H, s.z + this.d / 2 - t / 2 + 0.08, this.w + 0.3, ph, t, L.CONCRETE, c); box('parapet', 2, s.x, H, s.z - this.d / 2 + t / 2 - 0.08, this.w + 0.3, ph, t, L.CONCRETE, c);
-      box('parapet', 1, s.x + this.w / 2 - t / 2 + 0.08, H, s.z, t, ph, this.d - 0.4, L.CONCRETE, c); box('parapet', 3, s.x - this.w / 2 + t / 2 - 0.08, H, s.z, t, ph, this.d - 0.4, L.CONCRETE, c);
+      const grand = s.material !== 'glass' && s.material !== 'metal' && s.ny > 2 && !this.above, edge = (side: number, x: number, z: number, sx: number, sz: number) => { const q = m.quads; parapet(m, side, x, H, z, side % 2 ? sz : sx, ph, t, L.CONCRETE, c, grand); this.extras.push({ q, n: m.quads - q, kind: 'parapet', side, box: [x, H, z, sx, ph, sz], layer: L.CONCRETE, tint: c }); };
+      edge(0, s.x, s.z + this.d / 2 - t / 2 + 0.08, this.w + 0.3, t); edge(2, s.x, s.z - this.d / 2 + t / 2 - 0.08, this.w + 0.3, t); edge(1, s.x + this.w / 2 - t / 2 + 0.08, s.z, t, this.d - 0.4); edge(3, s.x - this.w / 2 + t / 2 - 0.08, s.z, t, this.d - 0.4);
       // Belt course above the ground floor
       if (s.y === 0 && s.ny > 2 && s.material !== 'glass') for (const side of [0, 1, 2, 3]) {
         const { n } = SIDES[side], r = this.reach(side) + 0.09, len = side % 2 ? this.d : this.w;
@@ -163,8 +166,9 @@ export class Structure {
       const k = Math.max(1, Math.round((this.w * this.d) / 140));
       for (let i = 0; i < k; i++) {
         const sx = rng.range(1.6, 3.2), sz = rng.range(1.4, 2.6);
-        box('unit', -1, s.x + rng.range(-0.36, 0.36) * this.w, H, s.z + rng.range(-0.36, 0.36) * this.d, sx, rng.range(1, 2.2), sz, L.METAL, [0.95, 0.97, 1], 0.4);
+        const x = s.x + rng.range(-0.36, 0.36) * this.w, z = s.z + rng.range(-0.36, 0.36) * this.d, sy = rng.range(1, 2.2); put('unit', [x, H, z], [sx, sy, sz], L.METAL, [0.95, 0.97, 1], () => cooler(m, true, x, H, z, sx, sy, sz), (f) => cooler(f, false, x, H, z, sx, sy, sz));
       }
+      roofGear(this, m, put);
       if (s.core && !this.above) box('unit', -1, s.x, H, s.z, this.w * 0.3, 3.2, this.d * 0.3, L.CONCRETE, [0.9, 0.9, 0.9]);
     } else if (s.roof === 'gable') {
       const hw = this.w / 2 + 0.45, hd = this.d / 2 + 0.5, len = Math.hypot(hd, this.gableH), q0 = m.quads;
@@ -188,7 +192,7 @@ export class Structure {
     }
   }
   /** Depth on the facades: bay windows, balconies, fire escapes, piers, awnings and air conditioners. */
-  buildTrims(m: QuadMesh, rng: Rng) { this.trim(m, rng); this.quad1 = m.quads; }
+  buildTrims(m: QuadMesh, rng: Rng) { this.trim(m, rng); dress(this, m); this.quad1 = m.quads; this.fine1 = m.fine.parts.length / 8; }
   private trim(m: QuadMesh, rng: Rng) {
     const s = this.spec; if (s.roof === 'deck' || s.skeleton) return;
     const block = (p: Panel, x0: number, y0: number, x1: number, y1: number, d0: number, d: number, layer: number, c: RGB, front = layer) => { // box on the wall, in panel space
