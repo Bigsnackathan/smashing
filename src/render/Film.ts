@@ -137,7 +137,7 @@ ShaderChunk.lights_fragment_end += `
 #if defined( USE_FOG ) && defined( STANDARD )
   if (uFilm.x > 0.5) for (int i = 0; i < ${FLASHES}; i++) {
     vec4 fl = uFlash[i * 2]; if (fl.w <= 0.0) continue; vec3 fd = fl.xyz - cameraPosition - vFogRay; float fq = dot(fd, fd) / (fl.w * fl.w); if (fq >= 1.0) continue;
-    vec3 fv = normalize(mat3(viewMatrix) * fd); float fn = dot(fv, normal); fq = (1.0 - fq) * (1.0 - fq) / (1.0 + fq * 9.0);
+    vec3 fv = normalize(mat3(viewMatrix) * fd); float fn = dot(fv, normal); fq = 1.6 * (1.0 - fq) * (1.0 - fq) / (1.0 + fq * 36.0);
     reflectedLight.directDiffuse += uFlash[i * 2 + 1].rgb * fq * clamp(fn * 0.85 + 0.15, 0.0, 1.0) * diffuseColor.rgb;
     float fa = roughnessFactor * roughnessFactor + 0.02, fh = max(dot(normal, normalize(fv + geometryViewDir)), 0.0), fg = fa / (fh * fh * (fa * fa - 1.0) + 1.0); reflectedLight.directSpecular += uFlash[i * 2 + 1].rgb * fq * min(fg * fg * 0.02, 4.0) * clamp(fn * 4.0, 0.0, 1.0);
   }

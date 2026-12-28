@@ -26,7 +26,7 @@ export class Air {
         open *= 1.0 - uShade.w * smoothstep(uPass.y, uPass.y + 0.34, texture2D(tShade, p.xz * uShade.z + uShade.xy).r);
         float mu = dot(d, uSky.xyz); vec3 sky = texture2D(tSkyLow, octa(normalize(vec3(d.x, 0.35, d.z)))).rgb; vec3 L = sunC * open * (0.8 * hg(mu, 0.62) + 0.2 * 0.0796) + sky * 0.55 + vec3(0.32, 0.17, 0.07) * uFilm.z * exp(-y * 0.04);
         L *= mix(vec3(1.0), vec3(1.0, 0.86, 0.68), min(uFilm.y * 1.5, 1.0));
-        for (int i = 0; i < 4; i++) { vec4 f = uFlash[i * 2]; if (f.w <= 0.0) continue; vec3 v = f.xyz - p; float r = dot(v, v) / (f.w * f.w); if (r < 1.0) L += uFlash[i * 2 + 1].rgb * (1.0 - r) * (1.0 - r) / (1.0 + r * 30.0) * 1.3; }
+        for (int i = 0; i < 4; i++) { vec4 f = uFlash[i * 2]; if (f.w <= 0.0) continue; vec3 v = f.xyz - p; float r = dot(v, v) / (f.w * f.w); if (r < 1.0) L += uFlash[i * 2 + 1].rgb * (1.0 - r) * (1.0 - r) / (1.0 + r * 90.0) * 0.5; }
         vec4 now = vec4(L * k, k); vec4 old = texture2D(was, gl_FragCoord.xy / vec2(${w}.0, ${h}.0)); gl_FragColor = mix(now, old, keep); }`,
       { shadow: { value: null }, toSun: { value: sun.shadow.matrix }, at: { value: new Vector3() }, sunC: { value: new Vector3() }, was: { value: null }, noise: { value: noise }, keep: { value: 0 }, jit: { value: 0 }, t: { value: 0 }, uSky, uHaze, uFilm: film, uFlash, uFog: fog, uShade, tSkyLow, tShade, uPass });
     this.b = pass(`uniform sampler2D map; ${OCT} ${CELL}

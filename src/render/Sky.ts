@@ -17,7 +17,7 @@ const LOOKS: Record<SkyName, Look> = {
 const FILM: Record<SkyName, Partial<Look>> = {
   day: { mist: [0.0007, 0.02, 0.00008, 0.0009], power: 5.8, fill: 0.62, fog: 0.00055, exposure: 0.76 },
   golden: { mist: [0.0007, 0.018, 0.00007, 0.001], power: 6.9, light: 0xffd6a4, fill: 0.56, above: 0x8fb0ea, fog: 0.00052, haze: 0xb4b8c4, glowK: 0.95, exposure: 0.78 },
-  sunset: { mist: [0.0011, 0.016, 0.0001, 0.001], power: 4.9, fill: 0.66, fog: 0.00075, haze: 0xa88ea4, glowK: 1.0, exposure: 0.86 },
+  sunset: { mist: [0.0011, 0.016, 0.0001, 0.001], power: 5.0, light: 0xffb98a, fill: 0.66, fog: 0.00075, haze: 0xa88ea4, glowK: 1.0, exposure: 0.86 },
   night: { mist: [0.0016, 0.02, 0.0001, 0.001], light: 0xc2d0f0, power: 2.1, above: 0x566080, below: 0x3a3028, fill: 0.62, haze: 0x222c40, fog: 0.0009, exposure: 1.22 },
   storm: { mist: [0.0034, 0.011, 0.00024, 0.0007], power: 2.4, light: 0xd2dcea, above: 0x8a9cb0, fill: 0.66, haze: 0x66747f, fog: 0.0016, exposure: 0.9 },
 };

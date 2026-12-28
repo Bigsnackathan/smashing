@@ -12,7 +12,10 @@ export class Glow {
     const g = new PlaneGeometry(1, 1); this.pos = new InstancedBufferAttribute(new Float32Array(max * 4), 4); this.col = new InstancedBufferAttribute(new Float32Array(max * 4), 4); this.pos.setUsage(DynamicDrawUsage); this.col.setUsage(DynamicDrawUsage); g.setAttribute('iPos', this.pos); g.setAttribute('iCol', this.col);
     this.mesh = new InstancedMesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending,
       vertexShader: `attribute vec4 iPos, iCol; varying vec2 u; varying vec4 c; void main(){ u = uv*2.0-1.0; c = iCol; vec3 o = iPos.xyz, f = normalize(cameraPosition-o), r = normalize(cross(vec3(0.0,1.0,0.0),f)+1e-4), k = cross(f,r); float a = o.x*2.3+o.z*3.1; vec2 q = mat2(cos(a),-sin(a),sin(a),cos(a))*position.xy; gl_Position = projectionMatrix*viewMatrix*vec4(o+(r*q.x+k*q.y)*iPos.w,1.0); }`,
-      fragmentShader: `varying vec2 u; varying vec4 c; void main(){ float d = dot(u,u); if (d > 1.0) discard; float n = 0.72+0.28*sin(u.x*7.0+c.a*21.0)*sin(u.y*6.0-c.a*17.0); float a = pow(1.0-d,1.7)*n*min(1.0,c.a); gl_FragColor = vec4(c.rgb*a*(HDR ? 9.0 : 1.5), a); }` }), max);
+      fragmentShader: `varying vec2 u; varying vec4 c; void main(){ float d = dot(u,u); if (d > 1.0) discard; float s = c.a*9.0;
+        if (HDR) { // tongues rather than balls: the edge is pulled about, thin parts keep their colour and only the heart runs hot
+          vec2 q = u + 0.26*vec2(sin(u.y*4.3+s), cos(u.x*3.7-s*1.3)) + 0.13*vec2(sin(u.y*9.7-s*2.1), cos(u.x*8.9+s*1.7)); float a = pow(max(0.0,1.0-dot(q,q)),1.4)*(1.0-d)*min(1.0,c.a); gl_FragColor = vec4(c.rgb*(a*1.5 + a*a*a*6.0) + dot(c.rgb,vec3(0.33))*a*a*a*a*1.6, 1.0); return; }
+        float n = 0.72+0.28*sin(u.x*7.0+c.a*21.0)*sin(u.y*6.0-c.a*17.0); float a = pow(1.0-d,1.7)*n*min(1.0,c.a); gl_FragColor = vec4(c.rgb*a*1.5, a); }` }), max);
     this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.renderOrder = 7;
     this.quads = max * 2; this.rp = new Float32Array(this.quads * 12); this.rc = new Float32Array(this.quads * 16); const b = new BufferGeometry(), ix = new Uint32Array(this.quads * 6), s = new Float32Array(this.quads * 4);
     for (let i = 0; i < this.quads; i++) { ix.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6); s.set([-1, 1, 1, -1], i * 4); }

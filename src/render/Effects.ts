@@ -32,6 +32,12 @@ function cloudTexture() {
   c.putImageData(im, 0, 0); return new CanvasTexture(cv);
 }
 
+/** The front of a blast running out over the ground: a hard thin edge, and behind it air torn into streaks that thin out as it goes. */
+const pressure = () => new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { k: { value: 0 } },
+  vertexShader: 'varying vec2 p; void main(){ p = position.xz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: `varying vec2 p; uniform float k; void main(){ float r = length(p), an = atan(p.y, p.x), s = 0.5 + 0.5*sin(an*37.0 + sin(an*13.0)*2.0), q = 0.6 + 0.4*sin(an*7.0 + 1.0)*sin(an*3.0);
+    float edge = smoothstep(1.0, 0.985, r)*smoothstep(0.93, 0.985, r), tail = smoothstep(0.5, 0.97, r)*step(r, 0.99)*s*s*q, f = (1.0 - k)*(1.0 - k); gl_FragColor = vec4(vec3(1.0, 0.88, 0.72)*(edge*q*0.55 + tail*0.16)*f, 1.0); }` });
+
 /**
  * Pooled visual effects. These decorate real debris; they never stand in for it.
  * Everything lives in fixed arrays, so a collapse makes no garbage, and the screen area covered by dust has a ceiling.
@@ -69,6 +75,9 @@ export class Effects {
           vec3 col = vC.rgb;
           if (vM.y < 1.7) { vec2 p = vec2(vM.z, vM.x); vec3 n = vec3(p, sqrt(max(0.05, 1.0 - dot(p, p)))); n.xy += (t - 0.5)*0.7; float d = dot(normalize(n), vL)*0.5 + 0.5, day = 1.0 - 0.86*uSky.w, back = pow(max(-vL.z, 0.0), 3.0)*(1.0 - a)*uSunGlow.a;
             col *= mix(vec3(0.5), uHaze.rgb*1.15 + 0.12, 0.5)*mix(1.0, 0.5, uSky.w) + vec3(0.95,0.86,0.74)*d*d*0.6*day; col += uSunGlow.rgb*back*0.55*day; }
+          else if (HDR) { // fire: the thick middle burns yellow, thin and older parts redden and go out into smoke
+            float r2 = dot(vec2(vM.z, vM.x), vec2(vM.z, vM.x)), hot = smoothstep(0.12, 0.5, vC.r - vC.b), h = clamp((t*1.5 - 0.35)*(1.25 - r2)*(1.15 - vM.w), 0.0, 1.0);
+            col = mix(col, vec3(0.035, 0.03, 0.028) + vec3(4.2, 0.85, 0.09)*h*h + vec3(6.5, 4.4, 1.5)*h*h*h*h, hot); }
           gl_FragColor = vec4(col, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -83,7 +92,7 @@ export class Effects {
     this.shards = new InstancedMesh(tg, new MeshStandardMaterial({ color: 0xbfe0ea, roughness: 0.05, metalness: 0.85, side: DoubleSide, transparent: true, opacity: 0.72 }), this.maxBits);
     for (const m of [this.rocks, this.shards]) { m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(DynamicDrawUsage); }
     const white = new Color(1, 1, 1); for (let i = 0; i < this.maxBits; i++) this.rocks.setColorAt(i, white);
-    for (let i = 0; i < 4; i++) { const m = new Mesh(new RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0xffe6c4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, side: DoubleSide })); m.visible = false; this.rings.push({ m, t: 1, dur: 1, r: 1 }); this.group.add(m); }
+    for (let i = 0; i < 4; i++) { const m = new Mesh(new RingGeometry(0.5, 1, 56, 2).rotateX(-Math.PI / 2), pressure()); m.visible = false; this.rings.push({ m, t: 1, dur: 1, r: 1 }); this.group.add(m); }
     const sg = new PlaneGeometry(0.012, 1).rotateX(Math.PI / 2);
     this.streaks = new InstancedMesh(sg, new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.25, depthWrite: false, side: DoubleSide }), 36); this.streaks.frustumCulled = false; this.streaks.visible = false;
     for (let i = 0; i < 36; i++) this.streakP.push(V((Math.random() - 0.5) * 14, Math.random() * 6 - 1, (Math.random() - 0.5) * 30));
@@ -159,7 +168,7 @@ export class Effects {
   update(dt: number, raw: number) {
     for (let i = this.jets.length - 1; i >= 0; i--) { const j = this.jets[i]; j.t -= dt; if (Math.random() < dt * 22) this.dust(j.p.clone().setY(j.p.y + 0.4), 1, 0.55, V((Math.random() - 0.5) * 0.7, 9, (Math.random() - 0.5) * 0.7), 'glass', 0xdfeaf2, 0.55); if (j.t <= 0) this.jets.splice(i, 1); }
     this.dustFrame(dt); this.bitFrame(dt);
-    for (const r of this.rings) if (r.m.visible) { r.t += dt; const k = r.t / r.dur; r.m.scale.setScalar(0.4 + r.r * Math.sqrt(Math.min(1, k))); (r.m.material as MeshBasicMaterial).opacity = Math.max(0, 0.5 * (1 - k)); if (k >= 1) r.m.visible = false; }
+    for (const r of this.rings) if (r.m.visible) { r.t += dt; const k = r.t / r.dur; r.m.scale.setScalar(0.4 + r.r * Math.sqrt(Math.min(1, k))); (r.m.material as ShaderMaterial).uniforms.k.value = Math.min(1, k); if (k >= 1) r.m.visible = false; }
     // Wind lines pass the player at speed instead of moving the camera
     const p = this.g.player, v = p.vel.length();
     this.streaks.visible = v > 16;
