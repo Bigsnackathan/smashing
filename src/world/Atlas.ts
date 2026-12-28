@@ -168,6 +168,14 @@ export function tileHeights(a: number, b: number): Float32Array {
   if (Math.abs(a * TILE + 60) > LAND + 400 || Math.abs(b * TILE + 60) > LAND + 400) h.fill(-9); else for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) h[j * W + i] = rawHeight(a * TILE + i * CELL, b * TILE + j * CELL);
   tiles.set(k, h); return h;
 }
+const growing = new Map<number, { h: Float32Array; j: number }>();
+/** Works out a few rows of a tile ahead of time. True once the whole tile is there: at 110 m/s a whole one at once is a hitch. */
+export function growTile(a: number, b: number, rows: number): boolean {
+  if (hasTile(a, b)) return true; const k = (a + 512) * 1024 + b + 512; let g = growing.get(k); if (!g) growing.set(k, (g = { h: new Float32Array(W * W), j: 0 })); if (growing.size > 24) growing.delete(growing.keys().next().value!);
+  const out = Math.abs(a * TILE + 60) > LAND + 400 || Math.abs(b * TILE + 60) > LAND + 400;
+  for (; g.j < W && rows > 0; g.j++, rows--) for (let i = 0; i < W; i++) g.h[g.j * W + i] = out ? -9 : rawHeight(a * TILE + i * CELL, b * TILE + g.j * CELL);
+  if (g.j < W) return false; tiles.set(k, g.h); growing.delete(k); return true;
+}
 export function putTile(a: number, b: number, h: Float32Array) { tiles.set((a + 512) * 1024 + b + 512, h); }
 export const hasTile = (a: number, b: number) => tiles.has((a + 512) * 1024 + b + 512);
 /** Height of the drawn surface, before any damage. */

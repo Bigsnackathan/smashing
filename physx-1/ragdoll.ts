@@ -218,7 +218,7 @@ export class Ragdoll {
   /** tone below zero marks an end stop: bone and ligament, not limited by muscle strength. */
   private apply(j: JointDef, w: Vec, E: Vec, K: number, tone: number, dt: number) {
     const stop = tone < 0, kd = stop ? 2 * Math.sqrt(K) * 0.7 : 1.6 + 2 * Math.sqrt(K) * Math.max(0.35, tone) * 0.9, k = 1 / (1 + kd * dt + K * dt * dt), a = set(acc, (E.x - (K * dt + kd) * w.x) * k, (E.y - (K * dt + kd) * w.y) * k, (E.z - (K * dt + kd) * w.z) * k);
-    const A = this.P[j.child], sF = v3(), sT = v3(), r = v3(), f = v3(), x = v3(), list = this.sub[j.child]; let Is = 0;
+    const A = this.P[j.child], sF = set(AF, 0, 0, 0), sT = set(AT, 0, 0, 0), r = AR, f = AV, x = AX, list = this.sub[j.child]; let Is = 0;
     for (const i of list) { set(r, this.C[i].x - A.x, this.C[i].y - A.y, this.C[i].z - A.z); Is += this.I[i] + this.m[i] * dot(r, r); }
     const s2 = this.scale * this.scale, Ib = j.brace * s2 * this.scale; let share = Ib / (Is + Ib); const tq = len(a) * Is * share, max = j.strength * s2 * this.scale * (stop ? 5 : Math.max(0.08, tone)) * (this.world.gravity / 9.81); if (tq > max) share *= max / tq;
     for (const i of list) { set(r, this.C[i].x - A.x, this.C[i].y - A.y, this.C[i].z - A.z); cross(f, a, r); const m = this.m[i] * share; set(f, f.x * m, f.y * m, f.z * m); add(this.F[i], f); add(this.T[i], a, this.I[i] * share); add(sF, f); add(sT, cross(x, r, f)); add(sT, a, this.I[i] * share); }
@@ -291,6 +291,7 @@ export class Ragdoll {
 }
 
 const UP = v3(0, 1, 0), tmp = v3(), t2 = v3(), eM = v3(), eL = v3(), rel = v3(), acc = v3(), dirA = v3(), dirB = v3();
+const AF = v3(), AT = v3(), AR = v3(), AV = v3(), AX = v3();
 /** Rotation vector that turns unit a onto unit b. */
 function turn(o: Vec, a: Vec, b: Vec) { cross(o, a, b); const s = len(o), c = dot(a, b); if (s < 1e-5) { if (c > 0) return set(o, 0, 0, 0); cross(o, a, Math.abs(a.x) < 0.8 ? v3(1, 0, 0) : v3(0, 0, 1)); norm(o); return set(o, o.x * Math.PI, o.y * Math.PI, o.z * Math.PI); } const k = Math.atan2(s, c) / s; return set(o, o.x * k, o.y * k, o.z * k); }
 /** Angle of child about the parent's x axis. */

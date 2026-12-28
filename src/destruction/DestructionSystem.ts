@@ -163,7 +163,7 @@ export class DestructionSystem {
     const t = p.kind === 'wall' ? p.s.trims.get(p.floor * 1000 + p.side * 100 + p.bay) : undefined; if (!t) return; p.s.trims.delete(p.floor * 1000 + p.side * 100 + p.bay);
     for (let i = 0; i < t.n; i++) this.g.chunks[p.s.chunk].hide(t.q + i); if (!burst) return;
     const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h / 2).addScaledVector(p.n, 0.8);
-    if (t.kind === 'ac') { const q = this.g.props.spawn('acunit', c.x, c.y, c.z, Math.atan2(p.n.x, p.n.z)); this.g.props.wake(q).wakeUp(); }
+    if (t.kind === 'ac') { const q = this.g.props.spawn('acunit', c.x, c.y, c.z, Math.atan2(p.n.x, p.n.z)); this.g.props.scrap(q); this.g.props.wake(q).wakeUp(); }
     else if (t.kind === 'balcony' || t.kind === 'escape') this.loosePlate(p.o.clone().addScaledVector(p.n, 1.1).addScaledVector(p.v, 0.1), p.u, p.n.clone().negate(), p.v, p.w, 1.1, 0.14, t.kind === 'escape' ? L.STEEL : L.CONCRETE, L.CONCRETE, t.kind === 'escape' ? 'metal' : 'concrete', [0.7, 0.7, 0.7], 3, p.n.clone().multiplyScalar(2), 1, 0.4);
     else if (t.kind === 'pier' || t.kind === 'trim') { const pier = t.kind === 'pier', w = pier ? 0.48 : p.w, h = pier ? p.h : 0.24; this.loosePlate(p.o.clone().addScaledVector(p.n, pier ? 0.34 : 0.3).addScaledVector(p.u, pier ? -0.24 : 0).addScaledVector(p.v, pier ? 0 : p.h - h), p.u, p.v, p.n, w, h, 0.3, L.CONCRETE, L.RUBBLE, 'concrete', p.s.spec.tint, 2, p.n.clone().multiplyScalar(1.6), w / 4, h / 4); }
     else this.g.fx.chips(c, p.n.clone().multiplyScalar(3), 5, 0.16, p.s.spec.material as Mat, p.w * 0.6);
@@ -255,24 +255,24 @@ export class DestructionSystem {
     for (const s of list) this.spawnDebris(fake, s, vel.clone().add(V(this.rng.range(-1, 1), this.rng.range(-0.4, 0.8), this.rng.range(-1, 1))), glassLayer);
   }
 
+  private px = new Float64Array(256);
+  /** One piece as triangles: its face, its back and its broken sides. Thousands of these are written while a street comes apart, so nothing is made here. */
   writePrism(p: Panel, s: Shard, body: number, origin: Vector3 | null, glass = 0) {
     body |= p.wound << 11;
-    const sm = this.g.shards, n = s.pts.length / 2, tint = p.s.spec.tint, rough: RGB = p.s.spec.material === 'brick' ? [1.05, 0.72, 0.6] : [1, 0.98, 0.95];
-    const rl = p.s.spec.material === 'wood' ? L.WOOD : p.s.spec.material === 'metal' ? L.METAL : L.RUBBLE;
-    const ox = origin?.x ?? 0, oy = origin?.y ?? 0, oz = origin?.z ?? 0, { o, u, v, n: N } = p;
-    const shrink = 0.985, back = 0.9;
-    const at = (i: number, b: boolean, d: number, nx: number, ny: number, nz: number, uu: number, vv: number, layer: number, c: RGB, g = 0) => {
-      const k = (i % n) * 2, f = b ? back : shrink, x = s.cx + (s.pts[k] - s.cx) * f, y = s.cy + (s.pts[k + 1] - s.cy) * f;
-      sm.vert(o.x + u.x * x + v.x * y - N.x * d - ox, o.y + u.y * x + v.y * y - N.y * d - oy, o.z + u.z * x + v.z * y - N.z * d - oz, nx, ny, nz, uu, vv, layer, c, p.rnd, body, g);
-    };
-    const F = (i: number) => at(i, false, 0, N.x, N.y, N.z, (s.pts[(i % n) * 2] / p.w) * p.uvw, (s.pts[(i % n) * 2 + 1] / p.h) * p.uvh, p.layer, p.kind === 'slab' ? [0.95, 0.95, 0.95] : tint, glass);
-    const B = (i: number) => at(i, true, p.t, -N.x, -N.y, -N.z, s.pts[(i % n) * 2] / 4, s.pts[(i % n) * 2 + 1] / 4, p.inner, [0.85, 0.85, 0.85]);
-    for (let i = 1; i < n - 1; i++) { F(0); F(i); F(i + 1); B(0); B(i + 1); B(i); }
+    const sm = this.g.shards, P = s.pts, n = P.length / 2, { material } = p.s.spec, face = p.kind === 'slab' ? SLAB : p.s.spec.tint, rough = material === 'brick' ? BRICK : ROUGH, rl = material === 'wood' ? L.WOOD : material === 'metal' ? L.METAL : L.RUBBLE;
+    const { o, u, v, n: N, t, rnd, layer, inner } = p, ox = o.x - (origin?.x ?? 0), oy = o.y - (origin?.y ?? 0), oz = o.z - (origin?.z ?? 0); if (this.px.length < n * 6) this.px = new Float64Array(n * 6); const C = this.px;
+    for (let i = 0; i < n; i++) for (let b = 0; b < 2; b++) { // the back is a little smaller, so pieces never look like cut-out card
+      const f = b ? 0.9 : 0.985, d = b ? t : 0, x = s.cx + (P[i * 2] - s.cx) * f, y = s.cy + (P[i * 2 + 1] - s.cy) * f, k = (i * 2 + b) * 3;
+      C[k] = ox + u.x * x + v.x * y - N.x * d; C[k + 1] = oy + u.y * x + v.y * y - N.y * d; C[k + 2] = oz + u.z * x + v.z * y - N.z * d;
+    }
+    const kx = p.uvw / p.w, ky = p.uvh / p.h;
+    for (let i = 1; i < n - 1; i++) {
+      for (let q = 0; q < 3; q++) { const j = q ? i + q - 1 : 0, k = j * 6; sm.vert(C[k], C[k + 1], C[k + 2], N.x, N.y, N.z, P[j * 2] * kx, P[j * 2 + 1] * ky, layer, face, rnd, body, glass); }
+      for (let q = 0; q < 3; q++) { const j = q ? i + 2 - q : 0, k = j * 6 + 3; sm.vert(C[k], C[k + 1], C[k + 2], -N.x, -N.y, -N.z, P[j * 2] / 4, P[j * 2 + 1] / 4, inner, BACK, rnd, body); }
+    }
     for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n, ex = s.pts[j * 2] - s.pts[i * 2], ey = s.pts[j * 2 + 1] - s.pts[i * 2 + 1], l = Math.hypot(ex, ey) || 1, a = ey / l, b = -ex / l;
-      const nx = u.x * a + v.x * b, ny = u.y * a + v.y * b, nz = u.z * a + v.z * b, q = i * 0.37;
-      const S = (k: number, bk: boolean) => at(k === 0 ? i : j, bk, bk ? p.t : 0, nx, ny, nz, q + (k ? l / 2.2 : 0), q + (bk ? p.t / 2.2 : 0), rl, rough);
-      S(0, false); S(0, true); S(1, true); S(0, false); S(1, true); S(1, false);
+      const j = (i + 1) % n, ex = P[j * 2] - P[i * 2], ey = P[j * 2 + 1] - P[i * 2 + 1], l = Math.hypot(ex, ey) || 1, a = ey / l, b = -ex / l, nx = u.x * a + v.x * b, ny = u.y * a + v.y * b, nz = u.z * a + v.z * b, q = i * 0.37;
+      for (let c = 0; c < 6; c++) { const end = c === 2 || c > 3, back = c === 1 || c === 2 || c === 4, k = (end ? j : i) * 6 + (back ? 3 : 0); sm.vert(C[k], C[k + 1], C[k + 2], nx, ny, nz, q + (end ? l / 2.2 : 0), q + (back ? t / 2.2 : 0), rl, rough, rnd, body); }
     }
   }
   fracturePanel(p: Panel, ix: number, iy: number, r: number) {
@@ -323,7 +323,7 @@ export class DestructionSystem {
     p.s.furnished.add(key);
     const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.n, -2.1), ry = Math.atan2(p.n.x, p.n.z), y = p.s.spec.y + p.floor * p.s.spec.fh + 0.05;
     const kinds = p.s.spec.name === 'house' ? ['sofa', 'table'] : p.s.spec.name === 'warehouse' ? ['crate', 'barrel'] : p.floor === 0 ? ['shelf', 'table'] : ['desk', 'officechair'];
-    this.g.props.spawn(kinds[0], c.x, y, c.z, ry); const d = c.clone().addScaledVector(p.n, -1.3); this.g.props.spawn(kinds[1], d.x, y, d.z, ry + 0.4);
+    const { props } = this.g; props.scrap(props.spawn(kinds[0], c.x, y, c.z, ry)); const d = c.clone().addScaledVector(p.n, -1.3); props.scrap(props.spawn(kinds[1], d.x, y, d.z, ry + 0.4));
   }
 
   detach(p: Panel, s: Shard, vel: Vector3): Debris | null {
@@ -381,6 +381,8 @@ export class DestructionSystem {
     if (slot) { sm.setBody(slot, c, ID); return; }
     this.loose.pieces.pop(); if (this.loose.drop(o)) this.rest(o); else sm.free(range);
   }
+  /** Breaks panes that nobody sees until the browser has compiled the breaking: the first punch must not pay for that. */
+  warm() { const r = new Rng(3), w = Object.values(WINDOWS)[0]; for (let i = 0; i < 40; i++) for (const s of fracture(4, 3, i % 2 && w ? w : NONE, 2, 1.5, 0.9, r, 0.75)) breakPoly(s, r, 2); }
   private rest(o: LoosePiece<LooseRef>) {
     const own = o.on?.type, low = this.g.ground.heightAt(o.p.x, o.p.z);
     if (own !== 'structure' && own !== 'landmark' && o.p.y < low + o.half * 0.4 && low - o.p.y < 7) o.p.y = low + o.half * 0.5; // never under the street
@@ -484,7 +486,7 @@ export class DestructionSystem {
       for (const q of slab.panels) if (q.state !== 'gone' && panelDist(q, p) < R) hit.push(q);
     }
     // The nearest walls break now. A blast big enough to take a whole face runs outwards over the next frames, which is also what it can afford.
-    const now = this.g.perf.tier ? 24 : 5, cut = this.cut; cut.n = cut.area = 0; if (hit.length > now) { hit.sort((x, y) => panelDist(x, p) - panelDist(y, p)); for (const q of hit.splice(now)) this.spread.push({ q, p: p.clone(), dir: dir.clone(), R, byPlayer }); }
+    const now = this.g.perf.tier ? 24 : Math.max(2, 7 - this.broke), cut = this.cut; cut.n = cut.area = 0; if (hit.length > now) { hit.sort((x, y) => panelDist(x, p) - panelDist(y, p)); for (const q of hit.splice(now)) this.spread.push({ q, p: p.clone(), dir: dir.clone(), R, byPlayer }); }
     for (const q of hit) this.breach(q, p, dir, R); this.broke += hit.length;
     const loose = cut.n, area = cut.area;
     if (hit.length) this.edges.add(s);
@@ -645,7 +647,7 @@ export class DestructionSystem {
 }
 
 export interface Snapshot { top: number; core: number[]; roofGone: boolean; furnished: number[]; tonnes: number; byPlayer: boolean; dark: boolean; lost: (true | boolean[] | null)[]; panels: [level: number, side: number, bay: number, state: Panel['state'], wound: number, frac: number, shards: Shard[] | null][] }
-const NONE: [number, number, number, number][] = [];
+const NONE: [number, number, number, number][] = [], SLAB: RGB = [0.95, 0.95, 0.95], BACK: RGB = [0.85, 0.85, 0.85], BRICK: RGB = [1.05, 0.72, 0.6], ROUGH: RGB = [1, 0.98, 0.95];
 interface Rubble { /** Set while the building it lies in is put away. */ was?: string; r: Range; x: number; y: number; z: number; on: Structure | null; area: number; half: number; heap?: Heap }
 interface LooseRef { range: Range; slot: number }
 const DOWN = { x: 0, y: -1, z: 0 }, ZERO = V(), DOWNV = V(0, -1, 0);

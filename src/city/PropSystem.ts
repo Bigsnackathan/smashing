@@ -1,9 +1,9 @@
-import { Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, Sphere } from 'three';
+import { BufferAttribute, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, Sphere } from 'three';
 import type { Game } from '../core/Game';
 import { UP, V, clamp } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
 import { L } from '../render/TextureLab';
-import { PAINTS, dent, makePropTypes, propMaterial, type PropType, type WheelSpot } from './PropModels';
+import { PAINTS, dent, makePropTypes, propMaterial, type Dent, type PropType, type WheelSpot } from './PropModels';
 
 export interface Prop {
   id: number; name: string; type: PropType; pos: Vector3; quat: Quaternion; color: Color;
@@ -17,6 +17,8 @@ export interface Prop {
   /** How far a vehicle has come apart: wheels off (bits 0-3), windows out (4), door (5), bonnet (6). */
   lost: number; alarm: number;
 }
+/** Everything of one kind that is drawn. moved: its bounds may be too wide by now. */
+interface Drawn { mesh: InstancedMesh; list: Prop[]; moved: boolean }
 const CELL = 40, WHITE = new Color(1, 1, 1);
 
 /** Street furniture below about chest height, whose sun shadow is only a few texels wide on a headset. */
@@ -27,11 +29,11 @@ export class PropSystem {
   readonly types: Record<string, PropType>;
   private count = 0;
   private cells = new Map<string, Set<Prop>>();
-  private meshes: Record<string, { mesh: InstancedMesh; list: Prop[] }> = {};
+  private meshes: Record<string, Drawn> = {};
   readonly live = new Set<Prop>();
   private mat: MeshStandardMaterial = propMaterial();
   readonly group = new Group();
-  private timer = 0; private uniques: Prop[] = []; private time = 0;
+  private uniques: Prop[] = []; private time = 0;
   wrecked = 0;
 
   constructor(private g: Game) { this.types = makePropTypes(); this.g.render.scene.add(this.group); }
@@ -39,7 +41,7 @@ export class PropSystem {
   init() {
     this.g.bus.on('shock', (e) => { if (e.power < 2) return; let n = 2; for (const p of this.near(e.p, 14 + e.r)) if (n > 0 && p.type.far && p.type.vehicle && !p.driven && !p.alarm && p.body && p.hp > 0.6 && p.hp < 2 && Math.random() < 0.4) { p.alarm = 7; n--; } });
     for (const s of this.g.city.props) this.spawn(s.type, s.x, s.y, s.z, s.ry, s.tint);
-    this.refresh();
+    this.patrol(true);
   }
   /** Where the drawn set was last worked out from; the distant woods begin where it ends. */
   get center() { return this.lastRefresh; }
@@ -47,7 +49,7 @@ export class PropSystem {
     const type = this.types[name];
     const color = name === 'barrel' ? new Color(tint === 1 ? 0xb8241a : 0x3a6ea5) : name === 'police' || name === 'ambulance' ? new Color(0xeceef0) : name === 'firetruck' ? new Color(0xb51d16) : name === 'boulder' ? new Color(tint === 1 ? 0x77756c : 0xb0683f) : name === 'jeep' ? new Color(0x8c7a55) : tint === undefined ? WHITE.clone() : PAINTS[tint % PAINTS.length].clone();
     const p: Prop = { id: this.count++, name, type, pos: V(x, y + type.cy, z), quat: new Quaternion().setFromAxisAngle(UP, ry), color, body: null, anchored: type.anchor > 0, hp: type.vehicle ? 1 : type.hp, slot: -1, lod: name, cell: '', unique: null, gone: false, held: false, burning: 0, thrownAt: null, thrownByPlayer: false, explosive: (name === 'barrel' && tint === 1) || name === 'tank', driven: false, lastHit: -9, armor: 0, lost: 0, alarm: 0 };
-    this.place(p); this.timer = 0;
+    this.place(p); this.fresh.push(p);
     return p;
   }
   private place(p: Prop) {
@@ -56,6 +58,11 @@ export class PropSystem {
     this.cells.get(p.cell)?.delete(p); p.cell = k;
     let s = this.cells.get(k); if (!s) this.cells.set(k, (s = new Set())); s.add(p);
   }
+  private scraps: Prop[] = [];
+  /** Small things the destruction has added to the city: furniture, tyres, doors. They would go on adding up for as long as you play. */
+  scrap(p: Prop) { this.scraps.push(p); }
+  /** Past a number nobody can take in at once, the oldest that are far out of sight are swept up. */
+  private tidy(c: Vector3) { const S = this.scraps, max = this.g.perf.tier ? 1600 : 900; for (let n = 60; n > 0 && S.length > max; n--) { const p = S.shift()!; if (p.gone) continue; if (p.held || p.pos.distanceTo(c) < Math.max(110, p.type.view + 20)) S.push(p); else this.remove(p); } }
   relocate(p: Prop) { this.place(p); this.sync(p); }
   *near(p: { x: number; z: number }, r: number): Generator<Prop> {
     for (let a = Math.floor((p.x - r) / CELL); a <= Math.floor((p.x + r) / CELL); a++) for (let b = Math.floor((p.z - r) / CELL); b <= Math.floor((p.z + r) / CELL); b++) {
@@ -96,8 +103,8 @@ export class PropSystem {
   }
   remove(p: Prop) {
     this.drop(p); p.gone = true; this.cells.get(p.cell)?.delete(p);
-    if (p.unique) { this.group.remove(p.unique); p.unique.geometry.dispose(); p.unique = null; this.uniques = this.uniques.filter((u) => u !== p); }
-    this.g.interact.forget(p); this.timer = 0;
+    if (p.unique) this.restore(p); this.bent.delete(p); this.unshow(p);
+    this.g.interact.forget(p);
   }
 
   // ------------------------------------------------------------------ damage
@@ -127,27 +134,60 @@ export class PropSystem {
   bail(p: Prop) { const { combat, perf } = this.g; if (combat.npcs.length > perf.people + 12 || Math.random() < 0.2) return; const s = V(-(p.type.half[0] + 0.7), 0, 0).applyQuaternion(p.quat), n = combat.spawn('civilian', p.pos.x + s.x, p.pos.z + s.z); n.go('flee'); n.fear = 9; n.target.copy(this.g.player.pos); }
   /** Vehicles come apart in stages: glass, a door, the bonnet, then the wheels. */
   private wear(p: Prop, at: Vector3, dir: Vector3, energy: number) {
-    const spots = p.type.geo.userData.wheels as WheelSpot[] | undefined; if (!spots || !p.unique || energy < 9000) return; const g = p.unique.geometry, off = V(0, -p.type.cy, 0), out = (l: Vector3) => l.add(off).applyQuaternion(p.quat).add(p.pos), hard = energy / p.type.mass;
-    if (!(p.lost & 16)) { p.lost |= 16; const m = g.attributes.aMat, c = g.attributes.color; for (let i = 0; i < m.count; i++) if (m.getZ(i) > 0.69 && m.getZ(i) < 0.71 && m.getY(i) < 0.07) { m.setXYZW(i, 0, 0.95, 0, 0); c.setXYZ(i, 0.012, 0.012, 0.014); } m.needsUpdate = c.needsUpdate = true; this.g.fx.glass(p.pos.clone().setY(p.pos.y + p.type.half[1] * 0.5), V(1, 0, 0), UP, dir, 1.6, 0.6); }
-    const throwOff = (name: string, l: Vector3, k: number) => { const w = out(l), q = this.spawn(name, w.x, w.y, w.z); q.color.copy(p.color); q.quat.copy(p.quat); const b = this.wake(q); b.wakeUp(); const v = w.clone().sub(p.pos).setY(0).normalize().multiplyScalar(3 + k).addScaledVector(dir, 3 + Math.min(9, hard * 0.05)); b.setLinvel({ x: v.x, y: 3 + Math.random() * 4, z: v.z }, true); b.setAngvel({ x: Math.random() * 12 - 6, y: Math.random() * 12 - 6, z: Math.random() * 12 - 6 }, true); };
+    const spots = p.type.geo.userData.wheels as WheelSpot[] | undefined; if (!spots || energy < 9000) return; const off = V(0, -p.type.cy, 0), out = (l: Vector3) => l.add(off).applyQuaternion(p.quat).add(p.pos), hard = energy / p.type.mass;
+    if (!(p.lost & 16)) { p.lost |= 16; this.g.fx.glass(p.pos.clone().setY(p.pos.y + p.type.half[1] * 0.5), V(1, 0, 0), UP, dir, 1.6, 0.6); }
+    const throwOff = (name: string, l: Vector3, k: number) => { const w = out(l), q = this.spawn(name, w.x, w.y, w.z); this.scrap(q); q.color.copy(p.color); q.quat.copy(p.quat); const b = this.wake(q); b.wakeUp(); const v = w.clone().sub(p.pos).setY(0).normalize().multiplyScalar(3 + k).addScaledVector(dir, 3 + Math.min(9, hard * 0.05)); b.setLinvel({ x: v.x, y: 3 + Math.random() * 4, z: v.z }, true); b.setAngvel({ x: Math.random() * 12 - 6, y: Math.random() * 12 - 6, z: Math.random() * 12 - 6 }, true); };
     const [hx, hy, hz] = p.type.half, side = V(1, 0, 0).applyQuaternion(p.quat).dot(at.clone().sub(p.pos)) > 0 ? 1 : -1;
     if (hard > 22 && !(p.lost & 32) && hz < 3) { p.lost |= 32; throwOff('cardoor', V(side * (hx + 0.3), hy, 0), 2); }
     if (hard > 60 && !(p.lost & 64) && hz < 3) { p.lost |= 64; throwOff('bonnet', V(0, p.type.cy + hy * 0.4, -hz * 0.7), 1); this.g.fx.dust(out(V(0, p.type.cy, -hz * 0.8)), 3, 1, V(0, 2, 0), 'metal', 0xe8e8e8, 0.5); }
-    let n = hard > 320 ? 2 : hard > 90 ? 1 : 0; const P = g.attributes.position;
-    for (const i of [0, 1, 2, 3].sort((a, b) => out(V(spots[a].x, spots[a].y, spots[a].z)).distanceToSquared(at) - out(V(spots[b].x, spots[b].y, spots[b].z)).distanceToSquared(at))) { if (n <= 0) break; if (p.lost & (1 << i)) continue; n--; p.lost |= 1 << i; const w = spots[i]; for (let k = w.s; k < w.s + w.n; k++) P.setXYZ(k, w.x * 0.8, w.y, w.z); P.needsUpdate = true; throwOff('tyre', V(w.x * 1.35, w.y, w.z), 4); }
+    let n = hard > 320 ? 2 : hard > 90 ? 1 : 0;
+    for (const i of [0, 1, 2, 3].sort((a, b) => out(V(spots[a].x, spots[a].y, spots[a].z)).distanceToSquared(at) - out(V(spots[b].x, spots[b].y, spots[b].z)).distanceToSquared(at))) { if (n <= 0) break; if (p.lost & (1 << i)) continue; n--; p.lost |= 1 << i; const w = spots[i]; throwOff('tyre', V(w.x * 1.35, w.y, w.z), 4); }
   }
   private inv = new Quaternion();
+  /** Notes a dent. The bodywork is beaten out in update(), a few cars a frame: a clap can hit forty of them in one. */
   private dentProp(p: Prop, at: Vector3, dir: Vector3, energy: number) {
     if (energy < 2500) return;
-    if (!p.unique) {
-      if (this.uniques.length >= (this.g.perf.tier ? 26 : 14)) { const o = this.uniques.shift()!; if (o.unique) { this.group.remove(o.unique); o.unique.geometry.dispose(); o.unique = null; } }
-      p.unique = new InstancedMesh(p.type.geo.clone(), this.mat, 1); p.unique.setColorAt(0, p.color); p.unique.castShadow = p.unique.receiveShadow = true; p.unique.frustumCulled = false;
-      this.group.add(p.unique); this.uniques.push(p); this.timer = 0; this.sync(p);
-    }
     this.inv.copy(p.quat).invert();
     const l = at.clone().sub(p.pos).applyQuaternion(this.inv); l.y += p.type.cy;
     const k = Math.cbrt(energy / 1000);
-    dent(p.unique.geometry, l, dir.clone().applyQuaternion(this.inv), clamp(0.5 + k * 0.17, 0.5, 2.4), clamp(k * 0.055, 0.05, 0.62));
+    this.bend(p, { p: l, dir: dir.clone().applyQuaternion(this.inv), r: clamp(0.5 + k * 0.17, 0.5, 2.4), depth: clamp(k * 0.055, 0.05, 0.62) });
+  }
+  private bend(p: Prop, d: Dent) { const l = this.bent.get(p); if (l) l.push(d); else this.bent.set(p, [d]); }
+  /** Cars with dents that have not been beaten out yet, oldest first. */
+  private bent = new Map<Prop, Dent[]>();
+  /** Works off the dents, the ones the player can see best first. */
+  private beat() {
+    const c = this.g.player.pos, hi = this.g.perf.tier > 0; let made = hi ? 3 : 1, left = hi ? 160000 : 45000; // bodies and corners a frame can afford
+    while (this.bent.size && left > 0) {
+      let p: Prop | null = null, best = Infinity; for (const q of this.bent.keys()) { const d = q.pos.distanceToSquared(c); if (d < best && (q.unique || made > 0)) { best = d; p = q; } }
+      if (!p) return; const blows = this.bent.get(p)!; if (!p.unique) { made--; this.own(p); } const g = p.unique!.geometry, size = g.attributes.position.count;
+      this.strip(p); const now = blows.splice(0, Math.max(1, Math.floor(left / size))); left -= size * now.length + 4000; if (!blows.length) this.bent.delete(p);
+      if (now.includes(FLAT)) this.flatten(p.unique!); dent(g, now.filter((b) => b !== FLAT));
+    }
+  }
+  /** Runs the code that beats out dents until the browser has compiled it, on a car nobody sees. */
+  warm() { const g = this.types.sedan.geo.clone(), d: Dent[] = [{ p: V(0.5, 0.8, 1), dir: V(0, 0, -1), r: 1.2, depth: 0.2 }]; for (let i = 0; i < 12; i++) dent(g, d); g.dispose(); }
+  /** Gives a prop bodywork of its own, taken over from the prop that has kept its own the longest when there are too many. */
+  private own(p: Prop) {
+    let mesh: InstancedMesh | null = null;
+    if (this.uniques.length >= (this.g.perf.tier ? 26 : 14)) {
+      const o = this.uniques[0], old = o.unique!, same = o.type === p.type; this.restore(o, same); this.fresh.push(o);
+      if (same) { mesh = old; for (const k in p.type.geo.attributes) { const a = old.geometry.attributes[k] as BufferAttribute; a.array.set(p.type.geo.attributes[k].array); a.addUpdateRange(0, a.array.length); a.needsUpdate = true; } }
+    }
+    if (!mesh) { mesh = new InstancedMesh(p.type.geo.clone(), this.mat, 1); mesh.castShadow = mesh.receiveShadow = true; mesh.boundingSphere = new Sphere(); p.type.geo.computeBoundingSphere(); }
+    mesh.userData.lost = 0; mesh.setColorAt(0, p.color); mesh.instanceColor!.needsUpdate = true;
+    this.unshow(p); p.unique = mesh; this.group.add(mesh); this.uniques.push(p); this.sync(p);
+  }
+  private flatten(u: InstancedMesh) { const g = u.geometry; g.scale(1.05, 0.55, 1.04); g.computeVertexNormals(); for (const k of ['position', 'normal']) { const a = g.attributes[k] as BufferAttribute; a.addUpdateRange(0, a.array.length); } }
+  /** Gives up a prop's own bodywork. keep: the mesh goes straight to another prop. */
+  private restore(p: Prop, keep = false) {
+    this.group.remove(p.unique!); if (!keep) { p.unique!.geometry.dispose(); p.unique!.dispose(); } p.unique = null; this.uniques.splice(this.uniques.indexOf(p), 1);
+  }
+  /** Takes the windows and wheels a car has lost off its bodywork. */
+  private strip(p: Prop) {
+    const u = p.unique!, was = u.userData.lost as number, spots = p.type.geo.userData.wheels as WheelSpot[] | undefined; if (!spots || was === p.lost) return; u.userData.lost = p.lost; const g = u.geometry.attributes, all = (a: BufferAttribute) => { a.addUpdateRange(0, a.array.length); a.needsUpdate = true; };
+    if (p.lost & ~was & 16) { const m = g.aMat as BufferAttribute, c = g.color as BufferAttribute; for (let i = 0; i < m.count; i++) if (m.getZ(i) > 0.69 && m.getZ(i) < 0.71 && m.getY(i) < 0.07) { m.setXYZW(i, 0, 0.95, 0, 0); c.setXYZ(i, 0.012, 0.012, 0.014); } all(m); all(c); }
+    const P = g.position as BufferAttribute; for (let i = 0; i < 4; i++) if (p.lost & ~was & (1 << i)) { const w = spots[i]; for (let k = w.s; k < w.s + w.n; k++) P.setXYZ(k, w.x * 0.8, w.y, w.z); P.addUpdateRange(w.s * 3, w.n * 3); P.needsUpdate = true; }
   }
   /** Wooden things splinter into planks. */
   private smash(p: Prop, dir: Vector3, energy: number) {
@@ -167,7 +207,7 @@ export class PropSystem {
     const at = p.pos.clone(), r = p.name === 'tank' ? 11 : p.type.vehicle ? 6.5 : 4.5, keep = p.type.vehicle;
     p.burning = 0; p.explosive = false;
     if (!keep) this.remove(p);
-    else { p.color.setRGB(0.07, 0.065, 0.06); p.unique?.setColorAt(0, p.color); if (p.unique?.instanceColor) p.unique.instanceColor.needsUpdate = true; p.hp = 1e9; this.loosen(p).applyImpulse({ x: (Math.random() - 0.5) * 4 * p.type.mass, y: 7 * p.type.mass, z: (Math.random() - 0.5) * 4 * p.type.mass }, true); }
+    else { p.color.setRGB(0.07, 0.065, 0.06); this.repaint(p); p.hp = 1e9; this.loosen(p).applyImpulse({ x: (Math.random() - 0.5) * 4 * p.type.mass, y: 7 * p.type.mass, z: (Math.random() - 0.5) * 4 * p.type.mass }, true); }
     this.g.fx.explosion(at, r); if (keep) this.g.powers.fire.light(p.pos, UP, Math.min(2, 0.7 + p.type.half[2] * 0.3), null, p);
     this.g.bus.emit('explosion', { p: at, r });
     this.g.destruct.strike(at, V(0, 0.4, 0), r * 26000, true, r * 0.42);
@@ -196,7 +236,7 @@ export class PropSystem {
   crush(p: Prop, speed: number) {
     if (p.gone || speed < 3 || this.time - p.lastHit < 0.4) return;
     p.lastHit = this.time;
-    if (p.type.vehicle) { this.hit(p, p.pos.clone().setY(p.pos.y + p.type.half[1]), V(0, -1, 0), p.type.mass * 500, false, false); if (p.unique) { p.unique.geometry.scale(1.05, 0.55, 1.04); p.unique.geometry.computeVertexNormals(); } }
+    if (p.type.vehicle) { this.hit(p, p.pos.clone().setY(p.pos.y + p.type.half[1]), V(0, -1, 0), p.type.mass * 500, false, false); this.bent.set(p, [...(this.bent.get(p) ?? []), FLAT]); }
     else if (p.type.mass < 700) { this.g.fx.chips(p.pos, V(0, 2, 0), 8, 0.12, p.type.mat); this.remove(p); }
   }
 
@@ -236,40 +276,68 @@ export class PropSystem {
   matrix(p: Prop, out: Matrix4) { this.off.set(0, -p.type.cy, 0).applyQuaternion(p.quat).add(p.pos); return out.compose(this.off, p.quat, this.one); }
   /** Grows a kind's bounds to hold p. They shrink again at the next refresh. */
   private bound(m: InstancedMesh, p: Prop) { const b = m.boundingSphere; if (!b) return; if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere!; b.radius = Math.max(b.radius, b.center.distanceTo(p.pos) + s.radius + s.center.length() + Math.abs(p.type.cy)); }
+  /** Shows a new colour. */
+  repaint(p: Prop) { const e = this.meshes[p.lod], m = p.unique ?? (e && e.list[p.slot] === p ? e.mesh : null); if (m) { m.setColorAt(p.unique ? 0 : p.slot, p.color); m.instanceColor!.needsUpdate = true; } }
   /** Pushes a prop's transform to its instance. */
   sync(p: Prop) {
     this.matrix(p, this.m);
-    if (p.unique) { p.unique.setMatrixAt(0, this.m); p.unique.instanceMatrix.needsUpdate = true; return; }
+    if (p.unique) { const u = p.unique, g = p.type.geo.boundingSphere!, b = u.boundingSphere!; u.setMatrixAt(0, this.m); u.instanceMatrix.needsUpdate = true; b.center.copy(p.pos); b.radius = g.radius * 1.1 + g.center.length() + Math.abs(p.type.cy) + 0.7; return; }
     const e = this.meshes[p.lod];
-    if (e && p.slot >= 0 && e.list[p.slot] === p) { e.mesh.setMatrixAt(p.slot, this.m); this.bound(e.mesh, p); e.mesh.instanceMatrix.needsUpdate = true; }
+    if (e && p.slot >= 0 && e.list[p.slot] === p) { e.mesh.setMatrixAt(p.slot, this.m); e.moved = true; this.bound(e.mesh, p); e.mesh.instanceMatrix.needsUpdate = true; }
   }
-  /** Rebuilds which instances are drawn and which objects have bodies, based on distance. */
-  private refresh() {
-    const c = this.g.player.pos, lists: Record<string, Prop[]> = {};
-    const lod = this.g.perf.tier ? 1 : 0.72, R = 460 * lod, near2 = (this.g.perf.tier ? 62 : 36) ** 2;
-    for (const p of this.near(c, R)) {
-      const d2 = (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2, vd = p.type.view * lod;
-      if (!p.unique && d2 < vd * vd) { p.lod = p.type.far && d2 > near2 ? p.name + '@' : p.name; (lists[p.lod] ??= []).push(p); }
-      if (d2 < 48 * 48 && !p.body) this.wake(p);
+  /** Props that have appeared since the last frame. */
+  private fresh: Prop[] = [];
+  /** Which mesh draws a prop at this squared distance; null when it is too far to see. */
+  private look(p: Prop, d2: number, lod: number) { const v = p.type.view * lod; return p.unique || d2 >= v * v ? null : p.type.far && d2 > (this.g.perf.tier ? 3844 : 1296) ? p.name + '@' : p.name; }
+  /** Puts a prop in the mesh that suits its distance from c, which may be none, and gives it a body if it is close. */
+  private judge(p: Prop, c: Vector3, lod: number) {
+    const d2 = (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2, n = this.look(p, d2, lod); if (d2 < 48 * 48 && !p.body) this.wake(p);
+    const was = this.meshes[p.lod], on = p.slot >= 0 && was?.list[p.slot] === p; if (on && (p.lod === n || !n)) return; // leaving is up to sweep()
+    if (on) this.unshow(p); if (!n) return; let e = this.meshes[n]; const i = e ? e.list.length : 0; if (!e || i >= e.mesh.instanceMatrix.count) e = this.grow(n, p.type, n === p.name);
+    p.lod = n; p.slot = i; e.list.push(p); e.mesh.count = i + 1; e.moved = true; e.mesh.setColorAt(i, p.color); e.mesh.instanceColor!.needsUpdate = true; this.sync(p);
+  }
+  /** Room for more of one kind. In a headset knee-high things get a contact patch instead of a shadow (Contact). */
+  private grow(n: string, t: PropType, near: boolean) {
+    const old = this.meshes[n], mesh = new InstancedMesh(near ? t.geo : t.far!, this.mat, Math.max(16, Math.ceil((old?.list.length ?? 0) * 1.6))); mesh.receiveShadow = near; mesh.castShadow = near && (this.g.perf.tier > 0 || !low(t)); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE); mesh.boundingSphere = new Sphere(); mesh.count = 0;
+    if (old) { mesh.instanceMatrix.array.set(old.mesh.instanceMatrix.array); mesh.instanceColor!.array.set(old.mesh.instanceColor!.array); mesh.boundingSphere.copy(old.mesh.boundingSphere!); this.group.remove(old.mesh); old.mesh.dispose(); }
+    this.group.add(mesh); const e = { mesh, list: old?.list ?? [], moved: true }; this.meshes[n] = e; return e;
+  }
+  /** Takes one prop out of what is drawn: the last one of its kind moves into its place. */
+  private unshow(p: Prop) {
+    const e = this.meshes[p.lod], i = p.slot; p.slot = -1; if (!e || i < 0 || e.list[i] !== p) return; const q = e.list.pop()!, { instanceMatrix: m, instanceColor: k } = e.mesh, j = e.list.length; e.mesh.count = j; if (q === p) return;
+    e.list[i] = q; q.slot = i; m.array.copyWithin(i * 16, j * 16, j * 16 + 16); m.needsUpdate = true; k!.array.copyWithin(i * 3, j * 3, j * 3 + 3); k!.needsUpdate = true;
+  }
+  /** The walk round the neighbourhood: where it was started from, and the square of cells it has got to. */
+  private from = V(); private spot = 0; private kind = 0; private kinds: string[] = [];
+  /**
+   * Works out again which instances are drawn and which objects have bodies, based on distance. It never stops: a few cells
+   * and a few kinds each frame, so that looking through seven thousand objects is not felt as a hitch twice a second. Newcomers are
+   * added first and what has gone out of sight leaves only after the distant woods have moved up, so there is never a gap.
+   */
+  private patrol(all = false) {
+    const { from: c } = this, me = this.g.player.pos, gone = this.lastRefresh.distanceTo(me), lod = this.g.perf.tier ? 1 : 0.72, R = 460 * lod, W = Math.ceil((R * 2) / CELL) + 1, frames = gone > 14 ? 10 : 28;
+    if (gone > 60) { all = true; this.spot = 0; } if (this.spot === 0) c.copy(me);
+    const total = W * W, a0 = Math.floor((c.x - R) / CELL), b0 = Math.floor((c.z - R) / CELL);
+    if (this.spot < total) {
+      const end = all ? total : Math.min(total, this.spot + Math.ceil(total / frames));
+      for (; this.spot < end; this.spot++) { const s = this.cells.get(`${a0 + Math.floor(this.spot / W)},${b0 + (this.spot % W)}`); if (s) for (const p of s) if (!p.gone) this.judge(p, c, lod); }
+      if (this.spot < total) return;
+      this.lastRefresh.copy(c); this.kind = 0; this.kinds = Object.keys(this.meshes); this.retire(c); this.tidy(c); if (!all) return;
     }
+    const end = all ? this.kinds.length : Math.min(this.kinds.length, this.kind + (frames > 10 ? 6 : 15)); for (; this.kind < end; this.kind++) this.sweep(this.meshes[this.kinds[this.kind]], c, lod);
+    if (this.kind >= this.kinds.length) this.spot = 0;
+  }
+  /** Bodies far behind the player are given back to the solver. */
+  private retire(c: Vector3) {
     for (const p of this.live) {
       if (p.held || p.burning || !p.body) continue; const d2 = (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2; if (d2 < 75 * 75) continue;
       if (p.anchored || p.driven || p.body.isSleeping()) this.drop(p); else if (d2 > 230 * 230) this.putDown(p);
     }
-    for (const base in this.types) for (const n of this.types[base].far ? [base, base + '@'] : [base]) {
-      const list = lists[n] ?? []; let e = this.meshes[n];
-      if (!list.length) { if (e) { e.mesh.count = 0; e.list = []; } continue; }
-      if (!e || e.mesh.instanceMatrix.count < list.length) {
-        if (e) { this.group.remove(e.mesh); e.mesh.dispose(); }
-        const mesh = new InstancedMesh(n === base ? this.types[base].geo : this.types[base].far!, this.mat, Math.ceil(list.length * 1.4) + 8); mesh.castShadow = mesh.receiveShadow = n === base; mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE);
-        this.group.add(mesh); e = this.meshes[n] = { mesh, list };
-      }
-      e.list = list; e.mesh.count = list.length;
-      // Real bounds, so a kind that is only behind the viewer, or out of the sun's reach, costs no draw call. In a headset knee-high things get a contact patch instead of a shadow (Contact).
-      const b = (e.mesh.boundingSphere ??= new Sphere()); b.center.set(0, 0, 0); for (const p of list) b.center.addScaledVector(p.pos, 1 / list.length); b.radius = 0; for (const p of list) this.bound(e.mesh, p); if (!this.g.perf.tier && n === base) e.mesh.castShadow = !low(this.types[base]);
-      list.forEach((p, i) => { p.slot = i; e.mesh.setMatrixAt(i, this.matrix(p, this.m)); e.mesh.setColorAt(i, p.color); });
-      e.mesh.instanceMatrix.needsUpdate = true; e.mesh.instanceColor!.needsUpdate = true;
-    }
+  }
+  /** Takes out what is no longer in sight and draws the bounds of a kind tight again, so one that is only behind the viewer, or out of the sun's reach, costs no draw call. */
+  private sweep(e: Drawn, c: Vector3, lod: number) {
+    const L = e.list; for (let i = L.length - 1; i >= 0; i--) { const p = L[i]; if (this.look(p, (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2, lod) === p.lod) continue; this.unshow(p); if (!p.gone) this.judge(p, c, lod); }
+    if (!e.moved || !L.length) return; e.moved = false; const b = e.mesh.boundingSphere!; b.center.set(0, 0, 0); for (const p of L) b.center.addScaledVector(p.pos, 1 / L.length); b.radius = 0; for (const p of L) this.bound(e.mesh, p);
   }
   private lastRefresh = V(1e9, 0, 0);
   private watch: IterableIterator<Prop> | null = null;
@@ -278,10 +346,9 @@ export class PropSystem {
     const p = (this.watch ??= this.live.values()).next(); if (p.done) { this.watch = null; return; } const q = p.value;
     if (q.body && !q.anchored && !q.driven && !q.held && this.g.phys.hangs(q.body, Math.hypot(...q.type.half) + 0.1)) q.body.wakeUp();
   }
-  update(dt: number, raw: number) {
-    this.checkOne();
-    this.time += dt; this.timer -= raw;
-    if (this.timer <= 0 || this.lastRefresh.distanceTo(this.g.player.pos) > 14) { this.timer = 0.5; this.lastRefresh.copy(this.g.player.pos); this.refresh(); }
+  update(dt: number) {
+    this.checkOne(); this.beat(); for (const p of this.fresh.splice(0)) if (!p.gone) this.judge(p, this.lastRefresh, this.g.perf.tier ? 1 : 0.72); this.patrol();
+    this.time += dt;
     for (const p of this.live) {
       const b = p.body!;
       if (p.burning > 0) {
@@ -299,3 +366,5 @@ export class PropSystem {
   }
 }
 const DOWN = { x: 0, y: -1, z: 0 };
+/** Stands for being flattened by something enormous. */
+const FLAT: Dent = { p: V(), dir: V(), r: -1, depth: 0 };

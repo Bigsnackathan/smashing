@@ -95,7 +95,12 @@ export function fracture(w: number, h: number, wins: readonly (readonly number[]
     }
     shards.push({ pts, cx: (cx / pts.length) * 2, cy: (cy / pts.length) * 2, area, anchored: edge, nb: [], alive: true, start: 0, count: 0 });
   }
-  for (let i = 0; i < shards.length; i++) for (let j = i + 1; j < shards.length; j++) if (touching(shards[i].pts, shards[j].pts)) { shards[i].nb.push(j); shards[j].nb.push(i); }
+  // Pieces whose boxes are apart cannot touch, and that settles nearly every pair
+  const n = shards.length, box = new Float64Array(n * 4); for (let i = 0; i < n; i++) bounds(shards[i].pts, box, i * 4);
+  for (let i = 0; i < n; i++) for (let j = i + 1, a = i * 4; j < n; j++) {
+    const b = j * 4; if (box[a] - box[b + 2] > JOIN || box[b] - box[a + 2] > JOIN || box[a + 1] - box[b + 3] > JOIN || box[b + 1] - box[a + 3] > JOIN) continue;
+    if (touching(shards[i].pts, shards[j].pts)) { shards[i].nb.push(j); shards[j].nb.push(i); }
+  }
   return shards;
 }
 
@@ -111,18 +116,26 @@ export function ragged(s: Shard, w: number, h: number, bite: number, rng: Rng) {
   s.pts = p; s.area = Math.abs(polyArea(p));
 }
 
-function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
-  const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+const JOIN = 0.02;
+/** Writes the box around a polygon: left, bottom, right, top. */
+function bounds(p: number[], out: Float64Array, o: number) {
+  let x = Infinity, y = Infinity, X = -Infinity, Y = -Infinity;
+  for (let i = 0; i < p.length; i += 2) { const a = p[i], b = p[i + 1]; if (a < x) x = a; if (a > X) X = a; if (b < y) y = b; if (b > Y) Y = b; }
+  out[o] = x; out[o + 1] = y; out[o + 2] = X; out[o + 3] = Y;
 }
-function touching(a: number[], b: number[]) {
-  let hits = 0;
-  for (const [p, q] of [[a, b], [b, a]]) for (let i = 0; i < p.length; i += 2) for (let j = 0; j < q.length; j += 2) {
-    const k = (j + 2) % q.length;
-    if (segDist(p[i], p[i + 1], q[j], q[j + 1], q[k], q[k + 1]) < 0.02) { if (++hits > 1) return true; break; }
+/** How many corners of p lie on the outline of q; stops at two. */
+function corners(p: number[], q: number[], hits: number) {
+  for (let i = 0; i < p.length; i += 2) {
+    const px = p[i], py = p[i + 1];
+    for (let j = 0, k = q.length - 2; j < q.length; k = j, j += 2) {
+      const ax = q[k], ay = q[k + 1], dx = q[j] - ax, dy = q[j + 1] - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1))), ex = px - ax - dx * t, ey = py - ay - dy * t;
+      if (ex * ex + ey * ey < JOIN * JOIN) { if (++hits > 1) return hits; break; }
+    }
   }
-  return false;
+  return hits;
 }
+/** Two polygons share an edge when two corners of one or the other lie on both outlines. */
+const touching = (a: number[], b: number[]) => { const n = corners(a, b, 0); return n > 1 || corners(b, a, n) > 1; };
 
 /** Shards that lost every path to the panel border: nothing holds them up any more. */
 export function floating(shards: Shard[]): number[] {
