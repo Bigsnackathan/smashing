@@ -107,7 +107,7 @@ export class CombatSystem {
         // A fist still buried in someone it has just hit has to come out before it can hit them again
         if (w.started && this.clock - n.fist[i] < 0.6 && meet(n.pose, n.scale, w.from, w.from, r)) w.hit.add(n);
         if (w.hit.has(n) || (n.state === 'ko' && !n.ragdoll) || this.clock - n.fist[i] < 0.15 || interact.held(1 - i)?.ref === n) continue;
-        const t = meet(n.pose, n.scale, w.from, w.to, r, w.peak > LOW); if (!t || t.t > wall + 0.15) continue; if (t.soon && w.through !== n && w.speed > 2.5) { w.through = n; continue; } // one frame more and it is past the guard, at full speed
+        const t = meet(n.pose, n.scale, w.from, w.to, r, w.peak > LOW); if (!t || t.t > wall + 0.15) continue; if (t.soon && w.through !== n && w.speed > Math.max(2.5, w.peak * 0.65)) { w.through = n; continue; } // one frame more and it is past the guard, at full speed. A fist that is already braking would never get there
         const at = t.at.clone(), see = at.clone().sub(eye), l = see.length(), b = l > r ? phys.ray(eye, see.divideScalar(l), l - 0.02, G.STATIC) : null; if (b && b.owner?.type !== 'ground') continue; // a wall between you and them is a wall
         w.hit.add(n); n.fist[i] = this.clock; this.punch(i, w, n, t.zone, at, dir, hay);
       }
@@ -126,7 +126,7 @@ export class CombatSystem {
     bus.emit('blow', { hand: i, p: at.clone(), dir: v.clone(), strength, energy: E, material: 'flesh', target: 'person', zone, ko, charge: hay });
     haptics.blow(i, clamp(strength * 0.75, 0.25, 1.6), n.kind === 'shield' && !n.down ? 'metal' : 'flesh');
     if (first) { this.g.glow.burst(at, 4 + Math.round(k * 4), 3 + k * 4, (0.014 + k * 0.008) * s.rigScale, 0.2, 0xffe9c8, powers.def.glow); // specks, never a flash: this happens an arm's length from the eyes, many times a minute
-      if (big) { fx.ring(at, 0.4 + strength * 0.5, 0.16); p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); } }
+      if (big) { if (ko || hay > 0.2) fx.ring(at, 0.4 + strength * 0.5, 0.16); p.shake = Math.min(1, p.shake + 0.25 * s.power); transform.addRage(0.004); } }
     if (alive) this.streak(n, at, v, k); this.spend(i, at, dir, hay, n);
   }
   /** What a full charge does on top of the blow. It is used up by the hit it was meant for, not by the air before it. */
