@@ -1,5 +1,6 @@
 import type { Game } from '../core/Game';
 import { clamp } from '../core/util';
+import { Reflect } from '../render/Reflect';
 
 /** Picks budgets for the device and trades effects for frame rate while playing. tier 0 = Quest, 1 = desktop. */
 export class PerformanceManager {
@@ -19,6 +20,7 @@ export class PerformanceManager {
   apply() {
     const { renderer, sun } = this.g.render;
     sun.shadow.mapSize.set(this.shadowSize, this.shadowSize); this.g.render.reach(this.tier ? 95 : 44);
+    this.g.render.reflect = new Reflect(renderer, this.g.render.scene, !this.tier);
     this.g.destruct.maxDebris = this.tier ? 185 : 84;
     renderer.xr.setFoveation(this.tier ? 0.3 : 0.8);
   }

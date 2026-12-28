@@ -1,6 +1,7 @@
 import {
-  BufferAttribute, BufferGeometry, DataTexture, FloatType, Mesh, NearestFilter, Quaternion, RGBAFormat, Sphere, Texture, Vector3,
+  BufferAttribute, BufferGeometry, DataTexture, FloatType, Mesh, NearestFilter, Quaternion, RGBAFormat, Sphere, Vector3,
 } from 'three';
+import type { Surfaces } from './TextureLab';
 import { bodyDepthMaterial, cityMaterial } from './CityMaterial';
 import type { RGB } from './GeoWriter';
 
@@ -60,7 +61,7 @@ export class ShardMesh {
   private dirty: Range[] = [];
   private w = 0; private end = 0;
 
-  constructor(cityTex: Texture, capacity: number) {
+  constructor(cityTex: Surfaces, capacity: number) {
     this.alloc = new RangeAllocator(capacity);
     this.pos = new Float32Array(capacity * 3); this.nor = new Int8Array(capacity * 4); this.uv = new Float32Array(capacity * 2);
     this.tint = new Uint8Array(capacity * 4); this.data = new Uint8Array(capacity * 4);

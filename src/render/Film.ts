@@ -25,7 +25,7 @@ export const uShade = new Float32Array(4);
 export const uMirror = new Float32Array(4), uMirrorM = new Float32Array(16);
 /** Where the reflection probe stood, and how far it has faded from the old picture to the new one. */
 export const uProbe = new Float32Array([0, 0, 0, 1]);
-/** What this pass is for: x is 1 while drawing a mirror, the probe or anything else that will only be seen at second hand. y: where the weather starts to be cloud. */
+/** What this pass is for: x is 1 while drawing a mirror, the probe or anything else that will only be seen at second hand. y: where the weather starts to be cloud. z: the probe is ready. */
 export const uPass = new Float32Array(4);
 /** Seconds, for things that move by themselves in a shader. */
 export const uClock = { value: 0 };
@@ -53,7 +53,9 @@ ShaderChunk.colorspace_pars_fragment = EXPO + ShaderChunk.colorspace_pars_fragme
   #define HDR (toneMappingExposure < 0.0)
   /** For things that give light rather than reflect it. c is the colour as it should look, k how many times brighter than white paper it burns. */
   vec3 burn(vec3 c, float k){ return toneMappingExposure < 0.0 ? pow(c, vec3(2.2)) * k : c; }`;
-ShaderChunk.colorspace_fragment = 'gl_FragColor = toneMappingExposure < 0.0 ? gl_FragColor : linearToOutputTexel( gl_FragColor );';
+// Haze lies between the eye and the surface, so grading has to come after it: fogged materials do both at the end
+const GRADE_NOW = '#if defined( TONE_MAPPING )\n gl_FragColor.rgb = toneMapping( gl_FragColor.rgb );\n#endif\n', ENCODE = 'gl_FragColor = toneMappingExposure < 0.0 ? gl_FragColor : linearToOutputTexel( gl_FragColor );';
+ShaderChunk.tonemapping_fragment = `#ifndef USE_FOG\n${GRADE_NOW}\n#endif`; ShaderChunk.colorspace_fragment = `#ifndef USE_FOG\n${ENCODE}\n#endif`;
 
 // ------------------------------------------------------------------ the air
 /** Folds the whole sphere of directions onto a square, without a tangent in sight. */
@@ -102,7 +104,26 @@ ShaderChunk.fog_fragment = `#ifdef USE_FOG
     float fogK = 1.0 - exp(-fogD * fogDensity * (0.35 + 0.65 * exp(-fogY * 0.012)) - pow(fogD * fogDensity * 0.55, 2.0));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uHaze.rgb, uSunGlow.rgb, pow(max(dot(fogR, uSky.xyz), 0.0), 5.0) * uSunGlow.a), clamp(fogK, 0.0, 0.96));
   }
+  ${GRADE_NOW} ${ENCODE}
+  if (uPass.x > 0.5) gl_FragColor.a = length(vFogRay);
 #endif`;
+
+// ------------------------------------------------------------------ what shines back
+const PROBE = `uniform vec4 uProbe; uniform sampler2D tProbeA, tProbeB;
+  /** The street around, as it looks along r from p. The walls are taken to stand some way off, so it shifts as you walk. */
+  vec3 around(vec3 p, vec3 r, float rough){ vec3 d = normalize(r + clamp((p - uProbe.xyz) / 34.0, -0.7, 0.7)); vec2 o = octa(d); o = clamp(o, 0.006, 0.994); float l = rough * 7.0; vec3 c = textureLod(tProbeB, o, l).rgb; return uProbe.w < 1.0 ? mix(textureLod(tProbeA, o, l).rgb, c, uProbe.w) : c; }`;
+ShaderChunk.fog_pars_fragment = ShaderChunk.fog_pars_fragment.replace('#endif', `#if defined( STANDARD )\n ${PROBE}\n#endif\n#endif`);
+/** The mirror picture, looked up for this very eye: the reflected ray is followed as far as the picture says it goes. */
+export const MIRROR = `uniform vec4 uMirror; uniform mat4 uMirrorM; uniform sampler2D tMirror;
+  vec4 mirrored(vec3 p, vec3 n, float rough){
+    vec3 v = normalize(p - cameraPosition), r = reflect(v, n); r.y = max(r.y, 0.01); r = normalize(r); float t = 18.0, l = rough * 9.0; vec4 c = vec4(0.0); vec2 q = vec2(0.0); vec3 low = vec3(cameraPosition.x, 2.0 * uMirror.y - cameraPosition.y, cameraPosition.z); float s = distance(p, low);
+    for (int i = 0; i < 3; i++) { vec4 h = uMirrorM * vec4(p + r * t, 1.0); q = h.xy / max(h.w, 0.01) * 0.5 + 0.5; c = textureLod(tMirror, clamp(q, 0.002, 0.998), i < 2 ? 0.0 : l); if (i < 2) t = clamp(c.a - s, 0.5, 4000.0); }
+    vec2 e = smoothstep(vec2(0.0), vec2(0.05), q) * smoothstep(vec2(0.0), vec2(0.05), 1.0 - q); return vec4(c.rgb, e.x * e.y); }`;
+{ const a = 'radiance += iblRadiance;'; if (!ShaderChunk.lights_fragment_maps.includes(a)) throw new Error('three has changed its reflections');
+  ShaderChunk.lights_fragment_maps = ShaderChunk.lights_fragment_maps.replace(a, `#if defined( USE_FOG ) && defined( STANDARD )
+    if (uPass.z > 0.5 && material.roughness < 0.6) { vec3 rw = normalize(inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix)); iblRadiance = mix(around(cameraPosition + vFogRay, rw, material.roughness), iblRadiance, smoothstep(0.35, 0.6, material.roughness)); }
+  #endif
+  ${a}`); }
 
 // ------------------------------------------------------------------ the light
 { // clouds pass over the land

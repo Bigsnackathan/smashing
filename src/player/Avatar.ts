@@ -1,3 +1,4 @@
+import { SELF } from '../render/Pipeline';
 import { Bone, Group, Matrix4, Mesh, Quaternion, SkinnedMesh, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { V, clamp, damp, lerp, smooth, wrapAngle } from '../core/util';
@@ -27,7 +28,7 @@ export class Avatar {
     this.c = buildCharacter(!g.perf.tier); this.b = this.c.rig.bones; this.i = this.c.rig.index; this.at = this.c.rig.at; this.mark = this.c.rig.mark;
     this.group.add(this.c.group);
     for (const m of [...this.c.parts, ...this.c.heads]) this.g.render.scene.add(m);
-    for (const h of this.c.heads) h.layers.set(this.HEAD_LAYER); for (const m of [...this.c.parts, ...this.c.heads]) m.layers.enable(HERO);
+    for (const h of this.c.heads) h.layers.set(this.HEAD_LAYER); for (const m of [...this.c.parts, ...this.c.heads]) { m.layers.enable(HERO); m.layers.enable(SELF); }
     this.g.render.scene.add(this.group);
     this.bodyYaw = this.g.player.yaw;
     // A heavy landing drives him down into his knees; the spring brings him back up past standing and settles

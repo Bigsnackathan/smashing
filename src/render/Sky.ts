@@ -108,6 +108,7 @@ function skyMaterial(su: ReturnType<typeof skyUniforms>, clouds: Clouds) {
         }
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        if (toneMappingExposure < 0.0) gl_FragColor.a = 5000.0;
       }`,
   });
 }

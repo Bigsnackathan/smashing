@@ -5,6 +5,8 @@ import { FILM } from './Film';
 export const OVERLAY = 9;
 /** What a mirror and the reflection probe get to see. */
 export const SEEN = 10;
+/** The hero himself: in the mirror, but not in the probe, which stands where he does. */
+export const SELF = 11;
 
 const VERT = 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 export const pass = (fragmentShader: string, uniforms: ShaderMaterialParameters['uniforms'], more: ShaderMaterialParameters = {}) => new ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: NoBlending, toneMapped: false, ...more });

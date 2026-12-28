@@ -2,18 +2,18 @@ import { BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedMesh, Matr
 import type { Game } from '../core/Game';
 import { Rng, UP, V } from '../core/util';
 import { QuadMesh } from '../render/GeoWriter';
+import { FILM, MIRROR } from '../render/Film';
 import { cityMaterial } from '../render/CityMaterial';
-import { L } from '../render/TextureLab';
+import { L, type Surfaces } from '../render/TextureLab';
 import { HALF } from './CityGenerator';
 import { cityRect, plateAt } from '../world/Atlas';
-import type { Texture } from 'three';
 
 /** Static city rendering plus ambient life that is not a person or a car: sea, skyline, birds, random events. */
 export class CitySystem {
   readonly meshes: Mesh[] = [];
   private birds: InstancedMesh; private flock: { p: Vector3; v: Vector3; home: Vector3; scared: number; ph: number }[] = []; private eventT = 35; private t = { value: 0 };
-  constructor(private g: Game, tex: Texture) {
-    const { scene } = g.render, mat = cityMaterial(tex, null, g.perf.tier > 0);
+  constructor(private g: Game, tex: Surfaces) {
+    const { scene } = g.render, mat = cityMaterial(tex, null);
     for (const q of g.chunks) { if (!q.quads) continue; const m = new Mesh(q.build(), mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); this.meshes.push(m); }
     // Shore, sea and a far skyline so the island sits in a world
     const far = new QuadMesh(), r = new Rng(8), E = HALF + 7, S = HALF + 30, c: [number, number, number] = [0.9, 0.9, 0.9];
@@ -22,14 +22,16 @@ export class CitySystem {
     const fm = new Mesh(far.build(), mat); fm.matrixAutoUpdate = false; scene.add(fm);
     const water = new MeshStandardMaterial({ color: 0x1d4650, roughness: 0.12, metalness: 0.25 });
     water.onBeforeCompile = (s) => {
-      s.uniforms.uT = this.t; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSea;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uT; varying vec3 vSea; vec2 wv(vec2 p, vec2 d, float f, float s, float a){ return d * cos(dot(p, d) * f + uT * s) * a; }')
+      s.uniforms.uT = this.t; Object.assign(s.uniforms, { uMirror: FILM.uMirror, uMirrorM: FILM.uMirrorM, tMirror: FILM.tMirror }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSea;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uT; varying vec3 vSea; vec3 seaN; ${MIRROR} vec2 wv(vec2 p, vec2 d, float f, float s, float a){ return d * cos(dot(p, d) * f + uT * s) * a; }`)
         .replace('#include <normal_fragment_maps>', `float sd = length(vViewPosition); vec2 sp = vSea.xz + 2.0 * sin(vSea.zx * 0.13 + uT * 0.3);
           vec2 g = wv(sp, vec2(0.8, 0.6), 0.35, 1.1, 0.045) + wv(sp, vec2(-0.5, 0.86), 0.62, 1.5, 0.045) + wv(sp, vec2(0.97, -0.24), 1.3, 2.1, 0.05) * exp(-sd * 0.006) + wv(sp, vec2(-0.7, -0.7), 2.9, 3.0, 0.06) * exp(-sd * 0.02) + wv(sp, vec2(0.2, 0.98), 5.3, 4.2, 0.05) * exp(-sd * 0.05);
-          normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz / length(viewMatrix[0].xyz) * mix(1.0, 0.2, smoothstep(40.0, 500.0, sd)));`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.1, 0.34, smoothstep(60.0, 900.0, length(vViewPosition)));');
+          seaN = normalize(vec3(-g.x, 1.0, -g.y)); normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz / length(viewMatrix[0].xyz) * mix(1.0, 0.2, smoothstep(40.0, 500.0, sd)));`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.1, 0.34, smoothstep(60.0, 900.0, length(vViewPosition)));')
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+          if (uMirror.x > 0.5 && uMirror.y < -4.0) { vec4 mr = mirrored(cameraPosition + vFogRay, normalize(vec3(seaN.x * 0.35, 1.0, seaN.z * 0.35)), roughnessFactor * 0.8); radiance = mix(radiance, mr.rgb, mr.a); }`);
     };
-    const sea = new Mesh(new PlaneGeometry(26000, 26000).rotateX(-Math.PI / 2), water); sea.position.y = -4.5; sea.matrixAutoUpdate = false; sea.updateMatrix(); scene.add(sea);
+    const sea = new Mesh(new PlaneGeometry(26000, 26000).rotateX(-Math.PI / 2), water); sea.position.y = -4.5; sea.matrixAutoUpdate = false; sea.updateMatrix(); sea.userData.level = true; scene.add(sea);
     const bg = new BufferGeometry(); bg.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, -0.18, 0, 0, 0.16, 0.42, 0.06, 0.05, 0, 0, 0.16, 0, 0, -0.18, -0.42, 0.06, 0.05]), 3));
     this.birds = new InstancedMesh(bg, new MeshBasicMaterial({ color: new Color(0x2e2f33), side: DoubleSide }), 40); this.birds.frustumCulled = false; scene.add(this.birds);
     const spots = [g.blockCenter(6, 7), g.blockCenter(5, 6), g.blockCenter(2, 4), g.blockCenter(9, 10)];

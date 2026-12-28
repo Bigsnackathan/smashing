@@ -1,0 +1,54 @@
+import { InstancedMesh, Matrix4, PerspectiveCamera, Plane, Quaternion, Vector3, Vector4, type Material, type Mesh, type Scene, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget, LinearMipmapLinearFilter } from 'three';
+import { FILM, OCT, uMirror, uMirrorM, uPass, uProbe } from './Film';
+import { Blit, SEEN, SELF, light, pass } from './Pipeline';
+
+const FACES: [number, number, number, number, number, number][] = [[1, 0, 0, 0, 1, 0], [-1, 0, 0, 0, 1, 0], [0, 1, 0, 0, 0, 1], [0, -1, 0, 0, 0, -1], [0, 0, 1, 0, 1, 0], [0, 0, -1, 0, 1, 0]];
+/** Side of the square one whole view of the surroundings is folded onto. */
+const ALL = 256;
+/**
+ * Reflections of the world as it really is right now.
+ * The mirror draws the scene once more from below a level surface: wet streets, the sea, a polished floor. It also keeps how far
+ * away everything in it is, so that each eye can look up its own correct reflection in one shared picture.
+ * The probe looks round in all directions, one sixth at a time, and gives glass, paint and metal a real street to reflect.
+ */
+export class Reflect {
+  private flat: WebGLRenderTarget; private cam = new PerspectiveCamera(90, 1, 0.1, 7000); private blit: Blit; private plane = new Plane(); private clip = new Vector4(); private q = new Vector4(); private m = new Matrix4();
+  private face: WebGLRenderTarget; private all: WebGLRenderTarget[]; private fold: ShaderMaterial; private side = 6; private from = new Vector3(); private last = new Vector3(1e9, 0, 0); private age = 0; private at = 0; private look = new PerspectiveCamera(90, 1, 0.3, 7000); private n = 0; private sorted = 0; private mood = '';
+  /** Level of the surface that mirrors, or null for none. */ level: number | null = null; mirrorOn = true; probeOn = true;
+  constructor(private r: WebGLRenderer, private scene: Scene, small: boolean) {
+    this.blit = new Blit(r); this.flat = light(small ? 704 : 1280, small ? 448 : 800, { depthBuffer: true, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }); this.face = light(128, 128, { depthBuffer: true }); this.all = [0, 1].map(() => light(ALL, ALL, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter }));
+    this.fold = pass(`varying vec2 v; uniform sampler2D map; uniform mat4 vp; ${OCT} void main(){ vec3 d = deocta(v); vec4 p = vp * vec4(d, 1.0); if (p.w <= 0.0) discard; vec2 q = p.xy / p.w; if (max(abs(q.x), abs(q.y)) > 1.0) discard; gl_FragColor = vec4(min(texture2D(map, q * 0.5 + 0.5).rgb, vec3(24.0)), 1.0); }`, { map: { value: this.face.texture }, vp: { value: new Matrix4() } });
+    FILM.tMirror.value = this.flat.texture; FILM.tProbeA.value = FILM.tProbeB.value = this.all[0].texture; for (const c of [this.cam, this.look]) { c.layers.set(SEEN); c.matrixAutoUpdate = false; } this.cam.layers.enable(SELF);
+  }
+  /** Big solid things are worth reflecting. Small loose ones, smoke and light are not. */
+  private sort() { this.scene.traverse((o) => { const m = o as Mesh; if (!m.isMesh || o.userData.level || o.layers.isEnabled(SEEN)) return; const t = m.material as Material; if (o.userData.seen || o.layers.mask !== 1 ? o.userData.seen : !t.transparent && !(o as InstancedMesh).isInstancedMesh) o.layers.enable(SEEN); }); }
+  private shoot(cam: PerspectiveCamera, to: WebGLRenderTarget) {
+    const { r, scene } = this, xr = r.xr.enabled, was = r.getRenderTarget(), ex = r.toneMappingExposure, sh = r.shadowMap.needsUpdate, on = uMirror[0], pr = uPass[2]; r.xr.enabled = false; r.shadowMap.needsUpdate = false; r.toneMappingExposure = -1; uMirror[0] = 0; uPass[0] = 1; uPass[2] = 0;
+    r.setRenderTarget(to); r.clear(); r.render(scene, cam); r.xr.enabled = xr; r.toneMappingExposure = ex; r.shadowMap.needsUpdate = sh; uMirror[0] = on; uPass[0] = 0; uPass[2] = pr; r.setRenderTarget(was);
+  }
+  private c = new Vector3(); private f = new Vector3(); private u = new Vector3();
+  /** The world seen from under the surface, straight below the head. */
+  private reflect(eye: Vector3, head: Quaternion, h: number, fov: number, aspect: number) {
+    const { cam } = this; this.f.set(0, 0, -1).applyQuaternion(head); this.u.set(0, 1, 0).applyQuaternion(head); this.f.y *= -1; this.u.y *= -1; this.c.copy(eye).setY(2 * h - eye.y); cam.up.copy(this.u); cam.position.copy(this.c); cam.lookAt(this.f.add(this.c)); cam.fov = fov; cam.aspect = aspect; cam.updateProjectionMatrix(); cam.updateMatrix(); cam.matrixWorld.copy(cam.matrix); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    uMirrorM.set(this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements);
+    // Nothing below the surface may show up in it: the near side of the view is tilted into the plane
+    this.plane.set(this.f.set(0, 1, 0), -h + 0.02).applyMatrix4(cam.matrixWorldInverse); const p = cam.projectionMatrix, e = p.elements, { clip, q } = this; clip.set(this.plane.normal.x, this.plane.normal.y, this.plane.normal.z, this.plane.constant); q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); clip.multiplyScalar(2 / clip.dot(q)); e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1; e[14] = clip.w;
+    this.shoot(cam, this.flat); uMirror[0] = 1; uMirror[1] = h;
+  }
+  /** One look in one direction, folded into the square. */
+  private turn() {
+    const { look } = this, [x, y, z, a, b, c] = FACES[this.side]; look.position.copy(this.from); look.up.set(a, b, c); look.lookAt(this.f.set(x, y, z).add(this.from)); look.updateMatrix(); look.matrixWorld.copy(look.matrix); look.matrixWorldInverse.copy(look.matrixWorld).invert(); this.shoot(look, this.face);
+    const vp = this.fold.uniforms.vp.value as Matrix4, t = this.all[this.at ^ 1]; look.matrix.setPosition(0, 0, 0); vp.multiplyMatrices(look.projectionMatrix, this.m.copy(look.matrix).invert()); t.texture.generateMipmaps = this.side === 5; this.blit.run(this.fold, t);
+    if (++this.side < 6) return; this.at ^= 1; FILM.tProbeA.value = FILM.tProbeB.value; FILM.tProbeB.value = this.all[this.at].texture; uProbe.set([this.from.x, this.from.y, this.from.z, uPass[2] ? 0 : 1]); uPass[2] = 1; this.last.copy(this.from); this.age = 0;
+  }
+  /** Call once a frame before drawing. free: this frame does not also draw shadows. mood: changes when all light changes. */
+  update(raw: number, eye: Vector3, head: Quaternion, free: boolean, fov: number, aspect: number, mood: string) {
+    uProbe[3] = Math.min(1, uProbe[3] + raw * 1.6); this.age += raw; if (this.sorted++ % 45 === 0) this.sort();
+    if (this.level === null || !this.mirrorOn || eye.y < this.level + 0.05) uMirror[0] = 0;
+    if (!free) return; this.n++;
+    const mirror = this.level !== null && this.mirrorOn && eye.y > this.level + 0.05; if (this.side >= 6 && this.probeOn && uProbe[3] >= 1 && (this.age > 9 || mood !== this.mood || this.last.distanceToSquared(eye) > 150)) { this.side = 0; this.mood = mood; this.from.copy(eye); this.from.y += 0.6; }
+    // Both at once would be a long frame, so they take turns
+    if (this.side < 6 && (!mirror || this.n % 3 === 0)) this.turn(); else if (mirror) this.reflect(eye, head, this.level!, fov, aspect);
+    if (!this.probeOn) uPass[2] = 0;
+  }
+}

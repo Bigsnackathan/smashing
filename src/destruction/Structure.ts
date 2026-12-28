@@ -130,7 +130,7 @@ export class Structure {
     const deck = s.roof === 'deck';
     return {
       s: this, kind: 'slab', floor: level, side: -1, bay: iz * this.gx + ix, o, u: SIDES[0].u, v: SIDES[2].n, n: Y, w, h, t: s.material === 'wood' ? 0.24 : deck ? 0.7 : 0.38,
-      layer: roof ? (deck ? L.ASPHALT : s.material === 'metal' ? L.METAL : L.ROOF) : s.material === 'wood' ? L.WOOD : s.skeleton ? L.CONCRETE : L.CARPET, inner: s.material === 'wood' ? L.WOOD : L.CONCRETE,
+      layer: roof ? (deck ? L.ASPHALT : s.material === 'metal' ? L.METAL : L.ROOF) : s.material === 'wood' ? L.WOOD : s.skeleton ? L.CONCRETE : level === 0 && s.y === 0 ? L.FLOOR : L.CARPET, inner: s.material === 'wood' ? L.WOOD : L.CONCRETE,
       uvw: w / 5, uvh: h / 5, rnd: 0.5, quad: -1, state: 'intact', frac: 1, shards: null, range: null, cols: [], wound: 0,
     };
   }

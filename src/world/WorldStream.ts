@@ -1,10 +1,11 @@
-import { BoxGeometry, ConeGeometry, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Color, type BufferGeometry, type Material, type Texture } from 'three';
+import { BoxGeometry, ConeGeometry, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Color, type BufferGeometry, type Material } from 'three';
 import type { Game } from '../core/Game';
 import { UP, V, clamp } from '../core/util';
 import { Structure } from '../destruction/Structure';
 import type { Snapshot } from '../destruction/DestructionSystem';
 import type { Prop } from '../city/PropSystem';
 import type { GroundQuad, PropSpawn } from '../city/Blocks';
+import type { Surfaces } from '../render/TextureLab';
 import { cityMaterial, terrainMaterial } from '../render/CityMaterial';
 import { QuadMesh } from '../render/GeoWriter';
 import { CITIES, LAND, PLACES, PLATE, ROADS, SITES, TILE, cityRect, placeAt, roadAt, type Place } from './Atlas';
@@ -33,8 +34,8 @@ export class WorldStream {
   /** How many damaged neighbourhoods far away stay exactly as you left them. */
   keep = 10; readonly reach: number; readonly wild: number;
 
-  constructor(private g: Game, tex: Texture) {
-    const hi = g.perf.tier > 0; this.reach = hi ? 420 : 250; this.wild = hi ? 300 : 210; if (hi) this.keep = 24; this.city = cityMaterial(tex, null, hi); this.ground = terrainMaterial(tex); g.terrain.use(this.ground);
+  constructor(private g: Game, tex: Surfaces) {
+    const hi = g.perf.tier > 0; this.reach = hi ? 420 : 250; this.wild = hi ? 300 : 210; if (hi) this.keep = 24; this.city = cityMaterial(tex, null); this.ground = terrainMaterial(tex); g.terrain.use(this.ground);
     try { this.worker = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' }); this.worker.onmessage = (e: MessageEvent<{ id: number; r: never }>) => { const f = this.waiting.get(e.data.id); this.waiting.delete(e.data.id); f?.(e.data.r); }; this.worker.onerror = () => { this.worker = null; for (const k of [...this.waiting.keys()]) this.waiting.delete(k); this.reset(); }; } catch { this.worker = null; }
     const m = (this.leaves = new MeshStandardMaterial({ roughness: 1 })); m.onBeforeCompile = (s) => { s.uniforms.uNear = this.near; s.uniforms.uEye = this.eye; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNear; uniform vec3 uEye;').replace('#include <begin_vertex>', 'vec3 transformed = distance(instanceMatrix[3].xz, uEye.xz) < uNear ? vec3(0.0) : position;'); };
     const cone = new ConeGeometry(2.1, 9.6, 5, 1, true).translate(0, 6.2, 0), ball = new IcosahedronGeometry(2.5, 0).scale(1, 0.85, 1).translate(0, 4.6, 0); this.shapes = [ball, cone]; void BoxGeometry;

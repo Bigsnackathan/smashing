@@ -1,4 +1,4 @@
-import { CustomToneMapping, DirectionalLight, FogExp2, Group, HemisphereLight, InstancedMesh, Layers, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Mesh } from 'three';
+import { CustomToneMapping, DirectionalLight, FogExp2, Group, HemisphereLight, InstancedMesh, Layers, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer, type Mesh } from 'three';
 
 import { SUN } from './Film';
 import type { Comic } from './Comic';
@@ -6,6 +6,8 @@ import { GradeTable, gradeFor } from './Grade';
 import { FILM } from './Film';
 import { Blit, OVERLAY, Pipeline } from './Pipeline';
 import { Air } from './Air';
+import { Reflect } from './Reflect';
+import { uClock } from './Film';
 import { Sky } from './Sky';
 export { SUN };
 
@@ -56,7 +58,7 @@ export class RenderSystem {
   reach(h: number) { this.half = h; const c = this.sun.shadow.camera; c.left = c.bottom = -h; c.right = c.top = h; c.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.05 + h * 0.0006; }
   private snapped = new Vector3();
   /** Light, glow and grading for everything the player sees. */
-  pipeline!: Pipeline; readonly air: Air; readonly table = new GradeTable();
+  pipeline!: Pipeline; readonly air: Air; reflect!: Reflect; private seenAt = new Vector3(); private seenBy = new Quaternion(); private then = 0; readonly table = new GradeTable();
   private pools: InstancedMesh[] | null = null; private resting = new Set<InstancedMesh>();
   /** An empty pool still costs a draw call for each eye, so it sits out until something is in it. */
   private rest() {
@@ -67,10 +69,12 @@ export class RenderSystem {
   draw(full: boolean) {
     this.rest(); const { renderer: r, scene, camera } = this, cam = this.view ?? camera, printed = !!(this.view && this.comic); this.sky.shoot(!printed); this.extras.visible = !printed; r.toneMappingExposure = this.sky.exposure;
     if (this.view && this.comic) { this.comic.draw(r, scene, this.view); return; }
+    const now = performance.now(), dt = Math.min(0.1, (now - this.then) / 1000), xr = r.xr.isPresenting; this.then = now; uClock.value = (now / 1000) % 1000; camera.updateWorldMatrix(true, false); cam.matrixWorld.decompose(this.seenAt, this.seenBy, this.sizeOf);
+    this.reflect.update(dt, this.seenAt, this.seenBy, !r.shadowMap.needsUpdate, xr ? 104 : Math.min(120, cam.fov + 8), xr ? 1.2 : cam.aspect, this.sky.name);
     if (full) this.pipeline.draw(scene, cam, this.sky.exposure); else r.render(scene, cam);
     this.over(cam);
   }
-  private lay = new Layers(); private panels: Mesh[] | null = null;
+  private sizeOf = new Vector3(); private lay = new Layers(); private panels: Mesh[] | null = null;
   /** Panels, messages and tints: last, straight onto the display, in the exact colours they were painted. */
   private over(cam: PerspectiveCamera) {
     if (!this.panels) { const l: Mesh[] = []; this.scene.traverse((o) => { if (o.layers.mask === 1 << OVERLAY) l.push(o as Mesh); }); this.panels = l; } if (!this.panels.some((m) => m.visible)) return;
