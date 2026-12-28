@@ -97,7 +97,7 @@ export class CombatSystem {
       }
       if (!w.live) { this.nudge(i, raw); continue; }
       if (w.hit.has('all')) continue;
-      const r = h.radius * 1.12 + (load ? 0.09 : 0.035) * S, path = w.to.clone().sub(w.from), len = path.length(), dir = w.v.clone().normalize(); let wall = 1.01;
+      const r = h.radius * 1.12 + (load ? 0.06 : 0.035) * S, path = w.to.clone().sub(w.from), len = path.length(), dir = w.v.clone().normalize(); let wall = 1.01;
       // Walls, cars, rubble and the road
       const hit = len > 1e-4 && this.cool[i] <= 0 ? phys.sweep(w.from, path.clone().divideScalar(len), h.radius * 1.15, len + 0.03 * s.scale, G.STATIC | G.PROP | G.DEBRIS) : null;
       if (hit?.owner && hit.owner.type !== 'player' && !w.hit.has(hit.owner.ref)) { const at = w.from.clone().addScaledVector(path, Math.min(1, hit.t / len)).addScaledVector(dir, h.radius * 1.15); wall = this.smash(i, w, hit.owner, at, dir, hit.t / len); }
@@ -115,13 +115,13 @@ export class CombatSystem {
   }
   /** A fist meets a person. */
   private punch(i: number, w: Swing, n: Npc, zone: Zone, at: Vector3, dir: Vector3, hay: number) {
-    const { player: p, scaling: s, bus, haptics, transform, powers, fx } = this.g, tired = w.landed ? 0.72 : 1, k = w.force * (1 + hay * 0.9) * tired * (this.g.interact.held(i) ? 1.25 : 1), run = Math.max(0, p.vel.dot(dir)) / 30;
+    const { player: p, scaling: s, bus, haptics, transform, powers, fx } = this.g, tired = w.landed ? 0.72 : 1, k = w.force * (1 + hay * 0.9) * tired, armed = this.g.interact.held(i) ? 1.5 : 1, run = Math.max(0, p.vel.dot(dir)) / 30;
     const first = !w.landed; w.landed = true; const big = s.power > 0.5;
     // The arc of the swing matters: uppercuts launch, overhands drive them into the road, hooks spin them
-    const up = dir.y > 0.55, down = dir.y < -0.6 && big, v = dir.clone(), dv = this.punchSpeed(k, hay) * (up ? 1.2 : 1) * (1 + Math.min(0.5, run)); if (up) v.y += 0.9; if (down) { this.g.ground.crater(V(n.pos.x, n.pos.y, n.pos.z), 0.9 + s.power * 0.6, 0.15 + s.power * 0.12); v.y = -0.2; } v.normalize();
+    const up = dir.y > 0.55, down = dir.y < -0.6 && big, v = dir.clone(), dv = this.punchSpeed(k, hay) * armed * (up ? 1.2 : 1) * (1 + Math.min(0.5, run)); if (up) v.y += 0.9; if (down) { this.g.ground.crater(V(n.pos.x, n.pos.y, n.pos.z), 0.9 + s.power * 0.6, 0.15 + s.power * 0.12); v.y = -0.2; } v.normalize();
     const c = n.pose.p[zone === 'head' ? 2 : 1], side = clamp(((at.z - c.z) * dir.x - (at.x - c.x) * dir.z) / (0.14 * n.scale), -1, 1), alive = !n.ko, was = n.ko > 0;
     this.struck(n, v, dv, at, true, { zone, k: big ? 0.6 + k * 0.6 : k, side, hold: clamp(0.035 + 0.05 * k * (0.6 + s.power * 0.3), 0.035, 0.13), extra: big ? (6 + s.power * 7) * k : 0 }); // the air a huge fist drives ahead of it counts too
-    const ko = !was && n.ko > 0, E = s.punchEnergy * k * k * transform.rageBoost * (1 + run), strength = k * (0.5 + s.power * 0.75);
+    const ko = !was && n.ko > 0, E = s.punchEnergy * k * k * transform.rageBoost * (1 + run), strength = k * armed * (0.5 + s.power * 0.75);
     bus.emit('punchHit', { hand: i, p: at, energy: E }); bus.emit('impact', { p: at, energy: E, material: 'flesh', byPlayer: true });
     bus.emit('blow', { hand: i, p: at.clone(), dir: v.clone(), strength, energy: E, material: 'flesh', target: 'person', zone, ko, charge: hay });
     haptics.blow(i, clamp(strength * 0.75, 0.25, 1.6), n.kind === 'shield' && !n.down ? 'metal' : 'flesh');
@@ -253,7 +253,7 @@ export class CombatSystem {
   seize(n: Npc): any { this.knock(n, V(0, 0.5, 0)); n.aware = 1; const b = n.ragdoll?.bodies[1] ?? null; if (b) for (const x of n.ragdoll!.bodies) for (let k = 0; k < x.numColliders(); k++) x.collider(k).setCollisionGroups(GROUPS.held); return b; }
   thrown(n: Npc, v: Vector3) { if (!n.ragdoll) return; n.thrown = true; n.byPlayer = true; for (const b of n.ragdoll.bodies) { b.setLinvel(v, true); for (let k = 0; k < b.numColliders(); k++) b.collider(k).setCollisionGroups(GROUPS.ragdoll); } }
   beginGetup(n: Npc) {
-    n.from = newPose(); n.pose.p.forEach((p, i) => { n.from!.p[i].copy(p); n.from!.q[i].copy(n.pose.q[i]); });
+    n.r.clear(); n.flinch.set(0, 0, 0); n.sink = 0; n.from = newPose(); n.pose.p.forEach((p, i) => { n.from!.p[i].copy(p); n.from!.q[i].copy(n.pose.q[i]); });
     const c = n.pose.p[0]; n.pos.set(c.x, this.g.ragdolls.under(n, c.x, c.y, c.z), c.z); n.vel.set(0, 0, 0); n.blend = n.ragdoll?.standing ? 0.3 : 1.15; if (n.ragdoll) { const f = V(0, 0, -1).applyQuaternion(n.pose.q[1]); if (Math.hypot(f.x, f.z) > 0.3) n.yaw = Math.atan2(-f.x, -f.z); } this.g.ragdolls.stop(n); n.go('getup');
   }
   contact(c: Contact) {
