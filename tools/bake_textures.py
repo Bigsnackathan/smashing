@@ -205,7 +205,7 @@ def make(n):
     if n == 'SHINGLE':
         s = Layer(); s.fill('#4a3a35', 0.93, 0, 0.1)
         for r in range(20):
-            for c in range(-1, 14): s.box(((c + (r % 2) * 0.5) / 13) + 0.001, r / 20, 1 / 13 - 0.003, 0.05, '#%02x%02x%02x' % tuple(int(v * rng.uniform(0.7, 1.25)) for v in (78, 60, 54)), 6 + rng.uniform(0, 6), 0.95, vary=0.2)
+            for c in range(-1, 14): s.box(((c + (r % 2) * 0.5) / 13) + 0.001, r / 20, 1 / 13 - 0.003, 0.05, (lambda k: '#%02x%02x%02x' % tuple(int(v * k * w) for v, w in zip((80, 66, 60), (1, rng.uniform(0.93, 1.04), rng.uniform(0.9, 1.06)))))(rng.uniform(0.68, 1.25)), 6 + rng.uniform(0, 6), 0.95, vary=0.2)
         y = (np.arange(S) / S * 20) % 1; s.h += (y * 14)[:, None]; s.c *= (0.55 + 0.45 * np.clip(y * 5, 0, 1))[:, None, None] * (0.75 + 0.5 * noise(150, 500, 0.0))[..., None]; return s.stain(0.25)
     if n == 'RUBBLE':
         s = Layer(4, 4).base('wall.concrete', 1, '#8f877c', 1.2, 1, 0.93); a = noise(24, 200, 0.5); b = noise(9, 90, 0.7); s.h += (np.abs(a - 0.5) * 130 + b * 90); s.c *= (0.55 + 0.9 * b)[..., None] * (0.7 + 1.4 * np.abs(a - 0.5) * 2)[..., None]; k = smooth(0.7, 0.8, noise(14, 120))[..., None]; s.c = s.c * (1 - k) + hexc('#7b4636') * k; return s

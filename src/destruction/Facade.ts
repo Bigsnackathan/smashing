@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { Rng, V, hash2 } from '../core/util';
 import { LIT, type QuadMesh, type RGB } from '../render/GeoWriter';
-import { L, WINDOWS } from '../render/TextureLab';
+import { L, SHOPS, WINDOWS } from '../render/TextureLab';
 import { SIDES, Y, type Panel, type Structure } from './Structure';
 
 /** Which faces of a block are built. Those that can never be seen are left out. */
@@ -56,8 +56,8 @@ export function dress(s: Structure, m: QuadMesh) {
       const shop = Math.floor(b / 2), h = hash2(s.id * 5 + side, shop + 0.5), c = SIGNS[Math.floor(h * SIGNS.length)], head = Lr === L.SHOP_B ? 0.68 : 0.7, end = b % 2 === 0;
       block(p, end ? -0.17 : -0.05, 0, end ? 0.17 : 0.05, H - 0.1, 0, end ? 0.24 : 0.1, L.CONCRETE, trim, F | ENDS); if (last) block(p, W - 0.17, 0, W, H - 0.1, 0, 0.24, L.CONCRETE, trim, F | LE); if (end) block(p, -0.23, 0, 0.23, 0.42, 0, 0.31, L.CONCRETE, trim, F | T | ENDS);
       block(p, 0, H - 0.12, W, H + 0.06, 0, 0.36, L.CONCRETE, trim, F | T | B); block(p, 0, H - 0.24, W, H - 0.12, 0, 0.24, L.CONCRETE, trim, F | B); block(p, 0.17, 0, W - 0.05, 0.3, 0, 0.09, L.CONCRETE, DARK, F | T);
-      if (h > 0.12) { const y0 = H * head + 0.06, y1 = H - 0.34; block(p, 0.24, y0, W - 0.24, y1, 0.02, 0.17, L.STEEL, IRON, ALL); if (h > 0.4) { const n = 3 + Math.floor(h * 9) % 4, w = (W - 1) / n; for (let i = 0; i < n; i++) { const t = hash2(h * 90 + i, b); if (t > 0.12) block(p, 0.5 + i * w, y0 + 0.13, 0.5 + i * w + w * (0.45 + 0.4 * t), y1 - 0.13, 0.17, 0.22, L.PLASTER, c, F | (low ? T | ENDS : 0), true); } } else block(p, 0.32, y0 + 0.08, W - 0.32, y1 - 0.08, 0.17, 0.2, L.PLASTER, [c[0] * 0.6, c[1] * 0.6, c[2] * 0.6], F, true); }
-      if (end && h > 0.55 && had !== 'awning') { block(p, W - 0.1, H - 0.05, W - 0.04, H, 0, 1.0, L.STEEL, IRON, F | B | T | ENDS); block(p, W - 0.14, H - 1.05, W, H - 0.08, 0.3, 0.98, L.STEEL, IRON, F | T | B); block(p, W - 0.15, H - 0.98, W + 0.01, H - 0.15, 0.37, 0.91, L.PLASTER, SIGNS[Math.floor(h * 37) % SIGNS.length], ENDS, true); }
+      if (h > 0.12) { const y0 = H * head + 0.06, y1 = H - 0.25; block(p, 0.24, y0, W - 0.24, y1, 0, 0.17, L.STEEL, IRON, ALL); fine.sink = side | (9 << 2); const r = Math.floor(h * 61) % SHOPS.length; if (end || last) fine.quad(X(p, 0.3, y0 + 0.05, 0.176), p.u, p.v, p.n, W - 0.6, y1 - y0 - 0.1, [0, 1 - (r + 1) / 8, 1, 1 - r / 8], L.SIGN, c, 0, 1, LIT); if (low) for (const x of [0.24, W - 0.3]) block(p, x, y0, x + 0.06, y1, 0.17, 0.2, L.PLASTER, c, F, true); }
+      if (end && h > 0.55 && had !== 'awning') { block(p, W - 0.1, H - 0.05, W - 0.04, H, 0, 1.0, L.STEEL, IRON, F | B | T | ENDS); block(p, W - 0.14, H - 1.05, W, H - 0.08, 0.3, 0.98, L.STEEL, IRON, ALL); const k = Math.floor(h * 97) % 4, sc = SIGNS[Math.floor(h * 37) % SIGNS.length], uv: [number, number, number, number] = [k / 4, 0, (k + 1) / 4, 0.25]; fine.sink = side | (49 << 2); fine.quad(X(p, W + 0.006, H - 1.0, 0.94), p.n.clone().negate(), p.v, p.u, 0.6, 0.88, uv, L.SIGN, sc, 0, 1, LIT); fine.quad(X(p, W - 0.146, H - 1.0, 0.34), p.n, p.v, p.u.clone().negate(), 0.6, 0.88, uv, L.SIGN, sc, 0, 1, LIT); }
     } else if (Lr === L.METAL || Lr === L.METAL_WIN || Lr === L.ROLLDOOR) {
       if (b % 2 === 0) block(p, -0.09, 0, 0.09, H, 0, 0.16, L.METAL, [0.8, 0.82, 0.85], F | ENDS); if (b % 3 === 1 && Lr !== L.ROLLDOOR) { block(p, 0.5, 0, 0.62, H, 0.06, 0.18, L.STEEL, ALU, F | ENDS); block(p, 0.44, H * 0.5, 0.68, H * 0.5 + 0.06, 0, 0.2, L.STEEL, DARK, F | T); }
       if (f === top) block(p, 0, H - 0.2, W, H - 0.02, 0, 0.26, L.METAL, [0.9, 0.92, 0.95], F | B); if (street) block(p, 0, 0, W, 0.5, 0, 0.1, L.CONCRETE, STONE, F | T);

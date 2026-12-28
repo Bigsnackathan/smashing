@@ -1,5 +1,6 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Matrix4, MeshStandardMaterial, Euler, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { Rng, V, clamp, type Mat } from '../core/util';
+import { uClock } from '../render/Film';
 
 export interface PropType {
   geo: BufferGeometry; /** Cheap stand-in for distance. */ far?: BufferGeometry; half: [number, number, number]; cy: number; mass: number; mat: Mat;
@@ -7,7 +8,9 @@ export interface PropType {
   anchor: number; view: number; vehicle?: boolean; hp: number; round?: boolean; breaks?: boolean; colR?: number;
 }
 type Fin = [paint: number, rough: number, metal: number, glow: number];
-const MATTE: Fin = [0, 0.85, 0, 0], METAL: Fin = [0, 0.4, 0.8, 0], PAINT: Fin = [1, 0.28, 0.35, 0], GLASS: Fin = [0, 0.06, 0.7, 0], RUBBER: Fin = [0, 0.95, 0, 0], GLOW: Fin = [0, 0.4, 0, 1], CHROME: Fin = [0, 0.16, 0.95, 0];
+const MATTE: Fin = [0, 0.85, 0, 0], METAL: Fin = [0, 0.4, 0.8, 0], PAINT: Fin = [1, 0.2, 0.3, 0], GLASS: Fin = [0, 0.06, 0.7, 0], RUBBER: Fin = [0, 0.95, 0, 0], GLOW: Fin = [0, 0.4, 0, 1], CHROME: Fin = [0, 0.16, 0.95, 0],
+  /** Told apart by roughness: planks and bark; stone; cloth and dull paint keep MATTE. */ WOOD: Fin = [0, 0.8, 0, 0];
+const PLANK = new Set([0x7b5432, 0xa67c4a, 0x7f5b33, 0x8a6238, 0xb08a5c, 0x5a4433, 0x6e3b26, 0x7a4129, 0x6a3823, 0x5d3120, 0xb98a5a, 0xc9a26a, 0xc49a63, 0x8c6a48, 0x3b2a1c]);
 /** Foliage: a mottled mass of leaves, or cards of separate leaves (their second and third numbers then hold the place on the card). */
 const BUSH: Fin = [0, 0.95, 0, -2];
 
@@ -15,7 +18,7 @@ class B {
   p: number[] = []; n: number[] = []; c: number[] = []; m: number[] = [];
   add(g: BufferGeometry, col: number, f: Fin, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, vary = 0) {
     const q = (g.index ? g.toNonIndexed() : g).applyMatrix4(new Matrix4().compose(V(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz)), V(sx, sy, sz)));
-    const P = q.attributes.position, N = q.attributes.normal, k = new Color(col);
+    if (f === MATTE && PLANK.has(col)) f = WOOD; const P = q.attributes.position, N = q.attributes.normal, k = new Color(col);
     for (let i = 0; i < P.count; i++) {
       this.p.push(P.getX(i), P.getY(i), P.getZ(i)); this.n.push(N.getX(i), N.getY(i), N.getZ(i));
       const v = vary ? 1 + vary * (Math.sin(P.getX(i) * 9 + P.getZ(i) * 7) * 0.5 + (P.getY(i) - y) * 0.5) : 1;
@@ -44,20 +47,40 @@ class B {
 export function propMaterial() {
   const m = new MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat; varying vec4 vMat; varying vec3 vTintI; varying vec3 vObj;')
-      .replace('#include <color_vertex>', 'vColor.rgb = color; vMat = aMat; vObj = position; vTintI = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\n vTintI = instanceColor.rgb;\n#endif');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vMat; varying vec3 vTintI; varying vec3 vObj;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClock; attribute vec4 aMat; varying vec4 vMat; varying vec3 vTintI; varying vec3 vObj; varying vec3 vObN; flat varying float vOwn;')
+      .replace('#include <color_vertex>', 'vColor.rgb = color; vMat = aMat; vObj = position; vObN = normal; vTintI = vec3(1.0); vOwn = 0.5;\n#ifdef USE_INSTANCING_COLOR\n vTintI = instanceColor.rgb;\n#endif\n#ifdef USE_INSTANCING\n vOwn = fract(sin(dot(floor(instanceMatrix[3].xz * 4.0), vec2(12.9898, 78.233))) * 43758.5453);\n#endif')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        if (aMat.w < -0.5) { // no two trees are the same, and the wind goes through all of them
+          vec3 at = vec3(0.0); float own = 0.5;\n#ifdef USE_INSTANCING\n at = instanceMatrix[3].xyz; own = fract(sin(dot(floor(at.xz * 4.0), vec2(12.9898, 78.233))) * 43758.5453);\n#endif
+          float gust = 0.5 + 0.5 * sin(uClock * 0.7 + at.x * 0.05 + at.z * 0.03); transformed += vec3(sin(uClock * 1.9 + position.y * 1.3 + at.x), 0.4 * sin(uClock * 2.7 + position.x * 2.0), cos(uClock * 1.6 + position.x * 1.7 + at.z)) * (0.018 + 0.05 * gust) * (aMat.w > -1.5 ? 1.0 : 0.5); transformed.y += (own - 0.5) * 0.5 * smoothstep(3.0, 6.0, position.y); }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vMat; varying vec3 vTintI; varying vec3 vObj; varying vec3 vObN; flat varying float vOwn; float pr, pm; vec3 thru, bump;
       float lh(vec3 p){ p = fract(p*vec3(0.1031,0.103,0.0973)); p += dot(p, p.yxz+33.33); return fract((p.x+p.y)*p.z); }
       float ln(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x),mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x),f.y),mix(mix(lh(i+vec3(0,0,1)),lh(i+vec3(1,0,1)),f.x),mix(lh(i+vec3(0,1,1)),lh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
-      .replace('#include <color_fragment>', `diffuseColor.rgb = vColor.rgb * mix(vec3(1.0), vTintI, vMat.x); bool leafy = vMat.w < -0.5;
-        if (vMat.w < -1.5) { float q = ln(vObj*3.1)*0.4 + ln(vObj*11.0)*0.3 + ln(vec3(atan(vObj.z, vObj.x)*17.0, length(vObj.xz)*1.3, vObj.y*2.2))*0.45; diffuseColor.rgb *= 0.25 + 1.35*q*q + 0.35*q; }
+      .replace('#include <color_fragment>', `diffuseColor.rgb = vColor.rgb * mix(vec3(1.0), vTintI, vMat.x); bool leafy = vMat.w < -0.5; pr = vMat.y; pm = vMat.z; thru = vec3(0.0); bump = vec3(0.0); float far = length(vFogRay), wet = uHaze.w; vec3 season = mix(vec3(1.18, 0.98, 0.72), vec3(0.82, 1.0, 1.02), vOwn);
+        if (vMat.w < -1.5) { float q = ln(vObj*3.1)*0.4 + ln(vObj*11.0)*0.3 + ln(vec3(atan(vObj.z, vObj.x)*17.0, length(vObj.xz)*1.3, vObj.y*2.2))*0.45; diffuseColor.rgb *= (0.2 + 1.2*q*q + 0.3*q) * season; thru = diffuseColor.rgb * 0.25; }
         else if (leafy) { // separate leaves, thinning out towards the edge of the card
-          vec2 g = vMat.yz*6.0, c = floor(g), d = fract(g) - 0.5; float h = lh(vec3(c, vColor.g*913.0)), a = h*6.283; d += (vec2(h, fract(h*7.7)) - 0.5)*0.3; vec2 r = vec2(d.x*cos(a) + d.y*sin(a), d.y*cos(a) - d.x*sin(a));
-          vec2 m = (c + 0.5)/6.0 - 0.5; if (abs(r.y) > 0.25*(1.0 - 4.2*r.x*r.x) || dot(m, m)*3.6 > 0.45 + 0.6*fract(h*13.3)) discard; diffuseColor.rgb *= 0.7 + 0.7*fract(h*5.1) - 0.25*step(abs(r.y), 0.02); }
-        else if (vMat.y > 0.8 && vMat.w < 0.01) { // stone, wood and plaster: grain, stains running down, dirt near the ground
-          float g1 = ln(vObj*vec3(2.3,0.8,2.3)), g2 = ln(vObj*19.0), g3 = ln(vObj*70.0); diffuseColor.rgb *= (0.68 + 0.34*g1 + 0.2*g2 + 0.16*g3) * mix(0.72, 1.0, smoothstep(-0.05, 0.5, vObj.y + 0.25*g1)); }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = leafy ? 0.75 : vMat.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = leafy ? 0.0 : vMat.z;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += leafy ? diffuseColor.rgb * 0.09 : vColor.rgb * vMat.w * mix(0.7, 3.4, uSky.w);');
+          const float N = 9.0; vec2 g = vMat.yz*N, c = floor(g), d = fract(g) - 0.5; float h = lh(vec3(c, vColor.g*913.0)), a = h*6.283; d += (vec2(h, fract(h*7.7)) - 0.5)*0.36; vec2 r = vec2(d.x*cos(a) + d.y*sin(a), d.y*cos(a) - d.x*sin(a)); float grow = 1.0 + smoothstep(12.0, 60.0, far)*0.7;
+          vec2 m = (c + 0.5)/N - 0.5; float blade = abs(r.y)/(0.24*grow*(1.0 - 4.0*r.x*r.x/(grow*grow))); if (blade > 1.0 || abs(r.x) > 0.5*grow || dot(m, m)*3.5 > 0.35 + 0.7*fract(h*13.3)) discard; diffuseColor.rgb *= (0.62 + 0.75*fract(h*5.1)) * season * (0.8 + 0.3*smoothstep(0.0, 0.25, blade)); pr = 0.5 + 0.2*fract(h*3.3); bump = vec3(fract(h*17.0) - 0.5, fract(h*29.0) - 0.3, fract(h*41.0) - 0.5) * 0.9; thru = diffuseColor.rgb * vec3(1.15, 1.25, 0.5); }
+        else if (vMat.w < 0.01) {
+          float near = 1.0 - smoothstep(14.0, 40.0, far), low = smoothstep(0.55, -0.1, vObj.y + 0.35*ln(vObj*5.0));
+          if (abs(pr - 0.8) < 0.004) { // timber: long fibres, knots, grey where the weather gets at it
+            vec3 q = vObj + vOwn*7.0; float g = ln(q*vec3(3.0, 1.1, 3.0) + 4.0*ln(q*vec3(0.9, 0.35, 0.9))), f = ln(q*vec3(70.0, 5.0, 70.0))*0.6 + ln(q*vec3(24.0, 60.0, 24.0))*0.4; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33)))*1.15, 0.3*g) * (0.5 + 0.55*g + 0.5*f*mix(0.5, 1.0, near)); pr = 0.66 + 0.25*f; bump = (vec3(ln(q*vec3(70.0, 5.0, 70.0) + 3.1), 0.5, ln(q*vec3(70.0, 5.0, 70.0) + 7.7)) - 0.5) * 0.7 * near; }
+          else if (vMat.y > 0.8) { // stone, plaster and dull paint: grain, stains running down, chipped spots
+            float g1 = ln(vObj*vec3(2.3,0.8,2.3) + vOwn*9.0), g2 = ln(vObj*19.0), g3 = ln(vObj*70.0); diffuseColor.rgb *= 0.66 + 0.36*g1 + 0.2*g2 + 0.18*g3*near; pr = 0.72 + 0.26*g2; bump = (vec3(g3, ln(vObj*70.0 + 5.0), ln(vObj*70.0 + 9.0)) - 0.5) * 0.5 * near; }
+          else if (vMat.x > 0.5) { // car paint: flakes, a film of road dust that thickens towards the sills, streaks
+            float d1 = ln(vObj*vec3(4.0, 1.5, 4.0) + vOwn*31.0), dirt = clamp((0.16 + 0.55*vOwn)*(0.35*d1 + 0.9*low) * (1.0 - 0.6*wet), 0.0, 0.75); if (near > 0.0) { float fl = lh(floor(vObj*420.0)); diffuseColor.rgb *= 1.0 + (fl - 0.5)*0.09*near; } diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.135, 0.105), dirt); pr = mix(0.13 + 0.1*d1, 0.8, dirt); pm *= 1.0 - dirt; }
+          else if (pm > 0.5) { float s1 = ln(vObj*vec3(3.0, 1.2, 3.0) + vOwn*13.0), s2 = ln(vObj*vec3(90.0, 9.0, 90.0)); if (pr > 0.3) { float rust = smoothstep(0.76, 0.9, s1 + 0.1*(s2 - 0.5) + 0.14*low); diffuseColor.rgb = mix(diffuseColor.rgb * (0.86 + 0.2*s1 + 0.08*s2), vec3(0.17, 0.07, 0.03) * (0.6 + 0.8*s2), rust); pm *= 1.0 - 0.85*rust; pr = mix(pr + 0.25*(s2 - 0.5), 0.9, rust); } else pr = clamp(pr + 0.18*(s1 - 0.4), 0.04, 1.0); } // bare metal: brushed, rust from the edges of the stains
+        } else { diffuseColor.rgb *= 0.5; pr = 0.12; pm = 0.0; }
+        float sky = smoothstep(0.2, 0.8, normalize(vObN).y); if (!leafy) { diffuseColor.rgb *= 1.0 - wet*0.35*step(0.5, vMat.y); } pr = mix(pr, pr*0.4 + 0.03, wet*(0.4 + 0.6*sky));`)
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + mat3(viewMatrix) * bump / length(viewMatrix[0].xyz));')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(pr, 0.05, 1.0);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = pm;')
+      .replace('#include <emissivemap_fragment>', `if (vMat.w > 0.01) totalEmissiveRadiance += vColor.rgb * vMat.w * mix(0.35, HDR ? 9.0 : 3.4, uSky.w);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+        if (leafy) { float sh = 1.0;\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n sh = 0.45; // the lit side of a leaf shades the other one only in part\n#endif
+          float back = pow(clamp(dot(-geometryViewDir, directionalLights[0].direction), 0.0, 1.0), 3.0) * 0.9 + 0.22; reflectedLight.directDiffuse += thru * directionalLights[0].color * RECIPROCAL_PI * back * sh; }
+        #endif`);
+    s.uniforms.uClock = uClock;
   };
   m.customProgramCacheKey = () => 'prop';
   return m;
@@ -123,21 +146,25 @@ function farCar(s: CarSpec, body: [number, number, number][] = []) {
   for (const [z, len, top] of body) b.box(0xffffff, PAINT, 0, (y0 + top) / 2 + 0.2, z, s.W * 0.99, top - y0 - 0.4, len);
   return b.build();
 }
-const LEAF = [0x4b6b2a, 0x587a31, 0x3f5f2b];
+const LEAF = [0x4b6b2a, 0x5b7c31, 0x3c5a28, 0x6b8a3a], BARK = 0x5a4a3c;
+/** A limb that tapers and bends: rings of n corners along a few points. */
+function limb(b: B, pts: Vector3[], r: number[], n: number) {
+  const k = new Color(BARK), ring = pts.map((p, i) => { const d = V().subVectors(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize(), u = V(1, 0, 0.01).cross(d).normalize(), w = d.clone().cross(u); return Array.from({ length: n + 1 }, (_, j) => { const a = (j / n) * Math.PI * 2, o = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(w, Math.sin(a)); return [p.clone().addScaledVector(o, r[i] * (i ? 1 : 1 + 0.35 * Math.abs(Math.sin(a * 2.5)))), o] as const; }); });
+  for (let i = 0; i < ring.length - 1; i++) for (let j = 0; j < n; j++) for (const [x, y] of [[i, j], [i, j + 1], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i + 1, j]]) { const [p, o] = ring[x][y]; b.p.push(p.x, p.y, p.z); b.n.push(o.x, o.y, o.z); b.c.push(k.r, k.g, k.b); b.m.push(...WOOD); }
+}
+/** A street tree: a leaning trunk that forks into limbs, each carrying its own clumps of leaves with sky between them. */
 function tree(seed: number, detail = 1) {
-  const b = new B(), r = new Rng(seed);
-  b.cyl(0x5a4433, MATTE, 0, 1.5, 0, 0.1, 0.19, 3.2, detail ? 7 : 4);
-  if (detail) for (const [a, l] of [[0.5, 1.4], [2.6, 1.2], [4.4, 1.3]]) b.cyl(0x5a4433, MATTE, Math.cos(a) * 0.4, 3.2, Math.sin(a) * 0.4, 0.04, 0.08, l, 5, Math.sin(a) * 0.6, -Math.cos(a) * 0.6);
-  if (detail) for (let i = 0; i < 7; i++) { const a = i * 2.4, u = V(Math.cos(a), 1.1, Math.sin(a)).normalize(), e = new Euler().setFromQuaternion(new Quaternion().setFromUnitVectors(V(0, 1, 0), u)); b.add(new CylinderGeometry(0.018, 0.05, 1.7, 4), 0x5a4433, MATTE, u.x * 1.0, 3.5 + u.y * 0.9, u.z * 1.0, e.x, e.y, e.z); }
-  for (let i = 0; i < 6; i += detail ? 1 : 2) { // the dense middle of the crown
-    const g = new IcosahedronGeometry(1, detail ? 2 : 1), p = g.attributes.position, n = g.attributes.normal, a = i * 1.26, d = i === 5 ? 0 : detail ? 0.95 : 0.7, R = detail ? 0.93 : 1.45;
-    for (let k = 0; k < p.count; k++) { const h = 0.86 + 0.26 * Math.abs(Math.sin(p.getX(k) * 4 + p.getY(k) * 5 + p.getZ(k) * 3 + i)); n.setXYZ(k, p.getX(k), p.getY(k), p.getZ(k)); p.setXYZ(k, p.getX(k) * h, p.getY(k) * h, p.getZ(k) * h); }
-    b.add(g, detail ? 0x39551f : LEAF[i % 3], BUSH, Math.cos(a) * d, i === 5 ? 5 : 3.7 + r.next() * 0.8, Math.sin(a) * d, 0, r.next() * 6, 0, R, R * 0.8, R, 0.22);
-  }
-  if (detail) for (let i = 0; i < 74; i++) { // sprays of leaves around it
-    const h = 1 - (i / 74) * 1.75, a = i * 2.39996, q = Math.sqrt(Math.max(0, 1 - h * h)), n = V(Math.cos(a) * q, h, Math.sin(a) * q), c = V(n.x * 1.75, 4.25 + n.y * 1.35, n.z * 1.75).add(V(r.range(-0.2, 0.2), r.range(-0.2, 0.2), r.range(-0.2, 0.2))), face = n.clone().add(V(r.range(-0.9, 0.9), r.range(-0.5, 0.9), r.range(-0.9, 0.9))).normalize(), u = V(0, 1, 0).cross(face).normalize(), v = face.clone().cross(u), S = r.range(0.62, 0.92), k = new Color(LEAF[i % 3]).multiplyScalar(r.range(0.9, 1.35));
-    for (const s of [1, -1]) for (const [x, y] of s > 0 ? [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] : [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]]) { const p = c.clone().addScaledVector(u, (x * 2 - 1) * S).addScaledVector(v, (y * 2 - 1) * S); b.p.push(p.x, p.y, p.z); b.n.push(n.x, n.y, n.z); b.c.push(k.r, k.g, k.b); b.m.push(0, x, y, -1); }
-  }
+  const b = new B(), r = new Rng(seed), top = V(0.1, 2.5, -0.06), clumps: [Vector3, number][] = [];
+  limb(b, detail ? [V(0, -0.1, 0), V(0.05, 0.9, 0.03), V(-0.03, 1.8, 0.02), top] : [V(0, -0.1, 0), top], detail ? [0.23, 0.155, 0.135, 0.125] : [0.18, 0.13], detail ? 8 : 4);
+  for (let i = 0; i < 6; i++) { const a = i * 1.047 + r.range(-0.25, 0.25), out = i === 5 ? 0.25 : r.range(1.15, 1.75), y = i === 5 ? 6.5 : 4.0 + (i % 3) * 0.72 + r.range(-0.2, 0.2), end = V(Math.cos(a) * out, y, Math.sin(a) * out), mid = top.clone().lerp(end, 0.5).add(V(Math.cos(a) * 0.12, -0.18, Math.sin(a) * 0.12)); if (detail) limb(b, [top.clone().add(V(0, -0.12, 0)), mid, end], [0.085, 0.055, 0.022], 5); clumps.push([end, i === 5 ? 1.0 : r.range(0.92, 1.18)]); } clumps.push([V(0.1, 5.1, 0), 1.2]);
+  clumps.forEach(([c, R], i) => { // a dark heart, so that the crown is not see-through
+    const g = new IcosahedronGeometry(1, detail ? 1 : 1), p = g.attributes.position, n = g.attributes.normal; for (let k = 0; k < p.count; k++) { const h = 0.82 + 0.3 * Math.abs(Math.sin(p.getX(k) * 4 + p.getY(k) * 5 + p.getZ(k) * 3 + i)); n.setXYZ(k, p.getX(k), p.getY(k), p.getZ(k)); p.setXYZ(k, p.getX(k) * h, p.getY(k) * h, p.getZ(k) * h); }
+    const q = detail ? 0.62 : 0.9; b.add(g, detail ? 0x3a5a22 : LEAF[i % 3], BUSH, c.x, c.y, c.z, 0, r.next() * 6, 0, R * q, R * q * 0.78, R * q, 0.2);
+  });
+  const per = detail ? 17 : 5; clumps.forEach(([c, R]) => { for (let i = 0; i < per; i++) { // sprays of leaves, some of them hanging
+    const h = 1 - ((i + 0.5) / per) * 1.8, a = i * 2.39996 + c.x * 9, q = Math.sqrt(Math.max(0, 1 - h * h)), n = V(Math.cos(a) * q, h, Math.sin(a) * q), at = c.clone().add(V(n.x * R * 0.8, n.y * R * 0.66, n.z * R * 0.8)), face = n.clone().add(V(r.range(-0.9, 0.9), r.range(-0.4, 1), r.range(-0.9, 0.9))).normalize(), u = V(0, 1, 0).cross(face).normalize(), v = face.clone().cross(u), S = r.range(0.62, 0.9) * (detail ? 1 : 1.25), k = new Color(LEAF[Math.floor(r.next() * 4)]).multiplyScalar(r.range(0.8, 1.3)), N = n.clone().multiplyScalar(0.8).add(V(at.x * 0.16, (at.y - 4.8) * 0.2, at.z * 0.16)).normalize();
+    for (const s of [1, -1]) for (const [x, y] of s > 0 ? [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] : [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]]) { const p = at.clone().addScaledVector(u, (x * 2 - 1) * S).addScaledVector(v, (y * 2 - 1) * S); b.p.push(p.x, p.y, p.z); b.n.push(N.x, N.y, N.z); b.c.push(k.r, k.g, k.b); b.m.push(0, x, y, -1); }
+  } });
   return b.build();
 }
 

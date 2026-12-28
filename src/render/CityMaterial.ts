@@ -166,7 +166,7 @@ export function cityMaterial(tex: Surfaces, bodies: DataTexture | null): MeshSta
       .replace('#include <normal_fragment_maps>', 'if (reveal > 0.0) normal = normalize(mat3(viewMatrix) * wN); normal = normalize(normal + mat3(viewMatrix) * slopeW / length(viewMatrix[0].xyz));')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughK;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalK;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += roomLight * glassMask; if (lit) totalEmissiveRadiance += vTint.rgb * vTint.rgb * 4.0 * mix(0.55, 2.6, uSky.w) * step(vWd, 15.5);')
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += roomLight * glassMask; if (lit) totalEmissiveRadiance += vTint.rgb * vTint.rgb * 4.0 * (layer == ${L.SIGN} ? cityTexel.r : 1.0) * mix(0.55, 2.6, uSky.w) * step(vWd, 15.5);`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         if (mirrorK > 0.01) { vec4 mr = mirrored(vWP, normalize(vec3(0.0, 1.0, 0.0) + slopeW * vec3(0.35, 0.0, 0.35)), roughnessFactor); radiance = mix(radiance, mr.rgb, mr.a * mirrorK); }`)
       .replace('#include <aomap_fragment>', SHADE);

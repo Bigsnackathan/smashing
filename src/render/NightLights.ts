@@ -5,23 +5,24 @@ import { uHaze, uSky } from './Film';
 import { Contact } from './Contact';
 import { Flashes, type LampSpot } from './Flashes';
 import { Motes } from './Motes';
+import { Grass } from './Grass';
 
 const MAX = 150;
 /** All light that is not the sun's: owns the flashes, contact shadows and airborne specks. Itself it draws pools of light under street lamps and ahead of cars, and the soft halo around each lamp. All of it is one draw call, and nothing by day. */
 export class NightLights {
   readonly mesh: InstancedMesh; private col = new Float32Array(MAX * 4); private timer = 0; private lamps: { at: Vector3; q: Quaternion }[] = []; private m = new Matrix4(); private s = V(); private q = new Quaternion(); private n = 0;
-  readonly flashes: Flashes; readonly contact: Contact; readonly motes: Motes; private spots: LampSpot[] = [];
+  readonly flashes: Flashes; readonly contact: Contact; readonly motes: Motes; readonly grass: Grass; private spots: LampSpot[] = [];
   constructor(private g: Game) {
     const geo = new PlaneGeometry(2, 2).rotateX(-Math.PI / 2); geo.setAttribute('aC', new InstancedBufferAttribute(this.col, 4).setUsage(DynamicDrawUsage));
     this.mesh = new InstancedMesh(geo, new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
       vertexShader: 'attribute vec4 aC; varying vec4 c; varying vec2 p; void main(){ c = aC; p = position.xz; vec4 w; if (aC.a > 0.5) { vec4 o = viewMatrix * vec4(instanceMatrix[3].xyz, 1.0); o.xy += p * instanceMatrix[0].x * length(viewMatrix[0].xyz); w = o; } else w = viewMatrix * instanceMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * w; }',
       fragmentShader: 'varying vec4 c; varying vec2 p; void main(){ float r = max(0.0, 1.0 - dot(p, p)); vec3 k = HDR ? c.rgb * c.rgb * (c.a > 0.5 ? 3.0 : 0.5) : c.rgb; gl_FragColor = vec4(k * (c.a > 0.5 ? pow(r, 5.0) : r * r * r), 1.0); }' }), MAX);
     this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.instanceMatrix.setUsage(DynamicDrawUsage); g.render.scene.add(this.mesh);
-    this.flashes = new Flashes(g); this.contact = new Contact(g); this.motes = new Motes(g, g.perf.tier ? 420 : 220);
+    this.flashes = new Flashes(g); this.contact = new Contact(g); this.motes = new Motes(g, g.perf.tier ? 420 : 220); this.grass = new Grass(g, g.perf.tier ? 4200 : 2100);
   }
   private add(at: Vector3, q: Quaternion, w: number, l: number, r: number, g: number, b: number, halo = 0) { if (this.n >= MAX) return; const o = this.n * 4; this.col[o] = r; this.col[o + 1] = g; this.col[o + 2] = b; this.col[o + 3] = halo; this.mesh.setMatrixAt(this.n++, this.m.compose(at, q, this.s.set(w, 1, l))); }
   update(raw: number) {
-    const k = Math.max(0, (uSky[3] - 0.3) / 0.7); this.pools(raw, k); this.flashes.update(raw, this.spots, k); this.contact.update(raw); this.motes.update(raw * this.g.slowmo.world, raw, this.flashes.air, uHaze[3], uSky[3]);
+    const k = Math.max(0, (uSky[3] - 0.3) / 0.7); this.pools(raw, k); this.flashes.update(raw, this.spots, k); this.contact.update(raw); this.grass.update(raw); this.motes.update(raw * this.g.slowmo.world, raw, this.flashes.air, uHaze[3], uSky[3]);
   }
   private pools(raw: number, k: number) {
     this.mesh.visible = k > 0.01; if (!this.mesh.visible) { this.spots.length = 0; return; } const { g } = this, q = g.perf.tier ? 0.5 : 0.85, P = g.player.pos;
