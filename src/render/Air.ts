@@ -21,12 +21,12 @@ export class Air {
       void main(){ float s; vec2 px = cellOf(s); vec3 d = dirOf(px); float l = distOf(s + jit - 0.5); vec3 p = at + d * l;
         float n = texture(noise, p * vec3(0.011, 0.021, 0.011) - vec3(t * 0.006, t * 0.001, t * 0.004)).r, m = texture(noise, p * 0.043 - vec3(t * 0.017, -t * 0.004, t * 0.009)).g, y = max(p.y, 0.0);
         float k = uFog.x * exp(-uFog.y * y) * (0.35 + 1.5 * n) + uFog.x * 1.6 * exp(-y * 0.35) * smoothstep(0.35, 0.8, n * 0.7 + m * 0.4) * (0.25 + uHaze.w); // mist that pools at street level
-        k += uFilm.y * 0.03 * exp(-y * 0.03) * (0.3 + 1.4 * m * n * 2.0);
+        k += uFilm.y * 0.013 * exp(-y * 0.03) * (0.3 + 1.4 * m * n * 2.0);
         vec4 q = toSun * vec4(p, 1.0); vec3 c = q.xyz / q.w; float open = 1.0; if (all(greaterThan(c, vec3(0.0))) && all(lessThan(c, vec3(1.0)))) open = texture(shadow, vec3(c.xy, c.z - 0.002));
         open *= 1.0 - uShade.w * smoothstep(uPass.y, uPass.y + 0.34, texture2D(tShade, p.xz * uShade.z + uShade.xy).r);
         float mu = dot(d, uSky.xyz); vec3 sky = texture2D(tSkyLow, octa(normalize(vec3(d.x, 0.35, d.z)))).rgb; vec3 L = sunC * open * (0.8 * hg(mu, 0.62) + 0.2 * 0.0796) + sky * 0.55 + vec3(0.32, 0.17, 0.07) * uFilm.z * exp(-y * 0.04);
         L *= mix(vec3(1.0), vec3(1.0, 0.86, 0.68), min(uFilm.y * 1.5, 1.0));
-        for (int i = 0; i < 4; i++) { vec4 f = uFlash[i * 2]; if (f.w <= 0.0) continue; vec3 v = f.xyz - p; float r = dot(v, v) / (f.w * f.w); if (r < 1.0) L += uFlash[i * 2 + 1].rgb * (1.0 - r) * (1.0 - r) / (1.0 + r * 90.0) * 0.5; }
+        for (int i = 0; i < 4; i++) { vec4 f = uFlash[i * 2]; if (f.w <= 0.0) continue; vec3 v = f.xyz - p; float r = dot(v, v) / (f.w * f.w); if (r < 1.0) L += uFlash[i * 2 + 1].rgb * (1.0 - r) * (1.0 - r) / (1.0 + r * 90.0) * 0.22; }
         vec4 now = vec4(L * k, k); vec4 old = texture2D(was, gl_FragCoord.xy / vec2(${w}.0, ${h}.0)); gl_FragColor = mix(now, old, keep); }`,
       { shadow: { value: null }, toSun: { value: sun.shadow.matrix }, at: { value: new Vector3() }, sunC: { value: new Vector3() }, was: { value: null }, noise: { value: noise }, keep: { value: 0 }, jit: { value: 0 }, t: { value: 0 }, uSky, uHaze, uFilm: film, uFlash, uFog: fog, uShade, tSkyLow, tShade, uPass });
     this.b = pass(`uniform sampler2D map; ${OCT} ${CELL}
@@ -38,7 +38,7 @@ export class Air {
     this.t += raw; const map = this.sun.shadow.map; if (!on || !map?.depthTexture) { uAir[0] = 0; this.was.set(1e6, 0, 0); return; }
     const u = this.a.uniforms; this.phase ^= 1;
     if (this.phase) {
-      const far = this.was.distanceTo(eye); u.shadow.value = map.depthTexture; u.at.value.copy(eye); u.sunC.value.setFromColor(this.sun.color).multiplyScalar(this.sun.intensity); u.was.value = this.lit[this.at].texture; u.keep.value = far > 40 ? 0 : Math.max(0.35, 0.86 - far * 0.3); u.jit.value = (u.jit.value + 0.618034) % 1; u.t.value = this.t; this.at ^= 1; this.blit.run(this.a, this.lit[this.at]); this.was.copy(eye); if (uAir[0]) return; }
+      const far = this.was.distanceTo(eye), F = FILM.uFlash.value as Float32Array, flash = Math.max(F[20], F[21], F[22], F[28], F[29], F[30]) > 1.5; /* a flash must not linger in the air */ u.shadow.value = map.depthTexture; u.at.value.copy(eye); u.sunC.value.setFromColor(this.sun.color).multiplyScalar(this.sun.intensity); u.was.value = this.lit[this.at].texture; u.keep.value = far > 40 ? 0 : Math.max(0.35, (flash ? 0.6 : 0.86) - far * 0.3); u.jit.value = (u.jit.value + 0.618034) % 1; u.t.value = this.t; this.at ^= 1; this.blit.run(this.a, this.lit[this.at]); this.was.copy(eye); if (uAir[0]) return; }
     this.b.uniforms.map.value = this.lit[this.at].texture; this.blit.run(this.b, this.sum); uAirAt.set([this.was.x, this.was.y, this.was.z]); uAir[0] = 1;
   }
 }

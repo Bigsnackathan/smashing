@@ -1,4 +1,4 @@
-import { BoxGeometry, ConeGeometry, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Color, type BufferGeometry, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Color, type Material } from 'three';
 import type { Game } from '../core/Game';
 import { UP, V, clamp } from '../core/util';
 import { Structure } from '../destruction/Structure';
@@ -21,6 +21,12 @@ const S = SPAN * 60;
  * Keeps the part of the world around you in full detail and the rest as a cheap skyline. A worker builds the pieces;
  * they are put in place a few at a time so that no frame has to pay for a whole neighbourhood.
  */
+/** Far trees: a lumpy crown, and a conifer of three skirts. */
+function crowns(): BufferGeometry[] {
+  const ball = new IcosahedronGeometry(2.3, 1), p = ball.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.86 + 0.34 * Math.abs(Math.sin(p.getX(i) * 1.7 + p.getY(i) * 2.3) * Math.cos(p.getZ(i) * 1.9 + 0.6)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.82 + 4.7, p.getZ(i) * k); } ball.computeVertexNormals();
+  const P: number[] = [], N: number[] = []; for (const [r, y0, y1] of [[2.5, 1.7, 7.6], [1.9, 5, 11], [1.15, 8.8, 14.6]]) for (let i = 0; i < 6; i++) { const a = i * 1.0472, b = a + 1.0472, n = (t: number) => N.push(Math.cos(t) * 0.86, 0.5, Math.sin(t) * 0.86); P.push(Math.cos(b) * r, y0, Math.sin(b) * r, Math.cos(a) * r, y0, Math.sin(a) * r, 0, y1, 0); n(b); n(a); n(a + 0.52); }
+  const cone = new BufferGeometry(); cone.setAttribute('position', new BufferAttribute(new Float32Array(P), 3)); cone.setAttribute('normal', new BufferAttribute(new Float32Array(N), 3)); return [ball, cone];
+}
 export class WorldStream {
   private worker: Worker | null = null; private waiting = new Map<number, (r: never) => void>(); private next = 1; private steps: (() => void)[] = [];
   private nodes = new Map<string, Node>(); private sectors = new Map<string, Sector | null>(); private tiles = new Map<string, Prop[] | null>(); private woods = new Map<string, InstancedMesh[] | null>();
@@ -38,8 +44,14 @@ export class WorldStream {
   constructor(private g: Game, tex: Surfaces) {
     const hi = g.perf.tier > 0; this.reach = hi ? 420 : 250; this.wild = hi ? 300 : 210; if (hi) this.keep = 24; this.city = cityMaterial(tex, null); this.ground = terrainMaterial(tex); g.terrain.use(this.ground);
     try { this.worker = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' }); this.worker.onmessage = (e: MessageEvent<{ id: number; r: never }>) => { const f = this.waiting.get(e.data.id); this.waiting.delete(e.data.id); f?.(e.data.r); }; this.worker.onerror = () => { this.worker = null; for (const k of [...this.waiting.keys()]) this.waiting.delete(k); this.reset(); }; } catch { this.worker = null; }
-    const m = (this.leaves = new MeshStandardMaterial({ roughness: 1 })); m.onBeforeCompile = (s) => { s.uniforms.uNear = this.near; s.uniforms.uEye = this.eye; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNear; uniform vec3 uEye;').replace('#include <begin_vertex>', 'vec3 transformed = distance(instanceMatrix[3].xz, uEye.xz) < uNear ? vec3(0.0) : position;'); };
-    const cone = new ConeGeometry(2.1, 9.6, 5, 1, true).translate(0, 6.2, 0), ball = new IcosahedronGeometry(2.5, 0).scale(1, 0.85, 1).translate(0, 4.6, 0); this.shapes = [ball, cone]; void BoxGeometry;
+    const m = (this.leaves = new MeshStandardMaterial({ roughness: 1 })); m.onBeforeCompile = (s) => { s.uniforms.uNear = this.near; s.uniforms.uEye = this.eye;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uNear; uniform vec3 uEye; varying vec3 vCr; varying vec2 vWho;').replace('#include <begin_vertex>', 'vec3 transformed = distance(instanceMatrix[3].xz, uEye.xz) < uNear ? vec3(0.0) : position; vCr = position + vec3(0.0, instanceMatrix[3].x * 3.7, 0.0); vWho = vec2(position.y, fract(instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.61));');
+      // A crown from far off is a mass with a ragged edge: clumps in the sun, holes between them, and dark underneath
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCr; varying vec2 vWho; float ch(vec3 p){ p = fract(p*vec3(0.1031,0.103,0.0973)); p += dot(p, p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+        float cn(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(mix(ch(i),ch(i+vec3(1,0,0)),f.x),mix(ch(i+vec3(0,1,0)),ch(i+vec3(1,1,0)),f.x),f.y),mix(mix(ch(i+vec3(0,0,1)),ch(i+vec3(1,0,1)),f.x),mix(ch(i+vec3(0,1,1)),ch(i+vec3(1,1,1)),f.x),f.y),f.z); } float crown;`)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n float q = cn(vCr * 1.15), q2 = cn(vCr * 3.3); crown = q * 0.65 + q2 * 0.35; diffuseColor.rgb *= (0.3 + 1.5 * crown * crown + 0.05 * vWho.x) * mix(vec3(1.2, 1.0, 0.7), vec3(0.8, 1.0, 1.05), vWho.y);')
+        .replace('#include <normal_fragment_maps>', 'if (abs(dot(normal, normalize(vViewPosition))) < crown * 0.55) discard; normal = normalize(normal + (vec3(q, q2, fract(q * 7.0)) - 0.5) * 0.9);'); };
+    this.shapes = crowns();
   }
   /** If the worker cannot run, everything it still owed is asked for again on this thread. */
   private reset() { for (const [k, v] of this.sectors) if (!v) this.sectors.delete(k); for (const [k, v] of this.tiles) if (!v) this.tiles.delete(k); for (const [k, v] of this.woods) if (!v) this.woods.delete(k); for (const n of this.nodes.values()) if (!n.mesh) n.asked = false; }

@@ -51,17 +51,26 @@ export function terrainMaterial(tex: Surfaces): MeshStandardMaterial {
       .replace('#include <begin_vertex>', 'vec3 transformed = position; vT = aTint.rgb * 2.0078; vS = aSplat; vM = aMix.xyz; vWP = position; vWN = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       uniform mediump sampler2DArray uCity, uRelief, uGrain; varying vec3 vT; varying vec4 vS; varying vec3 vM; varying vec3 vWP; varying vec3 vWN; ${NOISE} float aoK; vec4 rel; vec2 slope;
-      void lay(inout vec3 c, float w, vec2 uv, float l){ vec4 a = texture(uCity, vec3(uv, l)); c += w * a.rgb; rel += w * vec4(texture(uRelief, vec3(uv, l)).rg * 2.0 - 1.0, texture(uRelief, vec3(uv, l)).b, a.a * 2.04); }`)
+      float tw; // where two grounds meet, the stones and blades of the one stand out of the other instead of fading into it
+      void lay(inout vec3 c, float w, vec2 uv, float l){ if (w < 0.01) return; vec4 a = texture(uCity, vec3(uv, l)); vec3 r = texture(uRelief, vec3(uv, l)).rgb; w *= w * (0.12 + 3.0 * a.a * a.a); tw += w; c += w * a.rgb; rel += w * vec4(r.rg * 2.0 - 1.0, r.b, a.a * 2.04); }`)
       .replace('#include <map_fragment>', `
-        vec2 gu = vec2(vWP.x, -vWP.z) / 6.0; vec2 g2 = vec2(gu.x * 0.83 - gu.y * 0.56, gu.x * 0.56 + gu.y * 0.83) * 0.21; vec3 gc = vec3(0.0); rel = vec4(0.0); vec3 an = abs(vWN); bool alongZ = an.x > an.z; float cliff = 0.0; float far = smoothstep(12.0, 70.0, length(vFogRay));
-        if (vS.x > 0.01) { lay(gc, vS.x * (1.0 - 0.6 * far), gu, ${L.SAND}.0); if (far > 0.0) lay(gc, vS.x * 0.6 * far, g2, ${L.SAND}.0); }
-        if (vS.y > 0.01) { vec2 ru = vec2(alongZ ? vWP.z : vWP.x, vWP.y * 1.33) / 12.0; vec3 rk = vec3(0.0); lay(rk, 1.0 - vM.z, ru, ${L.REDROCK}.0); if (vM.z > 0.01) { vec3 st = vec3(0.0); lay(st, vM.z, ru * 0.85 + vec2(0.0, vWP.x * 0.004), ${L.REDROCK}.0); st = vec3(dot(st, vec3(0.6, 0.5, 0.4))) * vec3(1.02, 1.0, 1.02) + 0.035 * vM.z; rk += st; } gc += vS.y * rk; cliff = vS.y; }
-        if (vS.z > 0.01) { lay(gc, vS.z * (1.0 - 0.6 * far), gu, ${L.GRASS}.0); if (far > 0.0) lay(gc, vS.z * 0.6 * far, g2, ${L.GRASS}.0); }
-        if (vS.w > 0.01) lay(gc, vS.w, gu, ${L.DIRT}.0);
-        if (vM.x > 0.01) lay(gc, vM.x, gu, ${L.LITTER}.0);
-        float d0 = length(vFogRay), near = 1.0 - smoothstep(8.0, 22.0, d0); slope = rel.xy; aoK = clamp(rel.w, 0.4, 1.0);
+        vec2 gu = vec2(vWP.x, -vWP.z) / 6.0; vec2 g2 = vec2(gu.x * 0.83 - gu.y * 0.56, gu.x * 0.56 + gu.y * 0.83) * 0.21; vec3 gc = vec3(0.0); rel = vec4(0.0); tw = 1e-4; vec3 an = abs(vWN); bool alongZ = an.x > an.z; float cliff = 0.0; float d0 = length(vFogRay), far = smoothstep(12.0, 70.0, d0);
+        float rag = 1.0 + 0.9 * (vn(vWP.xz * 0.5) * 0.6 + vn(vWP.xz * 2.3) * 0.4 - 0.5); vec4 S = vec4(vS.xyz * vec3(rag, 1.0, 2.0 - rag), vS.w * rag); float lit = vM.x * (2.0 - rag);
+        if (S.x > 0.01) { lay(gc, S.x * (1.0 - 0.6 * far), gu, ${L.SAND}.0); if (far > 0.0) lay(gc, S.x * 0.6 * far, g2, ${L.SAND}.0); }
+        if (S.y > 0.01) { // bedrock: seen from the side on a cliff and from above on a ledge, laid down in beds that weather at different rates
+          float top = smoothstep(0.6, 0.86, an.y), ax = smoothstep(-0.12, 0.12, an.x - an.z), h = alongZ ? vWP.z : vWP.x; vec3 rk = vec3(0.0); vec4 keepR = rel; float keepW = tw; rel = vec4(0.0); tw = 1e-4; float sc = mix(1.0, 0.37, far);
+          lay(rk, (1.0 - top) * ax, vec2(vWP.z, vWP.y * 1.33) * sc / 9.0, ${L.REDROCK}.0); lay(rk, (1.0 - top) * (1.0 - ax), vec2(vWP.x, vWP.y * 1.33) * sc / 9.0, ${L.REDROCK}.0); lay(rk, top, gu * 0.9, ${L.REDROCK}.0); rk /= tw; rel /= tw;
+          float v = clamp(dot(rk, vec3(0.7, 1.6, 2.0)) / 0.46, 0.35, 1.9), bed = vWP.y + 3.2 * vn(vWP.xz * 0.026) + 0.8 * vn(vWP.xz * 0.13), b1 = vn(vec2(bed * 0.34, 3.0)), b2 = vn(vec2(bed * 1.5, 9.0)), pale = smoothstep(0.62, 0.86, b2) * smoothstep(0.3, 0.6, b1), dark = smoothstep(0.5, 0.82, vn(vec2(h * 0.33, vWP.y * 0.035))) * smoothstep(0.25, 0.7, vn(vec2(h * 1.3, vWP.y * 0.06 + 4.0))) * (1.0 - top), seam = 1.0 - smoothstep(0.0, 0.06, abs(b2 - 0.5)) * (1.0 - far * 0.6);
+          vec3 red = mix(mix(vec3(0.27, 0.085, 0.04), vec3(0.42, 0.17, 0.085), b1), vec3(0.56, 0.36, 0.22), pale), grey = mix(mix(vec3(0.12, 0.115, 0.11), vec3(0.24, 0.235, 0.225), b1), vec3(0.34, 0.33, 0.3), pale);
+          rk = mix(red, grey, vM.z) * v; rk = mix(rk, vec3(0.075, 0.05, 0.04), dark * 0.62); rk *= 1.0 - 0.45 * seam * (1.0 - top); rel.y += (vn(vec2((bed + 0.16) * 1.5, 9.0)) - vn(vec2((bed - 0.16) * 1.5, 9.0))) * -2.2 * (1.0 - top) * (1.0 - 0.7 * far);
+          float w = S.y * S.y * 2.0; rel = keepR + rel * w; tw = keepW + w; gc += rk * w; cliff = S.y * (1.0 - top); }
+        if (S.z > 0.01) { lay(gc, S.z * (1.0 - 0.6 * far), gu, ${L.GRASS}.0); if (far > 0.0) lay(gc, S.z * 0.6 * far, g2, ${L.GRASS}.0); }
+        if (S.w > 0.01) lay(gc, S.w, gu, ${L.DIRT}.0);
+        if (lit > 0.01) lay(gc, lit, gu, ${L.LITTER}.0);
+        gc /= tw; rel /= tw;
+        float near = 1.0 - smoothstep(8.0, 22.0, d0); slope = rel.xy; aoK = clamp(rel.w, 0.4, 1.0);
         if (near > 0.0) { vec2 du = (cliff > 0.5 ? vec2(alongZ ? vWP.z : vWP.x, vWP.y) : vec2(vWP.x, -vWP.z)) * 1.1; vec4 d = texture(uGrain, vec3(du, cliff > 0.5 || vS.x > 0.5 ? 1.0 : 3.0)); slope += (d.rg * 2.0 - 1.0) * near * 0.8; gc *= mix(1.0, d.b * 2.2, near * 0.75); }
-        gc *= vT * (0.66 + 0.6 * vn(vWP.xz * 0.035) * (0.5 + vn(vWP.xz * 0.21)) + 0.14 * vn(vWP.xz * 1.7)); diffuseColor.rgb = mix(gc, vec3(0.86, 0.9, 0.96) * (0.86 + 0.5 * gc.g), vM.y); diffuseColor.rgb *= 1.0 - 0.32 * uHaze.w * (1.0 - vM.y);`)
+        gc *= vT * (0.66 + 0.6 * vn(vWP.xz * 0.035) * (0.5 + vn(vWP.xz * 0.21)) + 0.14 * vn(vWP.xz * 1.7)); float sn = vn(vWP.xz * vec2(0.9, 0.35)) + 0.5 * vn(vWP.xz * vec2(3.1, 1.1)), sno = smoothstep(0.2, 0.55, vM.y + 0.35 * (rel.z - 0.6) - 0.3 * cliff); if (vM.y > 0.01) { vec2 q = vWP.xz; slope = mix(slope, vec2(vn((q + vec2(0.2, 0.0)) * vec2(0.9, 0.35)) - vn((q - vec2(0.2, 0.0)) * vec2(0.9, 0.35)), vn((q + vec2(0.0, 0.3)) * vec2(0.9, 0.35)) - vn((q - vec2(0.0, 0.3)) * vec2(0.9, 0.35))) * vec2(1.2, -1.2), sno); aoK = mix(aoK, 1.0, sno); } diffuseColor.rgb = mix(gc, vec3(0.74, 0.79, 0.86) * (0.9 + 0.1 * sn), sno); diffuseColor.rgb *= 1.0 - 0.32 * uHaze.w * (1.0 - vM.y);`)
       .replace('#include <normal_fragment_maps>', `{ vec3 ax = cliff > 0.5 ? (alongZ ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)) : vec3(1.0, 0.0, 0.0), ay = cliff > 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, -1.0); vec3 wn = normalize(vWN) + (ax * slope.x + ay * slope.y) * (1.0 - vM.y * 0.8) * 0.9; normal = normalize(mat3(viewMatrix) * wn); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(max(rel.z, 0.6), 0.55, vM.y) - 0.3 * uHaze.w * (1.0 - vM.y), 0.2, 1.0);').replace('#include <aomap_fragment>', SHADE);
   };

@@ -12,7 +12,7 @@ const MATTE: Fin = [0, 0.85, 0, 0], METAL: Fin = [0, 0.4, 0.8, 0], PAINT: Fin = 
   /** Told apart by roughness: planks and bark; stone; cloth and dull paint keep MATTE. */ WOOD: Fin = [0, 0.8, 0, 0];
 const PLANK = new Set([0x7b5432, 0xa67c4a, 0x7f5b33, 0x8a6238, 0xb08a5c, 0x5a4433, 0x6e3b26, 0x7a4129, 0x6a3823, 0x5d3120, 0xb98a5a, 0xc9a26a, 0xc49a63, 0x8c6a48, 0x3b2a1c]);
 /** Foliage: a mottled mass of leaves, or cards of separate leaves (their second and third numbers then hold the place on the card). */
-const BUSH: Fin = [0, 0.95, 0, -2];
+const BUSH: Fin = [0, 0.95, 0, -2], /** Marks a leaf card as a spray of needles, or a frond. */ NEEDLE = -1.25;
 
 class B {
   p: number[] = []; n: number[] = []; c: number[] = []; m: number[] = [];
@@ -58,6 +58,9 @@ export function propMaterial() {
       float ln(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x),mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x),f.y),mix(mix(lh(i+vec3(0,0,1)),lh(i+vec3(1,0,1)),f.x),mix(lh(i+vec3(0,1,1)),lh(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
       .replace('#include <color_fragment>', `diffuseColor.rgb = vColor.rgb * mix(vec3(1.0), vTintI, vMat.x); bool leafy = vMat.w < -0.5; pr = vMat.y; pm = vMat.z; thru = vec3(0.0); bump = vec3(0.0); float far = length(vFogRay), wet = uHaze.w; vec3 season = mix(vec3(1.18, 0.98, 0.72), vec3(0.82, 1.0, 1.02), vOwn);
         if (vMat.w < -1.5) { float q = ln(vObj*3.1)*0.4 + ln(vObj*11.0)*0.3 + ln(vec3(atan(vObj.z, vObj.x)*17.0, length(vObj.xz)*1.3, vObj.y*2.2))*0.45; diffuseColor.rgb *= (0.2 + 1.2*q*q + 0.3*q) * season; thru = diffuseColor.rgb * 0.25; }
+        else if (vMat.w < -1.1) { // a spray of needles: a rib, side twigs swept forward, and the light coming between them
+          float u = vMat.y*2.0 - 1.0, v = vMat.z, au = abs(u), wide = (1.0 - v*v*0.85)*(0.55 + 0.45*smoothstep(0.0, 0.18, v)), soft = smoothstep(18.0, 80.0, far), id = floor(v*11.0 - au*3.4), h = lh(vec3(id, step(0.0, u), vColor.g*777.0)), tw = abs(fract(v*11.0 - au*3.4) - 0.5)*2.0, comb = abs(fract(v*62.0 + au*9.0) - 0.5)*2.0;
+          if (au > wide*(0.72 + 0.28*h) || (au > 0.05 && tw > mix(0.74 + 0.2*comb*(1.0 - soft), 0.96, soft*0.7))) discard; diffuseColor.rgb *= (0.55 + 0.5*h + 0.45*v) * season * (0.75 + 0.35*(1.0 - tw)); pr = 0.62; bump = vec3(h - 0.5, 0.5*(1.0 - tw), fract(h*7.0) - 0.5) * 0.8; thru = diffuseColor.rgb * vec3(0.7, 0.8, 0.35); }
         else if (leafy) { // separate leaves, thinning out towards the edge of the card
           const float N = 9.0; vec2 g = vMat.yz*N, c = floor(g), d = fract(g) - 0.5; float h = lh(vec3(c, vColor.g*913.0)), a = h*6.283; d += (vec2(h, fract(h*7.7)) - 0.5)*0.36; vec2 r = vec2(d.x*cos(a) + d.y*sin(a), d.y*cos(a) - d.x*sin(a)); float grow = 1.0 + smoothstep(12.0, 60.0, far)*0.7;
           vec2 m = (c + 0.5)/N - 0.5; float blade = abs(r.y)/(0.24*grow*(1.0 - 4.0*r.x*r.x/(grow*grow))); if (blade > 1.0 || abs(r.x) > 0.5*grow || dot(m, m)*3.5 > 0.35 + 0.7*fract(h*13.3)) discard; diffuseColor.rgb *= (0.62 + 0.75*fract(h*5.1)) * season * (0.8 + 0.3*smoothstep(0.0, 0.25, blade)); pr = 0.5 + 0.2*fract(h*3.3); bump = vec3(fract(h*17.0) - 0.5, fract(h*29.0) - 0.3, fract(h*41.0) - 0.5) * 0.9; thru = diffuseColor.rgb * vec3(1.15, 1.25, 0.5); }
@@ -146,17 +149,17 @@ function farCar(s: CarSpec, body: [number, number, number][] = []) {
   for (const [z, len, top] of body) b.box(0xffffff, PAINT, 0, (y0 + top) / 2 + 0.2, z, s.W * 0.99, top - y0 - 0.4, len);
   return b.build();
 }
-const LEAF = [0x4b6b2a, 0x5b7c31, 0x3c5a28, 0x6b8a3a], BARK = 0x5a4a3c;
+const LEAVES = [0x4b6b2a, 0x5b7c31, 0x3c5a28, 0x6b8a3a], BARK = 0x5a4a3c;
 /** A limb that tapers and bends: rings of n corners along a few points. */
 function limb(b: B, pts: Vector3[], r: number[], n: number) {
   const k = new Color(BARK), ring = pts.map((p, i) => { const d = V().subVectors(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize(), u = V(1, 0, 0.01).cross(d).normalize(), w = d.clone().cross(u); return Array.from({ length: n + 1 }, (_, j) => { const a = (j / n) * Math.PI * 2, o = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(w, Math.sin(a)); return [p.clone().addScaledVector(o, r[i] * (i ? 1 : 1 + 0.35 * Math.abs(Math.sin(a * 2.5)))), o] as const; }); });
   for (let i = 0; i < ring.length - 1; i++) for (let j = 0; j < n; j++) for (const [x, y] of [[i, j], [i, j + 1], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i + 1, j]]) { const [p, o] = ring[x][y]; b.p.push(p.x, p.y, p.z); b.n.push(o.x, o.y, o.z); b.c.push(k.r, k.g, k.b); b.m.push(...WOOD); }
 }
 /** Clumps of leaves: a dark heart in each and sprays of leaves around it. mid is the height that the crown bulges out from. */
-function foliage(b: B, clumps: [Vector3, number][], r: Rng, detail = 1, mid = 4.8, leaf = 1) {
+function foliage(b: B, clumps: [Vector3, number][], r: Rng, detail = 1, mid = 4.8, leaf = 1, LEAF = LEAVES, heart = 0x3a5a22) {
   clumps.forEach(([c, R], i) => { // a dark heart, so that the crown is not see-through
     const g = new IcosahedronGeometry(1, detail ? 1 : 1), p = g.attributes.position, n = g.attributes.normal; for (let k = 0; k < p.count; k++) { const h = 0.82 + 0.3 * Math.abs(Math.sin(p.getX(k) * 4 + p.getY(k) * 5 + p.getZ(k) * 3 + i)); n.setXYZ(k, p.getX(k), p.getY(k), p.getZ(k)); p.setXYZ(k, p.getX(k) * h, p.getY(k) * h, p.getZ(k) * h); }
-    const q = detail ? 0.62 : 0.9; b.add(g, detail ? 0x3a5a22 : LEAF[i % 3], BUSH, c.x, c.y, c.z, 0, r.next() * 6, 0, R * q, R * q * 0.78, R * q, 0.2);
+    const q = detail ? 0.62 : 0.9; b.add(g, detail ? heart : LEAF[i % 3], BUSH, c.x, c.y, c.z, 0, r.next() * 6, 0, R * q, R * q * 0.78, R * q, 0.2);
   });
   const per = detail ? 17 : 5; clumps.forEach(([c, R]) => { for (let i = 0; i < per; i++) { // sprays of leaves, some of them hanging
     const h = 1 - ((i + 0.5) / per) * 1.8, a = i * 2.39996 + c.x * 9, q = Math.sqrt(Math.max(0, 1 - h * h)), n = V(Math.cos(a) * q, h, Math.sin(a) * q), at = c.clone().add(V(n.x * R * 0.8, n.y * R * 0.66, n.z * R * 0.8)), face = n.clone().add(V(r.range(-0.9, 0.9), r.range(-0.4, 1), r.range(-0.9, 0.9))).normalize(), u = V(0, 1, 0).cross(face).normalize(), v = face.clone().cross(u), S = r.range(0.62, 0.9) * leaf * (detail ? 1 : 1.25), k = new Color(LEAF[Math.floor(r.next() * 4)]).multiplyScalar(r.range(0.8, 1.3)), N = n.clone().multiplyScalar(0.8).add(V(at.x * 0.16, (at.y - mid) * 0.2, at.z * 0.16)).normalize();
@@ -170,6 +173,32 @@ function tree(seed: number, detail = 1) {
   for (let i = 0; i < 6; i++) { const a = i * 1.047 + r.range(-0.25, 0.25), out = i === 5 ? 0.25 : r.range(1.15, 1.75), y = i === 5 ? 6.5 : 4.0 + (i % 3) * 0.72 + r.range(-0.2, 0.2), end = V(Math.cos(a) * out, y, Math.sin(a) * out), mid = top.clone().lerp(end, 0.5).add(V(Math.cos(a) * 0.12, -0.18, Math.sin(a) * 0.12)); if (detail) limb(b, [top.clone().add(V(0, -0.12, 0)), mid, end], [0.085, 0.055, 0.022], 5); clumps.push([end, i === 5 ? 1.0 : r.range(0.92, 1.18)]); } clumps.push([V(0.1, 5.1, 0), 1.2]);
   foliage(b, clumps, r, detail); return b.build();
 }
+/** One flat blade of green between two edges, bent along the way. pts run from the stem to the tip. */
+function frond(b: B, pts: Vector3[], side: Vector3, half: number, up: Vector3, col: Color) {
+  const n = pts.length - 1; for (let i = 0; i < n; i++) for (const s of [1, -1]) for (const [x, y] of s > 0 ? [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]] : [[-1, 0], [1, 1], [1, 0], [-1, 0], [-1, 1], [1, 1]]) { const p = pts[i + y].clone().addScaledVector(side, x * half); b.p.push(p.x, p.y, p.z); b.n.push(up.x + side.x * x * 0.35, up.y, up.z + side.z * x * 0.35); b.c.push(col.r, col.g, col.b); b.m.push(0, (x + 1) / 2, (i + y) / n, NEEDLE); }
+}
+/** A conifer of height H: a fluted trunk, and whorls of boughs that sweep down and lift again at their tips. bare is how much of the trunk carries none. */
+function conifer(seed: number, H: number, R: number, bare: number, bark: number, tiers: number, detail = 1) {
+  const b = new B(), r = new Rng(seed), s = detail ? 10 : 5, foot = H * 0.034; const tr = new CylinderGeometry(foot * 0.06, foot, H * 0.98, s, detail ? 6 : 1).translate(0, H * 0.49, 0), tp = tr.attributes.position;
+  for (let i = 0; i < tp.count; i++) { const y = tp.getY(i) / H, a = Math.atan2(tp.getZ(i), tp.getX(i)), k = (1 + 0.6 * Math.exp(-y * 26)) * (detail ? 1 + 0.09 * Math.sin(a * 5) * Math.exp(-y * 5) : 1); tp.setX(i, tp.getX(i) * k); tp.setZ(i, tp.getZ(i) * k); } tr.computeVertexNormals(); b.add(tr, bark, WOOD, 0, -0.1, 0);
+  const n = detail ? tiers : Math.ceil(tiers / 2); for (let i = 0; i < n; i++) {
+    const f = i / (n - 1), y = H * (bare + (0.985 - bare) * f), reach = R * (Math.pow(1 - f, 0.8) * (0.86 + 0.24 * r.next()) + 0.07), arms = detail ? (f > 0.85 ? 4 : 7) : 5, a0 = r.next() * 6.28;
+    if (i % 2 === 0 || !detail) b.add(new ConeGeometry(reach * (detail ? 0.5 : 0.78), (H * (1 - bare) / n) * (detail ? 2.6 : 1.7), detail ? 7 : 6, 1, true), 0x1c2c17, BUSH, 0, y - reach * 0.1, 0, 0, a0, 0, 1, 1, 1, 0.2);
+    for (let k = 0; k < arms; k++) {
+      const a = a0 + (k / arms) * 6.283 + r.range(-0.2, 0.2), l = reach * r.range(0.82, 1.15), dx = Math.cos(a), dz = Math.sin(a), sag = l * r.range(0.24, 0.42) * (1 - f * 0.9), at = (t: number, d: number) => V(dx * l * t, y + (1 - f) * 0.1 * l * t - sag * d, dz * l * t), c = new Color([0x33502c, 0x3d5c30, 0x2b452a, 0x466636][Math.floor(r.next() * 4)]).multiplyScalar(r.range(0.85, 1.25));
+      frond(b, detail ? [at(0.04, 0), at(0.55, 0.8), at(1, 0.82)] : [at(0, 0), at(1, 1)], V(-dz, r.range(-0.18, 0.18), dx), l * (detail ? 0.42 : 0.62), V(dx * 0.45, 0.85, dz * 0.45), c);
+    }
+  }
+  return b.build();
+}
+/** A stone broken out of something bigger: a lump with a few flat faces struck off it and the edges worn round. */
+function stone(seed: number, size: number, detail: number) {
+  const g = new IcosahedronGeometry(1, detail), p = g.attributes.position, r = new Rng(seed), cut = Array.from({ length: 9 }, () => ({ n: V(r.range(-1, 1), r.range(-0.8, 1), r.range(-1, 1)).normalize(), d: r.range(0.62, 0.86) })), v = V(), sum = new Map<string, Vector3>(), key = (i: number) => `${Math.round(p.getX(i) * 500)},${Math.round(p.getY(i) * 500)},${Math.round(p.getZ(i) * 500)}`;
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize(); const w = Math.sin(v.x * 6.1 + seed) * Math.sin(v.y * 7.3 + 1) * Math.sin(v.z * 5.7 + 2); for (const c of cut) { const o = v.dot(c.n) - c.d; if (o > 0) v.addScaledVector(c.n, -o * 0.92); } v.multiplyScalar(1 + w * 0.06); p.setXYZ(i, v.x * size * 1.2, v.y * size * 0.82, v.z * size); }
+  g.computeVertexNormals(); const N = g.attributes.normal; for (let i = 0; i < p.count; i++) { const k = key(i), m = sum.get(k) ?? V(); m.add(v.fromBufferAttribute(N, i)); sum.set(k, m); } for (let i = 0; i < p.count; i++) { const m = sum.get(key(i))!.clone().normalize().lerp(v.fromBufferAttribute(N, i), 0.45).normalize(); N.setXYZ(i, m.x, m.y, m.z); } return g;
+}
+/** A ribbed column with a round top. */
+const rib = (r: number, h: number, n = 9) => { const g = new SphereGeometry(1, n * 2, 10), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = r * (1 + 0.16 * Math.cos(Math.atan2(z, x) * n)); p.setXYZ(i, x * k, y * r + (y > 0 ? 1 : -1) * Math.max(0, h / 2 - r), z * k); } g.computeVertexNormals(); return g; };
 
 export function makePropTypes(): Record<string, PropType> {
   const t: Record<string, PropType> = {};
@@ -208,7 +237,7 @@ export function makePropTypes(): Record<string, PropType> {
   P('tank', new B().cyl(0xd4d6d4, [0, 0.4, 0.5, 0], 0, 2.4, 0, 1.6, 1.6, 4.2, 20).add(new SphereGeometry(1.6, 20, 8, 0, 6.3, 0, 1.57), 0xd4d6d4, [0, 0.4, 0.5, 0], 0, 4.5, 0, 0, 0, 0, 1, 0.35, 1).cyl(0xb3201c, MATTE, 0, 3.2, 0, 1.615, 1.615, 0.4, 20).cyl(0x55585a, METAL, 0, 0.15, 0, 1.7, 1.7, 0.3, 20), [1.5, 2.5, 1.5], 2.5, 5200, 'metal', 60000, 380, 260000, { round: true });
   P('fence', new B().box(0xe9e6de, MATTE, 0, 0.75, 0, 2.5, 0.08, 0.05).box(0xe9e6de, MATTE, 0, 0.35, 0, 2.5, 0.08, 0.05).add((() => { const b = new B(); for (let i = 0; i < 9; i++) b.box(0xe9e6de, MATTE, -1.15 + i * 0.29, 0.5, 0.04, 0.12, 1, 0.03); return b.build(); })(), 0xe9e6de, MATTE), [1.25, 0.5, 0.05], 0.5, 22, 'wood', 260, 75, 800, { breaks: true });
   P('bbq', new B().add(new SphereGeometry(0.32, 12, 8), 0x1c1d1f, METAL, 0, 0.85, 0, 0, 0, 0, 1, 0.8, 1).cyl(0x777a7c, METAL, 0.15, 0.35, 0.1, 0.02, 0.02, 0.75, 5).cyl(0x777a7c, METAL, -0.15, 0.35, 0.1, 0.02, 0.02, 0.75, 5).cyl(0x777a7c, METAL, 0, 0.35, -0.15, 0.02, 0.02, 0.75, 5), [0.32, 0.55, 0.32], 0.55, 18, 'metal', 0, 50);
-  const rock = new IcosahedronGeometry(0.7, 1); { const p = rock.attributes.position; for (let i = 0; i < p.count; i++) { const h = 0.75 + 0.35 * Math.abs(Math.sin(p.getX(i) * 5 + p.getY(i) * 9 + p.getZ(i) * 4)); p.setXYZ(i, p.getX(i) * h * 1.2, p.getY(i) * h * 0.8, p.getZ(i) * h); } rock.computeVertexNormals(); }
+  const rock = stone(3, 0.7, 2);
   P('rock', new B().add(rock, 0x7d7970, MATTE, 0, 0.45, 0), [0.65, 0.42, 0.55], 0.42, 700, 'concrete', 0, 110);
   P('statue', new B().box(0xb5ada0, MATTE, 0, 0.6, 0, 2.2, 1.2, 2.2).box(0xa39b8e, MATTE, 0, 1.35, 0, 1.6, 0.3, 1.6).add(new TorusGeometry(1.0, 0.2, 8, 24), 0x7f6a3c, METAL, 0, 2.9, 0, 0.3, 0.4, 0).add(new SphereGeometry(0.45, 14, 10), 0x9a7f45, METAL, 0, 2.9, 0).cyl(0x7f6a3c, METAL, 0, 1.8, 0, 0.12, 0.2, 0.8, 8), [1.1, 1.9, 1.1], 1.9, 6800, 'concrete', 45000, 190);
   P('pipe', new B().add(new CylinderGeometry(0.42, 0.42, 4, 14, 1, true), 0x9d9a92, MATTE, 0, 0.42, 0, 0, 0, Math.PI / 2).add(new CylinderGeometry(0.34, 0.34, 4, 14, 1, true).scale(-1, 1, 1), 0x55534e, MATTE, 0, 0.42, 0, 0, 0, Math.PI / 2), [2, 0.42, 0.42], 0.42, 1100, 'concrete', 0, 110);
@@ -230,20 +259,17 @@ export function makePropTypes(): Record<string, PropType> {
   const cc = new B(); cc.box(0x7a1f1a, MATTE, 0, 0.95, 0, 2.3, 0.95, 7.6).box(0xe9dfc4, MATTE, 0, 1.5, 0, 2.34, 0.12, 7.64).box(0x3b2a1c, MATTE, 0, 0.42, 0, 1.9, 0.3, 7).box(0xd8cba8, MATTE, 0, 3.05, 0, 2.5, 0.16, 8.2).box(0x7a1f1a, MATTE, 0, 3.25, 0, 1.5, 0.28, 6.2).box(0x1c2429, GLASS, 0, 2.25, 0.2, 2.1, 1.1, 3.8).box(0xffe3b0, GLOW, 0, 2.6, -3.86, 0.3, 0.3, 0.06);
   for (const x of [-1.08, 1.08]) for (let i = 0; i < 9; i++) cc.box(0x8a6238, MATTE, x, 2.25, -3.7 + i * 0.925, 0.09, 1.6, 0.09); for (const x of [-0.8, 0.8]) for (const z of [-2.3, 2.3]) cc.cyl(0x2a2c2e, METAL, x, 0.3, z, 0.3, 0.3, 0.14, 12, 0, Math.PI / 2);
   P('cablecar', cc, [1.2, 1.65, 3.9], 1.65, 6800, 'wood', 0, 260, 1, { vehicle: true });
-  const rw = (d: number) => { const b = new B(), q = new Rng(12), s = d ? 9 : 5; b.cyl(0x7a4129, MATTE, 0, 9, 0, 0.72, 1.25, 18, s).cyl(0x6e3b26, MATTE, 0, 27, 0, 0.16, 0.72, 18, s).cyl(0x6a3823, MATTE, 0, 0.7, 0, 1.2, 1.9, 1.5, s);
-    if (d) for (let i = 0; i < 7; i++) { const a = i * 0.9; b.box(0x5d3120, MATTE, Math.cos(a) * 1.05, 5, Math.sin(a) * 1.05, 0.22, 10, 0.3, 0, -a, 0.03); }
-    for (let i = 0; i < (d ? 20 : 8); i++) { const f = i / (d ? 20 : 8), y = 12 + f * 23.5, R = (1 - f) * 4.3 + 0.9, g = new ConeGeometry(R, d ? 2.6 : 5.4, d ? 9 : 5, 1), pos = g.attributes.position; for (let k = 0; k < pos.count; k++) { const w = 0.72 + 0.45 * Math.abs(Math.sin(pos.getX(k) * 3.7 + pos.getZ(k) * 5.1 + i)); pos.setXYZ(k, pos.getX(k) * w, pos.getY(k) - (pos.getY(k) < 0 ? w * 0.7 : 0), pos.getZ(k) * w); } g.computeVertexNormals(); b.add(g, [0x2f4a28, 0x38552d, 0x284023][i % 3], BUSH, q.range(-0.3, 0.3), y, q.range(-0.3, 0.3), q.range(-0.12, 0.12), q.range(0, 6), q.range(-0.12, 0.12), 1, 1, 1, 0.18); }
-    return b.build(); };
-  t.pine = { geo: rw(1).scale(0.42, 0.4, 0.42), far: rw(0).scale(0.42, 0.4, 0.42), half: [0.36, 4.6, 0.36], cy: 4.6, mass: 900, mat: 'wood', anchor: 14000, view: 210, hp: 1e9, round: true };
+  t.pine = { geo: conifer(31, 14.6, 2.5, 0.13, 0x54453a, 13), far: conifer(31, 14.6, 2.5, 0.13, 0x54453a, 13, 0), half: [0.36, 4.6, 0.36], cy: 4.6, mass: 900, mat: 'wood', anchor: 14000, view: 210, hp: 1e9, round: true };
   P('hay', new B().cyl(0xc9a85a, MATTE, 0, 0.85, 0, 0.85, 0.85, 1.3, 14, 0, Math.PI / 2).cyl(0xa98a42, MATTE, 0, 0.85, 0, 0.5, 0.5, 1.33, 10, 0, Math.PI / 2), [0.65, 0.85, 0.85], 0.85, 320, 'wood', 0, 200, 12000, { breaks: true });
   const tb = new B().cyl(0xe8eaea, METAL, 0, 14, 0, 0.45, 0.9, 28, 10).box(0xd8dada, METAL, 0, 28.2, 0.4, 1.3, 1.3, 3.4); for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.4; tb.box(0xf0f2f2, METAL, -Math.sin(a) * 6, 28.2 + Math.cos(a) * 6, -1.5, 0.7, 12, 0.14, 0, 0, a); }
   P('turbine', tb, [0.8, 14, 0.8], 14, 12000, 'metal', 90000, 460);
-  t.redwood = { geo: rw(1), far: rw(0), half: [1.05, 17, 1.05], cy: 17, mass: 9500, mat: 'wood', anchor: 60000, view: 460, hp: 1e9, round: true };
-  const fern = (n: number, len: number, col: number[], up: number) => { const b = new B(); for (let i = 0; i < n; i++) { const a = i * 2.4, l = len * (0.7 + 0.3 * Math.sin(i * 7)); b.add(new ConeGeometry(0.13 * len, l, 3, 1), col[i % col.length], BUSH, Math.sin(a) * l * 0.36, l * up, Math.cos(a) * l * 0.36, Math.cos(a) * 1.0, 0, -Math.sin(a) * 1.0, 1, 1, 0.3, 0.2); } return b; };
-  P('fern', fern(14, 1.3, [0x3f6a2c, 0x355a26, 0x4c7a34], 0.3), [0.4, 0.4, 0.4], 0.4, 6, 'wood', 40, 70); P('shrub', fern(16, 1.0, [0x7d7a4c, 0x6c6a40, 0x8f8558], 0.36), [0.35, 0.4, 0.35], 0.4, 8, 'wood', 60, 110);
-  const big = rock.clone().scale(2.5, 2.4, 2.5); for (const [n, c] of [['boulder', 0xffffff]] as const) P(n, new B().add(big, c, [1, 0.95, 0, 0], 0, 1.05, 0), [1.55, 1.05, 1.4], 1.05, 5200, 'concrete', 0, 230);
+  t.redwood = { geo: conifer(12, 36, 5.2, 0.3, 0x7a4129, 16), far: conifer(12, 36, 5.2, 0.3, 0x7a4129, 16, 0), half: [1.05, 17, 1.05], cy: 17, mass: 9500, mat: 'wood', anchor: 60000, view: 460, hp: 1e9, round: true };
+  const fern = new B(), fr = new Rng(9); for (let i = 0; i < 13; i++) { const a = i * 2.4, l = fr.range(0.75, 1.25), dx = Math.cos(a), dz = Math.sin(a), h = fr.range(0.4, 0.75); frond(fern, [V(dx * 0.04, 0.02, dz * 0.04), V(dx * l * 0.4, h, dz * l * 0.4), V(dx * l * 0.8, h * 0.95, dz * l * 0.8), V(dx * l, h * 0.55, dz * l)], V(-dz, 0, dx), l * 0.2, V(dx * 0.3, 0.9, dz * 0.3), new Color([0x4c7a34, 0x3f6a2c, 0x5a8a3a][i % 3])); }
+  P('fern', fern, [0.4, 0.4, 0.4], 0.4, 6, 'wood', 40, 90);
+  const sage = new B(), sr = new Rng(41); for (let i = 0; i < 7; i++) { const a = i * 0.9; limb(sage, [V(0, -0.05, 0), V(Math.cos(a) * 0.2, 0.25, Math.sin(a) * 0.2), V(Math.cos(a) * 0.42, 0.5 + (i % 3) * 0.12, Math.sin(a) * 0.42)], [0.035, 0.022, 0.01], 4); } foliage(sage, [[V(0.3, 0.52, 0.1), 0.36], [V(-0.25, 0.5, 0.25), 0.34], [V(-0.1, 0.62, -0.28), 0.38]], sr, 1, 0.3, 0.32, [0x8a8a5c, 0x787a50, 0x9a9468, 0x6c7048], 0x4a4a30); P('shrub', sage, [0.35, 0.4, 0.35], 0.4, 8, 'wood', 60, 130);
+  P('boulder', new B().add(stone(8, 1.75, 3), 0xffffff, [1, 0.95, 0, 0], 0, 1.05, 0).add(stone(5, 0.5, 1), 0xffffff, [1, 0.95, 0, 0], 1.5, 0.12, 1.1).add(stone(6, 0.36, 1), 0xffffff, [1, 0.95, 0, 0], -1.6, 0.06, -0.9), [1.55, 1.05, 1.4], 1.05, 5200, 'concrete', 0, 230); t.boulder.far = new B().add(stone(8, 1.75, 1), 0xffffff, [1, 0.95, 0, 0], 0, 1.05, 0).build();
   P('log', new B().cyl(0x6e3b26, MATTE, 0, 0.7, 0, 0.62, 0.74, 9, 10, 0, Math.PI / 2).cyl(0xb98a5a, MATTE, 4.52, 0.7, 0, 0.6, 0.6, 0.04, 10, 0, Math.PI / 2), [4.5, 0.65, 0.65], 0.7, 3600, 'wood', 0, 200);
-  const cg = 0x4f6b3c; P('cactus', new B().cyl(cg, MATTE, 0, 1.9, 0, 0.26, 0.3, 3.8, 9).add(new SphereGeometry(0.26, 9, 5), cg, MATTE, 0, 3.8, 0).cyl(cg, MATTE, 0.55, 1.7, 0, 0.17, 0.17, 0.9, 8, 0, Math.PI / 2).cyl(cg, MATTE, 0.95, 2.3, 0, 0.17, 0.18, 1.35, 8).cyl(cg, MATTE, -0.5, 2.1, 0, 0.15, 0.15, 0.8, 8, 0, Math.PI / 2).cyl(cg, MATTE, -0.84, 2.6, 0, 0.15, 0.16, 1.1, 8), [0.3, 1.95, 0.3], 1.95, 480, 'wood', 5000, 200);
+  const cg = 0x5c7a48; P('cactus', new B().add(rib(0.29, 4.4, 10), cg, MATTE, 0, 1.95, 0).add(rib(0.17, 1.1, 7), cg, MATTE, 0.55, 1.72, 0, 0, 0, Math.PI / 2).add(rib(0.18, 1.7, 7), cg, MATTE, 0.98, 2.42, 0).add(rib(0.16, 1, 7), cg, MATTE, -0.5, 2.12, 0.04, 0, 0, Math.PI / 2).add(rib(0.165, 1.4, 7), cg, MATTE, -0.88, 2.7, 0.04), [0.3, 1.95, 0.3], 1.95, 480, 'wood', 5000, 200);
   const wt = new B().cyl(0x8c6a48, MATTE, 0, 9.4, 0, 2.1, 2.1, 3.6, 18).add(new ConeGeometry(2.4, 1.3, 18), 0x5a4433, MATTE, 0, 11.9, 0); for (const a of [0.8, 2.37, 3.94, 5.5]) wt.box(0x5a4433, MATTE, Math.cos(a) * 1.8, 3.8, Math.sin(a) * 1.8, 0.22, 7.8, 0.22); for (const y of [2.2, 5]) for (const k of [0, 1]) wt.box(0x5a4433, MATTE, 0, y, 0, k ? 0.1 : 3.6, 0.12, k ? 3.6 : 0.1);
   P('watertower', wt, [1.9, 6.2, 1.9], 6.2, 7000, 'wood', 40000, 260);
   P('twall', new B().box(0xb4a88f, MATTE, 0, 1.75, 0, 2.95, 3.5, 0.34).box(0xa5987f, MATTE, 0, 0.3, 0, 2.95, 0.6, 1.3).box(0x8f836c, MATTE, 0, 3.46, 0, 2.96, 0.08, 0.4), [1.47, 1.75, 0.45], 1.75, 3400, 'concrete', 0, 240);
