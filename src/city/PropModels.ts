@@ -181,12 +181,12 @@ function frond(b: B, pts: Vector3[], side: Vector3, half: number, up: Vector3, c
 function conifer(seed: number, H: number, R: number, bare: number, bark: number, tiers: number, detail = 1) {
   const b = new B(), r = new Rng(seed), s = detail ? 10 : 5, foot = H * 0.034; const tr = new CylinderGeometry(foot * 0.06, foot, H * 0.98, s, detail ? 6 : 1).translate(0, H * 0.49, 0), tp = tr.attributes.position;
   for (let i = 0; i < tp.count; i++) { const y = tp.getY(i) / H, a = Math.atan2(tp.getZ(i), tp.getX(i)), k = (1 + 0.6 * Math.exp(-y * 26)) * (detail ? 1 + 0.09 * Math.sin(a * 5) * Math.exp(-y * 5) : 1); tp.setX(i, tp.getX(i) * k); tp.setZ(i, tp.getZ(i) * k); } tr.computeVertexNormals(); b.add(tr, bark, WOOD, 0, -0.1, 0);
-  const n = detail ? tiers : Math.ceil(tiers / 2); for (let i = 0; i < n; i++) {
-    const f = i / (n - 1), y = H * (bare + (0.985 - bare) * f), reach = R * (Math.pow(1 - f, 0.8) * (0.86 + 0.24 * r.next()) + 0.07), arms = detail ? (f > 0.85 ? 4 : 7) : 5, a0 = r.next() * 6.28;
-    if (i % 2 === 0 || !detail) b.add(new ConeGeometry(reach * (detail ? 0.5 : 0.78), (H * (1 - bare) / n) * (detail ? 2.6 : 1.7), detail ? 7 : 6, 1, true), 0x1c2c17, BUSH, 0, y - reach * 0.1, 0, 0, a0, 0, 1, 1, 1, 0.2);
+  const n = detail ? tiers : Math.ceil(tiers * 0.62); for (let i = 0; i < n; i++) {
+    const f = i / (n - 1), y = H * (bare + (0.985 - bare) * f), reach = R * (Math.pow(1 - f, 0.8) * (0.86 + 0.24 * r.next()) + 0.07), arms = detail ? (f > 0.85 ? 5 : 8) : 7, a0 = r.next() * 6.28;
+    if (i % 2 === 0 || !detail) b.add(new ConeGeometry(reach * (detail ? 0.3 : 0.42), (H * (1 - bare) / n) * (detail ? 3.6 : 2.6), detail ? 7 : 6, 1, true), 0x15220f, BUSH, 0, y - reach * 0.12, 0, 0, a0, 0, 1, 1, 1, 0.2);
     for (let k = 0; k < arms; k++) {
-      const a = a0 + (k / arms) * 6.283 + r.range(-0.2, 0.2), l = reach * r.range(0.82, 1.15), dx = Math.cos(a), dz = Math.sin(a), sag = l * r.range(0.24, 0.42) * (1 - f * 0.9), at = (t: number, d: number) => V(dx * l * t, y + (1 - f) * 0.1 * l * t - sag * d, dz * l * t), c = new Color([0x33502c, 0x3d5c30, 0x2b452a, 0x466636][Math.floor(r.next() * 4)]).multiplyScalar(r.range(0.85, 1.25));
-      frond(b, detail ? [at(0.04, 0), at(0.55, 0.8), at(1, 0.82)] : [at(0, 0), at(1, 1)], V(-dz, r.range(-0.18, 0.18), dx), l * (detail ? 0.42 : 0.62), V(dx * 0.45, 0.85, dz * 0.45), c);
+      const a = a0 + (k / arms) * 6.283 + r.range(-0.2, 0.2), l = reach * r.range(0.95, 1.3), dx = Math.cos(a), dz = Math.sin(a), sag = l * r.range(0.42, 0.72) * (1 - f * 0.75), at = (t: number, d: number) => V(dx * l * t, y + (1 - f) * 0.1 * l * t - sag * d, dz * l * t), c = new Color([0x33502c, 0x3d5c30, 0x2b452a, 0x466636][Math.floor(r.next() * 4)]).multiplyScalar(r.range(0.85, 1.25));
+      frond(b, detail ? [at(0.04, 0), at(0.55, 0.8), at(1, 0.82)] : [at(0, 0), at(1, 1)], V(-dz, (k % 2 ? 0.55 : -0.55) + r.range(-0.15, 0.15), dx).normalize(), l * (detail ? 0.5 : 0.62), V(dx * 0.45, 0.85, dz * 0.45), c);
     }
   }
   return b.build();

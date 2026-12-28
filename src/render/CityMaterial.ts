@@ -55,7 +55,7 @@ export function terrainMaterial(tex: Surfaces): MeshStandardMaterial {
       void lay(inout vec3 c, float w, vec2 uv, float l){ if (w < 0.01) return; vec4 a = texture(uCity, vec3(uv, l)); vec3 r = texture(uRelief, vec3(uv, l)).rgb; w *= w * (0.12 + 3.0 * a.a * a.a); tw += w; c += w * a.rgb; rel += w * vec4(r.rg * 2.0 - 1.0, r.b, a.a * 2.04); }`)
       .replace('#include <map_fragment>', `
         vec2 gu = vec2(vWP.x, -vWP.z) / 6.0; vec2 g2 = vec2(gu.x * 0.83 - gu.y * 0.56, gu.x * 0.56 + gu.y * 0.83) * 0.21; vec3 gc = vec3(0.0); rel = vec4(0.0); tw = 1e-4; vec3 an = abs(vWN); bool alongZ = an.x > an.z; float cliff = 0.0; float d0 = length(vFogRay), far = smoothstep(12.0, 70.0, d0);
-        float rag = 1.0 + 0.9 * (vn(vWP.xz * 0.5) * 0.6 + vn(vWP.xz * 2.3) * 0.4 - 0.5); vec4 S = vec4(vS.xyz * vec3(rag, 1.0, 2.0 - rag), vS.w * rag); float lit = vM.x * (2.0 - rag);
+        float rag = 1.0 + 0.9 * (vn(vWP.xz * 0.5) * 0.6 + vn(vWP.xz * 2.3) * 0.4 - 0.5); vec4 S = vec4(vS.xyz * vec3(rag, 1.0, 2.0 - rag), vS.w * rag); float lit = vM.x * (2.0 - rag), moss = lit * smoothstep(0.42, 0.62, vn(vWP.xz * 0.09 + 7.0) * 0.6 + vn(vWP.xz * 0.6) * 0.4) * 0.75; lit -= moss; S.z += moss;
         if (S.x > 0.01) { lay(gc, S.x * (1.0 - 0.6 * far), gu, ${L.SAND}.0); if (far > 0.0) lay(gc, S.x * 0.6 * far, g2, ${L.SAND}.0); }
         if (S.y > 0.01) { // bedrock: seen from the side on a cliff and from above on a ledge, laid down in beds that weather at different rates
           float top = smoothstep(0.6, 0.86, an.y), ax = smoothstep(-0.12, 0.12, an.x - an.z), h = alongZ ? vWP.z : vWP.x; vec3 rk = vec3(0.0); vec4 keepR = rel; float keepW = tw; rel = vec4(0.0); tw = 1e-4; float sc = mix(1.0, 0.37, far);
@@ -124,6 +124,7 @@ export function cityMaterial(tex: Surfaces, bodies: DataTexture | null): MeshSta
         if (reveal > 0.0) { slopeW = vec3(0.0); wN = side; aoK *= mix(1.0, 0.45, reveal); diffuseColor.rgb *= mix(1.0, 0.7, reveal); }
         float up = smoothstep(0.7, 0.95, abs(vWN.y)); vec2 mq = mix(vec2(vOP.x + vOP.z, vOP.y * 0.35), vOP.xz, up);
         float big = vn(mq * 0.11), mid = vn(mq * 0.63 + 9.0); diffuseColor.rgb *= mix(1.0, 0.74 + 0.5 * big * (0.6 + 0.8 * mid), 1.0 - glassMask); roughK = clamp(roughK + (mid - 0.5) * 0.16 * (1.0 - glassMask), 0.02, 1.0); // weathering, so no two stretches look the same
+        if (layer == ${L.REDROCK}) { float bed = vOP.y + 1.6 * vn(vOP.xz * 0.09), b1 = vn(vec2(bed * 0.34, 3.0)), b2 = vn(vec2(bed * 1.5, 9.0)); float v = clamp(dot(cityTexel.rgb, vec3(0.7, 1.6, 2.0)) / 0.46, 0.4, 1.8); diffuseColor.rgb = mix(mix(vec3(0.27, 0.085, 0.04), vec3(0.42, 0.17, 0.085), b1), vec3(0.56, 0.36, 0.22), smoothstep(0.62, 0.86, b2) * smoothstep(0.3, 0.6, b1)) * v * (0.6 + 0.5 * big) * (vTint.r * 1.8) * (1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.06, abs(b2 - 0.5)))); } // the same beds as in the cliffs
         bool road = layer >= ${L.ASPHALT} && layer <= ${L.CROSSWALK} || layer == ${L.PARKING};
         if (road && vWN.y > 0.5) {
           vec4 b = texture(uCity, vec3(vWP.zx * 0.0531 + 0.31, ${L.ASPHALT}.0)); diffuseColor.rgb *= 0.55 + b.g * 6.2; // a second, larger pattern

@@ -77,8 +77,10 @@ export class WorldStream {
   // ------------------------------------------------------------------ ground patches
   private node(level: number, a: number, b: number) { const key = `${level}:${a},${b}`; let n = this.nodes.get(key); if (!n) this.nodes.set(key, (n = { key, level, a, b, mesh: null, seen: 0, asked: false })); return n; }
   private want(n: Node, now: boolean) { n.seen = this.t; if (n.mesh || (n.asked && !now)) return; if (!now && this.waiting.size > 14) return; n.asked = true; this.ask<NodeData>('node', [n.level, n.a, n.b], (d) => { if (n.mesh) return; const put = () => { if (!n.mesh && this.nodes.get(n.key) === n) this.g.terrain.show(n, d); }; now ? put() : this.steps.push(put); }, now); }
+  /** Height of the ground below the player: what counts is how far up he is from it, not from the sea. */
+  private under = 0;
   private lod(level: number, a: number, b: number, now: boolean, out: Node[]): boolean {
-    const n = this.node(level, a, b), s = NODE << level, p = this.g.player.pos, dx = Math.max(0, a * s - p.x, p.x - (a + 1) * s), dz = Math.max(0, b * s - p.z, p.z - (b + 1) * s), d = Math.hypot(dx, dz, Math.max(0, p.y - 60) * 0.7);
+    const n = this.node(level, a, b), s = NODE << level, p = this.g.player.pos, dx = Math.max(0, a * s - p.x, p.x - (a + 1) * s), dz = Math.max(0, b * s - p.z, p.z - (b + 1) * s), d = Math.hypot(dx, dz, Math.max(0, p.y - this.under - 60) * 0.7);
     if (level && d < s * (this.g.perf.tier ? 0.8 : this.g.inCity(p) ? 0.26 : 0.5)) {
       const mark = out.length; let all = true; for (let i = 0; i < 4; i++) if (!this.lod(level - 1, a * 2 + (i & 1), b * 2 + (i >> 1), now && d < 200, out)) all = false;
       if (all) { n.seen = this.t; return true; } if (!n.mesh) { this.want(n, false); return false; } out.length = mark; n.seen = this.t; out.push(n); return true;
@@ -86,7 +88,7 @@ export class WorldStream {
     this.want(n, now); if (n.mesh) { out.push(n); return true; } return false;
   }
   private patches(now: boolean) {
-    const out: Node[] = [], top = LEVELS - 1, s = NODE << top, k = Math.ceil(LAND / s); for (let a = -k; a < k; a++) for (let b = -k; b < k; b++) this.lod(top, a, b, now, out);
+    this.under = this.g.terrain.base(this.g.player.pos.x, this.g.player.pos.z); const out: Node[] = [], top = LEVELS - 1, s = NODE << top, k = Math.ceil(LAND / s); for (let a = -k; a < k; a++) for (let b = -k; b < k; b++) this.lod(top, a, b, now, out);
     const on = new Set(out); for (const n of this.nodes.values()) { if (n.mesh) n.mesh.visible = on.has(n); if (n.mesh && !on.has(n) && n.level < top && this.t - n.seen > 12) { this.g.terrain.drop(n); this.nodes.delete(n.key); } }
   }
 
