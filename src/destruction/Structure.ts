@@ -178,7 +178,7 @@ export class Structure {
         // Gable end: a quad with one collapsed edge
         const gx = s.x + k * (this.w / 2 - 0.02);
         m.quad(V(gx, H, s.z + k * this.d / 2), V(0, 0, -k), Y, V(k, 0, 0), this.d, 0.001, [0, 0, 1, 0], L.STUCCO, s.tint);
-        const i = m.pos.length - 6;
+        const i = m.quads * 12 - 6;
         m.pos[i + 1] = m.pos[i + 4] = H + this.gableH * 0.93; m.pos[i + 2] = m.pos[i + 5] = s.z;
       }
       this.extras.push({ q: q0, n: m.quads - q0, kind: 'gable', side: -1, box: [s.x, H, s.z, this.w, this.gableH, this.d], layer: L.SHINGLE, tint: [1, 1, 1] });

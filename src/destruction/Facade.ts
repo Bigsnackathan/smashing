@@ -30,6 +30,7 @@ export function dress(s: Structure, m: QuadMesh) {
   const style = hash2(s.id, 3.3), top = q.ny - 1, glassy = q.material === 'glass', trim: RGB = q.material === 'brick' ? STONE : [Math.min(1.35, q.tint[0] * 1.2), Math.min(1.35, q.tint[1] * 1.17), Math.min(1.35, q.tint[2] * 1.12)], accent = rng.pick<RGB>([[0.24, 0.42, 0.34], [0.5, 0.16, 0.13], [0.18, 0.26, 0.42], [0.3, 0.3, 0.32], [0.9, 0.88, 0.82]]);
   for (let f = 0; f < q.ny; f++) for (let side = 0; side < 4; side++) for (let b = 0, nb = s.bays(side); b < nb; b++) {
     sideNow = side; const p = s.wallPanel(f, side, b), key = f * 1000 + side * 100 + b, q0 = fine.quads, W = p.w, H = p.h, Lr = p.layer, up = q.y + f * q.fh, low = up < 15, mid = up < 40, had = s.trims.get(key)?.kind, last = b === nb - 1, street = f === 0 && q.y === 0;
+    if (up > 56 && f < q.ny - 2) continue; // nobody gets close enough to a wall that high to see its sills
     if (had === 'bay') continue;
     if (MASONRY.has(Lr)) {
       for (const [x0, y0, x1, y1] of WINDOWS[Lr] ?? []) {

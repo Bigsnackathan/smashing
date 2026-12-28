@@ -9,7 +9,16 @@ export interface QuadArrays { quads: number; /** Quads that are drawn at any dis
 
 /** Growable quad soup in the city vertex format. Quads can later be hidden one by one when they are destroyed. */
 export class QuadMesh {
-  pos: number[] = []; nor: number[] = []; uv: number[] = []; tint: number[] = []; data: number[] = [];
+  /** Written straight in the format the chip reads, in arrays that double when full: a city sector has thirty thousand quads. */
+  pos = new Float32Array(0); private nor = new Int8Array(0); private uv = new Float32Array(0); private tint = new Uint8Array(0); private data = new Uint8Array(0);
+  private more(n: number) {
+    const cap = Math.max(n, this.data.length / 8, 64), w = <T extends Float32Array | Int8Array | Uint8Array>(a: T, k: number) => { const b = new (a.constructor as new (n: number) => T)(cap * k); b.set(a as never); return b; };
+    this.pos = w(this.pos, 12); this.nor = w(this.nor, 16); this.uv = w(this.uv, 8); this.tint = w(this.tint, 16); this.data = w(this.data, 16);
+  }
+  private vert(i: number, x: number, y: number, z: number, n: Vector3, u: number, v: number, c: RGB, b: number, a: number, layer: number, rnd: number, sink: number) {
+    const p = i * 3, q = i * 4; this.pos[p] = x; this.pos[p + 1] = y; this.pos[p + 2] = z; this.nor[q] = Math.round(n.x * 127); this.nor[q + 1] = Math.round(n.y * 127); this.nor[q + 2] = Math.round(n.z * 127); this.uv[i * 2] = u; this.uv[i * 2 + 1] = v;
+    this.tint[q] = Math.min(255, c[0] * b * 127); this.tint[q + 1] = Math.min(255, c[1] * b * 127); this.tint[q + 2] = Math.min(255, c[2] * b * 127); this.tint[q + 3] = a; this.data[q] = layer; this.data[q + 1] = rnd * 255; this.data[q + 2] = sink;
+  }
   quads = 0; coarse = 0;
   /** Stamped on every new quad: which way and how far it stands out from its wall, so that it can sink in with distance. */
   sink = 0; private small: QuadMesh | null = null;
@@ -36,16 +45,8 @@ export class QuadMesh {
 
   /** Corner o, edges u*w and v*h with u x v = n. bottom darkens the lower edge to fake contact occlusion. */
   quad(o: Vector3, u: Vector3, v: Vector3, n: Vector3, w: number, h: number, uv: [number, number, number, number], layer: number, c: RGB, rnd = 0, bottom = 1, glass: number | boolean = true): number {
-    const P = [[0, 0], [w, 0], [w, h], [0, h]];
-    const T = [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]];
-    for (let i = 0; i < 4; i++) {
-      this.pos.push(o.x + u.x * P[i][0] + v.x * P[i][1], o.y + u.y * P[i][0] + v.y * P[i][1], o.z + u.z * P[i][0] + v.z * P[i][1]);
-      this.nor.push(n.x, n.y, n.z);
-      this.uv.push(T[i][0], T[i][1]);
-      const b = i < 2 ? bottom : 1;
-      this.tint.push(c[0] * b * 127, c[1] * b * 127, c[2] * b * 127, glass === true ? 255 : +glass);
-      this.data.push(layer, rnd * 255, this.sink, 0);
-    }
+    if (this.quads * 16 >= this.data.length) this.more(this.quads + 1); const a = glass === true ? 255 : +glass, i = this.quads * 4;
+    for (let k = 0; k < 4; k++) { const x = k === 1 || k === 2 ? w : 0, y = k > 1 ? h : 0; this.vert(i + k, o.x + u.x * x + v.x * y, o.y + u.y * x + v.y * y, o.z + u.z * x + v.z * y, n, uv[k === 1 || k === 2 ? 2 : 0], uv[k > 1 ? 3 : 1], c, k < 2 ? bottom : 1, a, layer, rnd, this.sink); }
     return this.quads++;
   }
 
@@ -64,16 +65,17 @@ export class QuadMesh {
 
   /** Free-form quad with its own corner normals (counter-clockwise). */
   free(P: Vector3[], N: Vector3[], uv: number[], layer: number, c: RGB, rnd = 0): number {
-    for (let i = 0; i < 4; i++) { this.pos.push(P[i].x, P[i].y, P[i].z); this.nor.push(N[i].x, N[i].y, N[i].z); this.uv.push(uv[i * 2], uv[i * 2 + 1]); this.tint.push(c[0] * 127, c[1] * 127, c[2] * 127, 0); this.data.push(layer, rnd * 255, 0, 0); }
+    if (this.quads * 16 >= this.data.length) this.more(this.quads + 1); const o = this.quads * 4;
+    for (let i = 0; i < 4; i++) this.vert(o + i, P[i].x, P[i].y, P[i].z, N[i], uv[i * 2], uv[i * 2 + 1], c, 1, 0, layer, rnd, 0);
     return this.quads++;
   }
   /** The finished vertex data, ready to be sent from a worker. */
   arrays(): QuadArrays {
-    const coarse = this.quads, f = this.small; if (f) { for (const k of ['pos', 'nor', 'uv', 'tint', 'data'] as const) { const a = this[k], b = f[k]; for (let i = 0; i < b.length; i++) a.push(b[i]); } this.quads += f.quads; this.parts = f.parts; this.small = null; }
-    let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; const P = this.pos; for (let i = 0; i < P.length; i += 3) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]); }
-    const r = { quads: this.quads, coarse, parts: Float32Array.from(this.parts), pos: new Float32Array(P), nor: new Int8Array(this.quads * 16), uv: new Float32Array(this.uv), tint: Uint8Array.from(this.tint, (v) => Math.min(255, v)), data: Uint8Array.from(this.data), ball: P.length ? [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, x0, z0, x1, z1, y1] : [0, 0, 0, 0] };
-    for (let i = 0, k = 0; i < this.nor.length; i += 3, k += 4) { r.nor[k] = Math.round(this.nor[i] * 127); r.nor[k + 1] = Math.round(this.nor[i + 1] * 127); r.nor[k + 2] = Math.round(this.nor[i + 2] * 127); }
-    this.pos = this.nor = this.uv = this.tint = this.data = []; return r;
+    const coarse = this.quads, f = this.small, n = coarse + (f?.quads ?? 0), join = <T extends Float32Array | Int8Array | Uint8Array>(a: T, b: T | undefined, k: number) => { const r = new (a.constructor as new (n: number) => T)(n * k); r.set(a.subarray(0, coarse * k) as never); if (b) r.set(b.subarray(0, (n - coarse) * k) as never, coarse * k); return r; };
+    const pos = join(this.pos, f?.pos, 12), nor = join(this.nor, f?.nor, 16), uv = join(this.uv, f?.uv, 8), tint = join(this.tint, f?.tint, 16), data = join(this.data, f?.data, 16); if (f) { this.parts = f.parts; this.small = null; } this.quads = n;
+    let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (let i = 0; i < pos.length; i += 3) { const x = pos[i], y = pos[i + 1], z = pos[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    this.pos = this.uv = new Float32Array(0); this.nor = new Int8Array(0); this.tint = this.data = new Uint8Array(0);
+    return { quads: n, coarse, parts: Float32Array.from(this.parts), pos, nor, uv, tint, data, ball: n ? [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, x0, z0, x1, z1, y1] : [0, 0, 0, 0] };
   }
   static from(a: QuadArrays) { const m = new QuadMesh(); m.quads = a.quads; m.fill(a); return m; }
   build(): BufferGeometry { return this.fill(this.arrays()); }
