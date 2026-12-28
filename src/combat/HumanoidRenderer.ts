@@ -64,7 +64,7 @@ function materials(pose: DataTexture, near: boolean): [MeshStandardMaterial, Mes
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = abs(vZone) < 0.3 ? 0.62 : abs(vZone - 7.0) < 0.3 ? 0.25 : abs(vZone - 3.0) < 0.3 ? 0.7 : abs(vZone - 5.0) < 0.3 ? 0.5 : 0.88;')
       // Folds, seams and pores are painted in the pictures: their shades become slopes that catch the light
       .replace('#include <normal_fragment_maps>', near ? `if (abs(vZone - 3.0) > 0.3 && vZone < 4.5) { float h = dot(tx.rgb, vec3(0.3, 0.5, 0.2))*0.011; vec3 px_ = dFdx(-vViewPosition), py_ = dFdy(-vViewPosition), ga = cross(py_, normal), gb = cross(normal, px_); float det = dot(px_, ga); normal = normalize(abs(det)*normal - sign(det)*(clamp(dFdx(h), -0.004, 0.004)*ga + clamp(dFdy(h), -0.004, 0.004)*gb)); }` : '')
-      .replace('#include <emissivemap_fragment>', 'if (abs(vZone - 6.0) < 0.3) totalEmissiveRadiance += vTone.rgb * 1.4;');
+      .replace('#include <emissivemap_fragment>', 'if (abs(vZone - 6.0) < 0.3) totalEmissiveRadiance += vTone.rgb * (HDR ? 5.0 : 1.4);');
   };
   dep.onBeforeCompile = (s) => { s.uniforms.uPose = { value: pose }; s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${GLSL}`).replace('#include <begin_vertex>', POSE); };
   mat.customProgramCacheKey = () => 'crowd' + near; dep.customProgramCacheKey = () => 'crowd-d'; return [mat, dep];

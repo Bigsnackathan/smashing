@@ -79,7 +79,7 @@ function skinMaterial(u: CharacterUniforms, map: Texture, relief: Texture, pore:
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0); totalEmissiveRadiance += (uTone*0.42 + 0.02) * rim * shade * mix(0.42, 0.12, uSky.w); }
         float crack = vein * (0.6 + 0.4*sin(uTime*2.2 + vRest.y*9.0)); // power shows in the veins
-        totalEmissiveRadiance += uGlow * crack * uPulse;`);
+        totalEmissiveRadiance += uGlow * crack * uPulse * (HDR ? 4.5 : 1.0);`);
   };
   m.customProgramCacheKey = () => 'skin' + head;
   return m;
@@ -132,7 +132,7 @@ function faceMaterial(u: CharacterUniforms, map: Texture) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGlow, uHair; uniform float uRage; varying float vPart;')
       .replace('#include <color_fragment>', 'float eyeball = step(vPart, 0.1), brow = step(0.1, vPart)*step(vPart, 0.6), irisR = length(fract(vMapUv*2.0) - 0.5); if (eyeball > 0.5) diffuseColor.a = 1.0; diffuseColor.rgb = mix(diffuseColor.rgb*mix(0.8, 0.62, eyeball), uHair*0.12, brow);')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.35, 0.09, eyeball) + brow*0.5;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uGlow * eyeball * smoothstep(0.17, 0.09, irisR) * smoothstep(0.02, 0.06, irisR) * uRage * 1.6;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uGlow * eyeball * smoothstep(0.17, 0.09, irisR) * smoothstep(0.02, 0.06, irisR) * uRage * (HDR ? 9.0 : 1.6);');
   };
   m.customProgramCacheKey = () => 'face'; return m;
 }
