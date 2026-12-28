@@ -35,7 +35,8 @@ export class QuadMesh {
   attach(m: Mesh, mirrored: () => boolean) { const g = this.geo, set = (on: boolean) => g.setDrawRange(0, (this.coarse + (on ? this.shown : 0)) * 6); set(false); if (!this.room) return m; m.onBeforeRender = () => set(!mirrored()); m.onBeforeShadow = () => set(false); return m; }
   /** Picks the small parts for an eye at this place. True if that took work. */
   lod(x: number, y: number, z: number) {
-    if (!this.room) return false; const b = this.ball, near = Math.hypot(Math.max(0, b[4] - x, x - b[6]), Math.max(0, y - b[8]), Math.max(0, b[5] - z, z - b[7])) < 125; if (!near) { this.shown = 0; this.x = 1e9; return false; }
+    if (!this.room) return false; const b = this.ball, away = Math.hypot(Math.max(0, b[4] - x, x - b[6]), Math.max(0, y - b[8]), Math.max(0, b[5] - z, z - b[7])); if (away > 125) { this.shown = 0; this.x = 1e9; if (away > 165 && this.whole) this.load(false); return false; }
+    if (!this.whole) this.load(true);
     if (!this.stale && Math.hypot(x - this.x, y - this.y, z - this.z) < 2.5) return false; this.stale = false; this.x = x; this.y = y; this.z = z; const P = this.parts, I = this.index; let i = this.coarse * 6, n = 0;
     for (let k = 0; k < P.length; k += 8) { const c = P[k + 1]; if (!c) continue; const dx = x - P[k + 2], dy = y - P[k + 3], dz = z - P[k + 4]; if (dx * dx + dy * dy + dz * dz > P[k + 7] * P[k + 7] || dx * P[k + 5] + dz * P[k + 6] < -3 || n + c > this.room) continue; n += c; for (let v = (this.coarse + P[k]) * 4, e = v + c * 4; v < e; v += 4) { I[i++] = v; I[i++] = v + 1; I[i++] = v + 2; I[i++] = v; I[i++] = v + 2; I[i++] = v + 3; } }
     this.shown = n; if (n) { const a = this.geo.index!; a.addUpdateRange(this.coarse * 6, n * 6); a.needsUpdate = true; } return true;
@@ -81,11 +82,17 @@ export class QuadMesh {
   build(): BufferGeometry { return this.fill(this.arrays()); }
   private fill(a: QuadArrays) {
     this.coarse = a.coarse; this.ball = a.ball; this.parts = a.parts; this.room = Math.min(a.quads - a.coarse, 12000);
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(a.pos, 3)); g.setAttribute('normal', new BufferAttribute(a.nor, 4, true)); g.setAttribute('aUv', new BufferAttribute(a.uv, 2)); g.setAttribute('aTint', new BufferAttribute(a.tint, 4, true)); g.setAttribute('aData', new BufferAttribute(a.data, 4));
+    const g = (this.geo = new BufferGeometry()); this.all = a;
     this.index = new Uint32Array((a.coarse + this.room) * 6); for (let q = 0; q < a.coarse; q++) this.restore(q);
-    g.setIndex(new BufferAttribute(this.index, 1)); g.boundingSphere = new Sphere(new Vector3(a.ball[0], a.ball[1], a.ball[2]), a.ball[3]);
-    return (this.geo = g);
+    this.load(false); g.boundingSphere = new Sphere(new Vector3(a.ball[0], a.ball[1], a.ball[2]), a.ball[3]);
+    return g;
+  }
+  private all!: QuadArrays; private whole = false;
+  /** Only districts close by have their small parts in the headset's memory. The arrays here stay complete, so nothing that was broken is forgotten. */
+  private load(whole: boolean) {
+    this.whole = whole; const g = this.geo, a = this.all, n = whole ? a.quads : a.coarse; g.dispose();
+    g.setAttribute('position', new BufferAttribute(a.pos.subarray(0, n * 12), 3)); g.setAttribute('normal', new BufferAttribute(a.nor.subarray(0, n * 16), 4, true)); g.setAttribute('aUv', new BufferAttribute(a.uv.subarray(0, n * 8), 2)); g.setAttribute('aTint', new BufferAttribute(a.tint.subarray(0, n * 16), 4, true)); g.setAttribute('aData', new BufferAttribute(a.data.subarray(0, n * 16), 4));
+    g.setIndex(new BufferAttribute(this.index.subarray(0, (a.coarse + (whole ? this.room : 0)) * 6), 1));
   }
   private restore(q: number) { const i = q * 6, v = q * 4, x = this.index; x[i] = x[i + 3] = v; x[i + 1] = v + 1; x[i + 2] = x[i + 4] = v + 2; x[i + 5] = v + 3; }
   /** Shows or hides a run of quads. */

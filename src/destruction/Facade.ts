@@ -29,14 +29,14 @@ export function dress(s: Structure, m: QuadMesh) {
   const lampAt = (p: Panel, x: number, y: number, d: number, w: number, dd: number, c: RGB) => { fine.sink = sideNow | (Math.min(63, Math.round(d / 0.02)) << 2); fine.quad(X(p, x, y, d - dd), p.u, p.n, p.v.clone().negate(), w, dd, [0, 0, 1, 1], L.PLASTER, c, 0, 1, LIT); };
   const style = hash2(s.id, 3.3), top = q.ny - 1, glassy = q.material === 'glass', trim: RGB = q.material === 'brick' ? STONE : [Math.min(1.35, q.tint[0] * 1.2), Math.min(1.35, q.tint[1] * 1.17), Math.min(1.35, q.tint[2] * 1.12)], accent = rng.pick<RGB>([[0.24, 0.42, 0.34], [0.5, 0.16, 0.13], [0.18, 0.26, 0.42], [0.3, 0.3, 0.32], [0.9, 0.88, 0.82]]);
   for (let f = 0; f < q.ny; f++) for (let side = 0; side < 4; side++) for (let b = 0, nb = s.bays(side); b < nb; b++) {
-    sideNow = side; const p = s.wallPanel(f, side, b), key = f * 1000 + side * 100 + b, q0 = fine.quads, W = p.w, H = p.h, Lr = p.layer, up = q.y + f * q.fh, low = up < 15, mid = up < 40, had = s.trims.get(key)?.kind, last = b === nb - 1, street = f === 0 && q.y === 0;
-    if (up > 56 && f < q.ny - 2) continue; // nobody gets close enough to a wall that high to see its sills
+    sideNow = side; const p = s.wallPanel(f, side, b), key = f * 1000 + side * 100 + b, q0 = fine.quads, W = p.w, H = p.h, Lr = p.layer, up = q.y + f * q.fh, low = up < 11, mid = up < 40, had = s.trims.get(key)?.kind, last = b === nb - 1, street = f === 0 && q.y === 0;
+    if (up > 36 && f < q.ny - 2) continue; // nobody gets close enough to a wall that high to see its sills
     if (had === 'bay') continue;
     if (MASONRY.has(Lr)) {
       for (const [x0, y0, x1, y1] of WINDOWS[Lr] ?? []) {
-        const a = x0 * W, z = x1 * W; block(p, a - 0.12, y0 * H - 0.17, z + 0.12, y0 * H - 0.03, 0, 0.17, L.CONCRETE, trim, low ? ALL : mid ? F | T | B : F | T);
-        if (Lr === L.BRICK_WIN || Lr === L.BRICK_TWIN) { block(p, a - 0.14, y1 * H + 0.03, z + 0.14, y1 * H + 0.27, 0, 0.09, L.CONCRETE, trim, low ? F | B | ENDS : F | B); if (low) block(p, (a + z) / 2 - 0.11, y1 * H, (a + z) / 2 + 0.11, y1 * H + 0.34, 0, 0.15, L.CONCRETE, trim, F | B | ENDS); }
-        else if (Lr === L.STONE_WIN && mid) { block(p, a - 0.2, y1 * H + 0.1, z + 0.2, y1 * H + 0.25, 0, 0.26, L.CONCRETE, trim, low ? ALL : F | B | T); if (low) for (const x of [a - 0.18, z + 0.02]) block(p, x, y0 * H, x + 0.16, y1 * H + 0.1, 0, 0.1, L.CONCRETE, trim, F | ENDS); }
+        const a = x0 * W, z = x1 * W; block(p, a - 0.12, y0 * H - 0.17, z + 0.12, y0 * H - 0.03, 0, 0.17, L.CONCRETE, trim, low ? ALL : F | B);
+        if (Lr === L.BRICK_WIN || Lr === L.BRICK_TWIN) { block(p, a - 0.14, y1 * H + 0.03, z + 0.14, y1 * H + 0.27, 0, 0.09, L.CONCRETE, trim, low ? F | B | ENDS : F); if (low) block(p, (a + z) / 2 - 0.11, y1 * H, (a + z) / 2 + 0.11, y1 * H + 0.34, 0, 0.15, L.CONCRETE, trim, F | B | ENDS); }
+        else if (Lr === L.STONE_WIN && mid) { block(p, a - 0.2, y1 * H + 0.1, z + 0.2, y1 * H + 0.25, 0, 0.26, L.CONCRETE, trim, low ? ALL : F | B); if (low) for (const x of [a - 0.18, z + 0.02]) block(p, x, y0 * H, x + 0.16, y1 * H + 0.1, 0, 0.1, L.CONCRETE, trim, F | ENDS); }
         else if (Lr === L.STUCCO_WIN && mid) { if (style > 0.5) for (const [x, w] of [[a - 0.44, 0.4], [z + 0.04, 0.4]]) block(p, x, y0 * H, x + w, y1 * H, 0, 0.06, L.PLASTER, accent, F | ENDS); else block(p, a - 0.1, y1 * H + 0.02, z + 0.1, y1 * H + 0.14, 0, 0.12, L.CONCRETE, trim, F | B | T); }
       }
       if (Lr === L.DECO) { block(p, W / 2 - 0.13, 0, W / 2 + 0.13, H, 0, 0.3, L.CONCRETE, trim, F | ENDS); if (low) block(p, W / 2 - 0.22, H - 0.5, W / 2 + 0.22, H - 0.1, 0, 0.4, L.CONCRETE, trim, ALL); }
@@ -46,9 +46,9 @@ export function dress(s: Structure, m: QuadMesh) {
       }
       if (f > 0 && f % 4 === 0 && f !== top && q.ny > 5) block(p, 0, -0.1, W, 0.14, 0, 0.16, L.CONCRETE, trim, F | T | B);
     } else if (Lr === L.OFFICE) {
-      block(p, 0, -0.07, W, 0.09, 0, 0.14, L.CONCRETE, trim, F | T | (mid ? B : 0)); if (style > 0.5) block(p, 0.12, H * 0.86, W - 0.12, H * 0.86 + 0.07, 0, 0.62, L.STEEL, ALU, low ? ALL : F | T | B); else { const n = low ? 3 : 1; for (let i = 1; i <= n; i++) block(p, (W * i) / (n + 1) - 0.04, H * 0.28, (W * i) / (n + 1) + 0.04, H * 0.86, 0, 0.22, L.STEEL, DARK, F | ENDS); }
+      block(p, 0, -0.07, W, 0.09, 0, 0.14, L.CONCRETE, trim, low ? F | T | B : F | B); if (style > 0.5) block(p, 0.12, H * 0.86, W - 0.12, H * 0.86 + 0.07, 0, 0.62, L.STEEL, ALU, low ? ALL : F | B); else { const n = low ? 3 : 1; for (let i = 1; i <= n; i++) block(p, (W * i) / (n + 1) - 0.04, H * 0.28, (W * i) / (n + 1) + 0.04, H * 0.86, 0, 0.22, L.STEEL, DARK, F | ENDS); }
     } else if (Lr === L.CURTAIN || Lr === L.CURTAIN_DARK) {
-      const c = Lr === L.CURTAIN ? ALU : DARK, d = style > 0.5 ? 0.26 : 0.12; block(p, -0.035, 0, 0.035, H, 0, d, L.STEEL, c, F | ENDS); if (mid) block(p, 0, -0.05, W, 0.05, 0, 0.1, L.STEEL, c, F | T | B); if (low) block(p, W / 2 - 0.025, 0, W / 2 + 0.025, H, 0, 0.08, L.STEEL, c, F | ENDS); if (last) block(p, W - 0.05, 0, W + 0.05, H, 0, d, L.STEEL, c, F | ENDS);
+      const c = Lr === L.CURTAIN ? ALU : DARK, d = style > 0.5 ? 0.26 : 0.12; block(p, -0.035, 0, 0.035, H, 0, d, L.STEEL, c, F | ENDS); if (mid) block(p, 0, -0.05, W, 0.05, 0, 0.1, L.STEEL, c, low ? F | T | B : F | B); if (low) block(p, W / 2 - 0.025, 0, W / 2 + 0.025, H, 0, 0.08, L.STEEL, c, F | ENDS); if (last) block(p, W - 0.05, 0, W + 0.05, H, 0, d, L.STEEL, c, F | ENDS);
     } else if (Lr === L.LOBBY) {
       block(p, -0.24, 0, 0.24, H, 0, 0.32, L.CONCRETE, trim, F | ENDS); block(p, -0.32, 0, 0.32, 0.5, 0, 0.42, L.CONCRETE, trim, F | T | ENDS); block(p, -0.3, H - 0.46, 0.3, H - 0.2, 0, 0.42, L.CONCRETE, trim, F | T | B | ENDS); if (last) block(p, W - 0.24, 0, W, H, 0, 0.32, L.CONCRETE, trim, F | LE);
       block(p, 0, H - 0.24, W, H + 0.04, 0, 0.36, L.CONCRETE, trim, F | T | B); block(p, 0.24, 0, W - 0.24, 0.13, 0, 0.08, L.STEEL, DARK, F | T);
