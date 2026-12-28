@@ -24,16 +24,23 @@ export class Reflect {
   private sort() { this.scene.traverse((o) => { const m = o as Mesh; if (!m.isMesh || o.userData.level || o.layers.isEnabled(SEEN)) return; const t = m.material as Material; if (o.userData.seen || o.layers.mask !== 1 ? o.userData.seen : !t.transparent && !(o as InstancedMesh).isInstancedMesh) o.layers.enable(SEEN); }); }
   private shoot(cam: PerspectiveCamera, to: WebGLRenderTarget) {
     const { r, scene } = this, xr = r.xr.enabled, was = r.getRenderTarget(), ex = r.toneMappingExposure, sh = r.shadowMap.needsUpdate, on = uMirror[0], pr = uPass[2]; r.xr.enabled = false; r.shadowMap.needsUpdate = false; r.toneMappingExposure = -1; uMirror[0] = 0; uPass[0] = 1; uPass[2] = 0;
-    r.setRenderTarget(to); r.clear(); r.render(scene, cam); r.xr.enabled = xr; r.toneMappingExposure = ex; r.shadowMap.needsUpdate = sh; uMirror[0] = on; uPass[0] = 0; uPass[2] = pr; r.setRenderTarget(was);
+    FILM.tMirror.value = this.all[0].texture; // nothing may read the picture that is being drawn
+    r.setRenderTarget(to); r.clear(); r.render(scene, cam); FILM.tMirror.value = this.flat.texture; r.xr.enabled = xr; r.toneMappingExposure = ex; r.shadowMap.needsUpdate = sh; uMirror[0] = on; uPass[0] = 0; uPass[2] = pr; r.setRenderTarget(was);
   }
-  private c = new Vector3(); private f = new Vector3(); private u = new Vector3();
-  /** The world seen from under the surface, straight below the head. */
+  private f = new Vector3(); private u = new Vector3();
+  private x = new Vector3(); private y = new Vector3(); private z = new Vector3(); private rays = Array.from({ length: 24 }, () => new Vector3());
+  /** The world seen from under the surface, straight below the head. The picture is fitted around the directions in which the surface can
+   *  be seen at all, so none of it is spent on what lies above the horizon. False if the surface is out of sight. */
   private reflect(eye: Vector3, head: Quaternion, h: number, fov: number, aspect: number) {
-    const { cam } = this; this.f.set(0, 0, -1).applyQuaternion(head); this.u.set(0, 1, 0).applyQuaternion(head); this.f.y *= -1; this.u.y *= -1; this.c.copy(eye).setY(2 * h - eye.y); cam.up.copy(this.u); cam.position.copy(this.c); cam.lookAt(this.f.add(this.c)); cam.fov = fov; cam.aspect = aspect; cam.updateProjectionMatrix(); cam.updateMatrix(); cam.matrixWorld.copy(cam.matrix); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    const { cam, rays, x, y, z } = this, t = Math.tan((fov * Math.PI) / 360); let any = false; z.set(0, 0, 0);
+    rays.forEach((r, i) => { const k = i % 6, s = (k / 6) * 2 - 1, e = (i / 6) | 0; r.set((e === 0 ? s : e === 1 ? 1 : e === 2 ? -s : -1) * t * aspect, (e === 0 ? -1 : e === 1 ? s : e === 2 ? 1 : -s) * t, -1).applyQuaternion(head).normalize(); r.y = -r.y; if (r.y > 0) any = true; else r.y = 0; z.add(r.normalize()); });
+    if (!any) return false; z.normalize(); this.u.set(0, 1, 0); if (z.y > 0.9) { this.u.set(0, 1, 0).applyQuaternion(head); this.u.y *= -1; } x.crossVectors(z, this.u).normalize(); y.crossVectors(x, z); let l = 0, r = 0, b = 0, o = 0;
+    for (const q of rays) { const d = Math.max(0.12, q.dot(z)), u = q.dot(x) / d, v = q.dot(y) / d; l = Math.min(l, u); r = Math.max(r, u); b = Math.min(b, v); o = Math.max(o, v); }
+    const n = 0.1, m = 0.05 * (r - l), w = 0.05 * (o - b); cam.position.copy(eye).setY(2 * h - eye.y); cam.matrix.makeBasis(x, y, z.negate()).setPosition(cam.position); cam.matrixWorld.copy(cam.matrix); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.projectionMatrix.makePerspective((l - m) * n, (r + m) * n, (o + w) * n, (b - w) * n, n, 7000);
     uMirrorM.set(this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements);
     // Nothing below the surface may show up in it: the near side of the view is tilted into the plane
-    this.plane.set(this.f.set(0, 1, 0), -h + 0.02).applyMatrix4(cam.matrixWorldInverse); const p = cam.projectionMatrix, e = p.elements, { clip, q } = this; clip.set(this.plane.normal.x, this.plane.normal.y, this.plane.normal.z, this.plane.constant); q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); clip.multiplyScalar(2 / clip.dot(q)); e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1; e[14] = clip.w;
-    this.shoot(cam, this.flat); uMirror[0] = 1; uMirror[1] = h;
+    this.plane.set(this.f.set(0, 1, 0), -h - 0.03).applyMatrix4(cam.matrixWorldInverse); const p = cam.projectionMatrix, e = p.elements, { clip, q } = this; clip.set(this.plane.normal.x, this.plane.normal.y, this.plane.normal.z, this.plane.constant); q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); clip.multiplyScalar(2 / clip.dot(q)); e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1; e[14] = clip.w;
+    this.shoot(cam, this.flat); uMirror[0] = 1; uMirror[1] = h; return true;
   }
   /** One look in one direction, folded into the square. */
   private turn() {

@@ -23,7 +23,9 @@ export async function open({ query = '', vr = false, width = 960, height = 540, 
     /** Draws from a free camera without disturbing the player's rig. */
     window.view = (p, l, fov = 60) => {
       const cam = g.render.camera, T = cam.position.constructor, sp = cam.position.clone(), sq = cam.quaternion.clone(), par = cam.parent, m = cam.layers.mask, f = cam.fov;
-      g.render.scene.add(cam); cam.position.set(...p); cam.lookAt(new T(...l)); cam.fov = fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); cam.layers.enableAll();
+      g.render.scene.add(cam); cam.position.set(...p); cam.lookAt(new T(...l)); cam.fov = fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); cam.layers.enableAll(); cam.layers.disable(9);
+      // Reflections are drawn over several frames: give them time to catch up with this view
+      if (window.settle) { for (let i = 0; i < 12; i++) g.draw(); g.render.renderer.info.reset(); }
       const u = window.shot(); par.add(cam); cam.position.copy(sp); cam.quaternion.copy(sq); cam.layers.mask = m; cam.fov = f; cam.updateProjectionMatrix(); return u;
     };
     window.shot = (q = 0.85) => { g.render.renderer.shadowMap.needsUpdate = true; g.draw(); return g.render.renderer.domElement.toDataURL('image/jpeg', q); };

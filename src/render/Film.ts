@@ -3,7 +3,7 @@
  * and the way out of the shader. Materials write scene light. In the full pipeline it stays linear and unlimited until bloom and
  * grading have seen it; on the plain path each pixel is graded on the spot, through the same table.
  */
-import { ShaderChunk, ShaderLib, UniformsUtils, Vector3, type IUniform, type Texture } from 'three';
+import { ShaderChunk, ShaderLib, ShaderMaterial, UniformsUtils, Vector3, type IUniform, type Texture } from 'three';
 import { EPS, HI, LO, SIZE } from './Grade';
 
 export const SUN = new Vector3(-0.62, 0.40, 0.42).normalize();
@@ -36,6 +36,8 @@ export const FILM = {
   uSky: { value: uSky }, uHaze: { value: uHaze }, uSunGlow: { value: uGlow }, uFilm: { value: uFilm }, uFlash: { value: uFlash }, uFog: { value: uFog }, uAir: { value: uAir }, uAirAt: { value: uAirAt }, uShade: { value: uShade }, uMirror: { value: uMirror }, uMirrorM: { value: uMirrorM }, uProbe: { value: uProbe }, uPass: { value: uPass }, uClock,
   tGrade: tex(), tSkyLow: tex(), tAir: tex(), tShade: tex(), tMirror: tex(), tProbeA: tex(), tProbeB: tex(),
 };
+/** Hand-written materials get the shared values too. Without them their tables would read from the wrong texture unit and the chip would refuse to draw them. */
+ShaderMaterial.prototype.onBeforeCompile = function (s) { for (const k in FILM) s.uniforms[k] ??= (FILM as Record<string, IUniform>)[k]; };
 for (const l of Object.values(ShaderLib) as { uniforms: Record<string, unknown> }[]) if (l.uniforms.fogColor) Object.assign(l.uniforms, FILM);
 { // three copies a material's values when it is made. These are meant to be shared.
   const copy = UniformsUtils.clone; (UniformsUtils as { clone: unknown }).clone = (src: Record<string, IUniform>) => { const own: Record<string, IUniform> = {}, all = FILM as Record<string, IUniform>; for (const k in src) if (src[k] !== all[k]) own[k] = src[k]; const o = copy(own) as Record<string, IUniform>; for (const k in src) if (src[k] === all[k]) o[k] = all[k]; return o; };
