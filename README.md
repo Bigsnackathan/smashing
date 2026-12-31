@@ -63,6 +63,8 @@ Blows landed in a row build a combo, and every fifth one sets off your hero's fi
 
 Jet pack fighters leap at you from far off. Drones swarm and die in one hit. The walker is a seven metre machine whose arms can be torn off once their plating is broken; break a leg and it falls. A red ring on the ground shows where its hammer will land.
 
+**Bedrock** is a giant of split rock, sixteen metres tall. It gets up out of the street, wades through buildings, picks up parked cars and throws them, and climbs a tower to leap down on you. Hit it hard while it is on a wall and it falls. It is built from twenty-six pieces: plates come off first, then arms, legs and head, and it crawls after you with what is left until its core gives. Ask for it in the menu under World, or beat the full assault. Plates and boulders can be thrown back.
+
 ## Breaking things
 
 Walls crack before they give way, with the cracks spreading from the hole and climbing when a floor is overloaded. A weak floor bursts bay by bay, then the storeys above come down in tilted slabs. Fire leaves soot, lightning blacks out a building, and arcane blasts leave the pieces floating. Cars lose glass, doors, bonnet and wheels, smoke, catch fire, and their drivers run.

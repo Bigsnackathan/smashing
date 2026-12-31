@@ -21,7 +21,7 @@ export class CombatSystem {
   readonly npcs: Npc[] = [];
   private crowd: HumanoidRenderer; private order: [number, Npc][] = [];
   private cool = [0, 0]; private slamCool = [0, 0];
-  readonly missiles: { prop: Prop; age: number; dmg: number }[] = [];
+  readonly missiles: { prop: Prop; age: number; dmg: number; /** Half its size, for things bigger than a brick. */ r?: number }[] = [];
   private lines: LineSegments; private linePts: number[] = []; private tracers: { a: Vector3; b: Vector3; t: number }[] = [];
   private camps: Camp[] = [];
   kos = 0;
@@ -348,7 +348,8 @@ poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
     }
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i]; m.age += dt; const q = m.prop.pos, s = this.g.scaling;
-      if (!m.prop.gone && Math.hypot(q.x - p.pos.x, q.z - p.pos.z) < s.radius + 0.25 && q.y > p.pos.y && q.y < p.pos.y + s.height && m.age > 0.1) { p.hurt(m.dmg, q.clone().sub(p.pos).setY(0).normalize().negate()); m.prop.body?.setLinvel({ x: 0, y: 1, z: 0 }, true); this.missiles.splice(i, 1); continue; }
+      const R = m.r ?? 0; if (m.prop.held) { this.missiles.splice(i, 1); continue; } // caught
+      if (!m.prop.gone && Math.hypot(q.x - p.pos.x, q.z - p.pos.z) < s.radius + 0.25 + R && q.y > p.pos.y - R && q.y < p.pos.y + s.height + R && m.age > 0.1) { p.hurt(m.dmg, q.clone().sub(p.pos).setY(0).normalize().negate()); if (R) { const v = m.prop.body?.linvel(); if (v) m.prop.body!.setLinvel({ x: v.x * -0.2, y: 4, z: v.z * -0.2 }, true); } else m.prop.body?.setLinvel({ x: 0, y: 1, z: 0 }, true); this.missiles.splice(i, 1); continue; }
       if (m.age > 3) this.missiles.splice(i, 1);
     }
     for (const t of this.tracers) { t.t -= dt; this.linePts.push(...t.a.toArray(), ...t.b.toArray()); } this.tracers = this.tracers.filter((t) => t.t > 0);

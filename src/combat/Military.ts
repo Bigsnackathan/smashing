@@ -6,8 +6,9 @@ import type { Prop } from '../city/PropSystem';
 import { BASE } from '../world/Terrain';
 import { SITES } from '../world/Atlas';
 import { Walker, flyDrone } from './Machines';
+import { Giant } from './Giant';
 
-export interface Unit { kind: 'tank' | 'heli' | 'drone' | 'walker'; body: Prop; top: Prop | null; walker?: Walker; seed: number; dodge: number; yaw: number; aim: number; v: number; cool: number; burst: number; t: number; side: number; home: boolean; alt: number; vel: Vector3; dead: boolean; gun: number; leaving?: boolean;
+export interface Unit { kind: 'tank' | 'heli' | 'drone' | 'walker' | 'giant'; body: Prop; top: Prop | null; walker?: Walker | Giant; seed: number; dodge: number; yaw: number; aim: number; v: number; cool: number; burst: number; t: number; side: number; home: boolean; alt: number; vel: Vector3; dead: boolean; gun: number; leaving?: boolean;
   /** Line of sight: seconds without it, the last answer, and when to ask again. */
   blind: number; open?: boolean; look?: number }
 interface Shell { p: Vector3; v: Vector3; r: number; dmg: number; age: number; mine: boolean; rocket: boolean }
@@ -21,9 +22,9 @@ export class Military {
   constructor(private g: Game) {}
 
   spawn(kind: Unit['kind'], x: number, z: number, home = false): Unit {
-    if (kind === 'drone' || kind === 'walker') {
-      const y = this.g.ground.heightAt(x, z), drone = kind === 'drone', body = this.g.props.spawn(drone ? 'drone' : 'mechhull', x, drone ? y + 14 : y + 4, z); body.driven = true; body.armor = drone ? 900 : 1300000; if (drone) body.explosive = true;
-      const u: Unit = { kind, body, top: null, seed: Unique++, dodge: 0, yaw: 0, aim: 0, v: 0, cool: 2 + Math.random() * 2, burst: 0, t: Math.random() * 9, side: Math.random() < 0.5 ? 1 : -1, home, alt: 0, vel: V(), dead: false, gun: 0, blind: 0 }; if (!drone) u.walker = new Walker(this.g, u); this.units.push(u); return u;
+    if (kind === 'drone' || kind === 'walker' || kind === 'giant') {
+      const y = this.g.ground.heightAt(x, z), drone = kind === 'drone', body = this.g.props.spawn(drone ? 'drone' : kind === 'giant' ? 'giantcore' : 'mechhull', x, drone ? y + 14 : kind === 'giant' ? y - 14 : y + 4, z); body.driven = true; body.armor = drone ? 900 : kind === 'giant' ? 2200000 : 1300000; if (drone) body.explosive = true;
+      const u: Unit = { kind, body, top: null, seed: Unique++, dodge: 0, yaw: 0, aim: 0, v: 0, cool: 2 + Math.random() * 2, burst: 0, t: Math.random() * 9, side: Math.random() < 0.5 ? 1 : -1, home, alt: 0, vel: V(), dead: false, gun: 0, blind: 0 }; if (!drone) u.walker = kind === 'giant' ? new Giant(this.g, u) : new Walker(this.g, u); this.units.push(u); return u;
     }
     const { props, ground } = this.g, y = ground.heightAt(x, z), heli = kind === 'heli', alt = heli ? y + 26 : y;
     const body = props.spawn(heli ? 'helicopter' : 'battletank', x, alt, z), top = props.spawn(heli ? 'rotor' : 'turret', x, alt + 1.6, z); body.driven = top.driven = true; body.armor = heli ? 60000 : 420000;
@@ -42,6 +43,7 @@ export class Military {
   private lose(u: Unit) {
     u.dead = true; this.downed++; const { props } = this.g, b = u.body;
     if (u.kind === 'drone') { if (!b.gone) { const k = props.loosen(b); k.setLinvel({ x: u.vel.x * 0.6, y: 1, z: u.vel.z * 0.6 }, true); k.setAngvel({ x: 7, y: 14 * u.side, z: 5 }, true); } this.g.glow.burst(b.pos, 10, 6, 0.25, 0.35, 0xffe6a0, 0xff6a1a); this.g.combat.kos++; this.g.bus.emit('ko', { kind: 'drone' }); this.g.transform.addRage(0.03); return; }
+    if (u.kind === 'giant') { this.crumble(u); return; }
     if (u.walker) {
       for (const q of u.walker.parts) if (q.driven && !q.gone) { const k = props.loosen(q), d = q.pos.clone().sub(b.pos).normalize(); k.setLinvel({ x: u.vel.x + d.x * 2, y: 1, z: u.vel.z + d.z * 2 }, true); }
       if (!b.gone) { const f = V(-Math.sin(u.yaw), 0, -Math.cos(u.yaw)), k = props.loosen(b); k.setLinvel({ x: f.x * 2, y: 0, z: f.z * 2 }, true); k.setAngvel({ x: -f.z * 0.9, y: 0.2, z: f.x * 0.9 }, true); this.g.fx.explosion(b.pos.clone(), 6); this.g.bus.emit('explosion', { p: b.pos.clone(), r: 6 }); this.g.powers.fire.light(b.pos, UP, 2, null, b); }
@@ -50,6 +52,12 @@ export class Military {
     if (u.top && !u.top.gone) { const t = props.loosen(u.top); if (u.kind === 'tank') t.setLinvel({ x: u.vel.x + (Math.random() - 0.5) * 5, y: 8, z: u.vel.z + (Math.random() - 0.5) * 5 }, true); else { t.setLinvel({ x: u.vel.x, y: 5, z: u.vel.z }, true); t.setAngvel({ x: 1, y: 24, z: 2 }, true); } }
     if (u.kind === 'heli' && !b.gone) { b.explosive = true; if (!b.held) { const k = props.loosen(b); k.setLinvel({ x: u.vel.x, y: Math.min(u.vel.y, 0), z: u.vel.z }, true); k.setAngvel({ x: 0.6, y: 5 * u.side, z: 0.8 }, true); if (!b.burning) b.burning = 3.4; } }
     this.g.combat.kos++; this.g.bus.emit('ko', { kind: u.kind }); this.g.transform.addRage(0.12); this.g.bus.emit('toast', { text: u.kind === 'tank' ? 'TANK WRECKED' : 'HELICOPTER DOWN' });
+  }
+  /** The heart of it goes, and everything it held together comes down. */
+  private crumble(u: Unit) {
+    const { g } = this, { props } = g, c = u.body.pos.clone(); for (const q of [u.body, ...u.walker!.parts]) if (q.driven && !q.gone) { const k = props.loosen(q), d = q.pos.clone().sub(c), l = d.length() || 1; k.setLinvel({ x: u.vel.x * 0.4 + (d.x / l) * 6, y: 3 + Math.random() * 5, z: u.vel.z * 0.4 + (d.z / l) * 6 }, true); k.setAngvel({ x: Math.random() * 3 - 1.5, y: Math.random() * 2 - 1, z: Math.random() * 3 - 1.5 }, true); }
+    g.fx.explosion(c, 11); g.bus.emit('explosion', { p: c.clone(), r: 11 }); g.glow.burst(c, 70, 20, 0.16, 1.6, 0xffd9a0, 0xff4a12); g.fx.dust(c, 26, 5, V(0, 1.4, 0), 'concrete'); g.fx.chips(c, V(0, 12, 0), 40, 0.4, 'concrete', 3); g.fx.ring(c.clone().setY(g.ground.heightAt(c.x, c.z)), 30, 0.9); g.destruct.shatterGlass(c, 34, 40); g.bus.emit('power', { kind: 'giantDie', p: c, k: 1 });
+    g.combat.awe(c, 90, 1); g.combat.kos++; g.bus.emit('ko', { kind: 'giant' }); g.transform.addRage(0.6); g.haptics.pulse('both', 1, 400); g.bus.emit('toast', { text: 'BEDROCK BROKEN', sub: 'It goes back to being the ground' }); for (const n of g.combat.npcs) if (n.hostile && !n.down && n.pos.distanceTo(c) < 80) n.go('flee');
   }
   private muzzle(u: Unit) { const f = V(-Math.sin(u.aim), 0, -Math.cos(u.aim)); return u.kind === 'tank' ? u.top!.pos.clone().addScaledVector(f, 6.4).add(V(0, 0.05, 0)) : u.body.pos.clone().addScaledVector(f, 2.6).add(V(Math.cos(u.aim) * 2 * u.side, -0.4, -Math.sin(u.aim) * 2 * u.side)); }
   fire(from: Vector3, v: Vector3, r: number, dmg: number, rocket: boolean) { this.shells.push({ p: from.clone(), v: v.clone(), r, dmg, age: 0, mine: false, rocket }); this.g.bus.emit(rocket ? 'rocket' : 'shell', { p: from.clone() }); this.g.fx.dust(from, 3, rocket ? 0.7 : 1.3, v.clone().normalize().multiplyScalar(rocket ? -1 : 2), 'metal', 0xffc27a, 0.8); }

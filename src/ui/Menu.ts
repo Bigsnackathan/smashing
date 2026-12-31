@@ -65,7 +65,7 @@ export class Menu {
       sw(50, 656, 'Skin', POWERS[v.power].skin, 'tone'); sw(620, 656, 'Hair', HAIRS, 'hair'); sw(50, 740, 'Shirt', SHIRTS, 'shirt'); sw(620, 740, 'Trousers', PANTS, 'pants');
     } else if (this.tab === 'world') {
       const q4 = (i: number, y: number, h: number, l: string, on: boolean, act: () => void) => cell(40 + (i % 4) * 282, y + Math.floor(i / 4) * (h + 8), 274, h, l, on, act);
-      head('Pick a fight', 146); [...LEVELS.slice(1), ...EXTRA].forEach((l, i) => q4(i, 174, 76, plain(l), g.response.level === i + 1, () => { g.response.summon(i + 1); this.toggle(false); })); q4(7, 174, 76, 'Send all home', false, () => { g.response.calm(); this.toggle(false); });
+      head('Pick a fight', 146); const q5 = (i: number, l: string, on: boolean, act: () => void) => cell(40 + (i % 5) * 225, 174 + Math.floor(i / 5) * 84, 218, 76, l, on, act), all = [...LEVELS.slice(1), ...EXTRA]; all.forEach((l, i) => q5(i, plain(l), g.response.level === i + 1, () => { g.response.summon(i + 1); this.toggle(false); })); q5(all.length, 'Send all home', false, () => { g.response.calm(); this.toggle(false); });
       if (this.places.length) head('Travel to', 370); this.places.slice(0, 20).forEach((q, i) => q4(i, 398, 74, q.name, false, () => { g.travel(q.p); this.toggle(false); }));
     } else {
       const rows: (typeof CHOICES[number]['key'])[][] = [['response'], ['difficulty'], ['sky'], ['turn', 'comfort'], ['tips', 'music']];

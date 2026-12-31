@@ -1,20 +1,23 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Matrix4, MeshStandardMaterial, Euler, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { Rng, V, clamp, type Mat } from '../core/util';
+import { giantParts } from './GiantModels';
 import { uClock } from '../render/Film';
 
 export interface PropType {
   geo: BufferGeometry; /** Cheap stand-in for distance. */ far?: BufferGeometry; half: [number, number, number]; cy: number; mass: number; mat: Mat;
   /** Energy that tears it off its footing. 0 means it was never fixed. */
   anchor: number; view: number; vehicle?: boolean; hp: number; round?: boolean; breaks?: boolean; colR?: number;
+  /** Part of something that walks: its plating soaks up blows, and it cannot be plucked off while that holds. */
+  limb?: boolean;
 }
-type Fin = [paint: number, rough: number, metal: number, glow: number];
+export type Fin = [paint: number, rough: number, metal: number, glow: number];
 const MATTE: Fin = [0, 0.85, 0, 0], METAL: Fin = [0, 0.4, 0.8, 0], PAINT: Fin = [1, 0.2, 0.3, 0], GLASS: Fin = [0, 0.06, 0.7, 0], RUBBER: Fin = [0, 0.95, 0, 0], GLOW: Fin = [0, 0.4, 0, 1], /** Lamps that are there to be seen in full sun. */ SIGNAL: Fin = [0, 0.3, 0, 6], CHROME: Fin = [0, 0.16, 0.95, 0],
   /** Told apart by roughness: planks and bark; stone; cloth and dull paint keep MATTE. */ WOOD: Fin = [0, 0.8, 0, 0];
 const PLANK = new Set([0x7b5432, 0xa67c4a, 0x7f5b33, 0x8a6238, 0xb08a5c, 0x5a4433, 0x6e3b26, 0x7a4129, 0x6a3823, 0x5d3120, 0xb98a5a, 0xc9a26a, 0xc49a63, 0x8c6a48, 0x3b2a1c]);
 /** Foliage: a mottled mass of leaves, or cards of separate leaves (their second and third numbers then hold the place on the card). */
 const BUSH: Fin = [0, 0.95, 0, -2], /** Marks a leaf card as a spray of needles, or a frond. */ NEEDLE = -1.25;
 
-class B {
+export class B {
   p: number[] = []; n: number[] = []; c: number[] = []; m: number[] = [];
   add(g: BufferGeometry, col: number, f: Fin, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, vary = 0) {
     const q = (g.index ? g.toNonIndexed() : g).applyMatrix4(new Matrix4().compose(V(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz)), V(sx, sy, sz)));
@@ -290,7 +293,7 @@ export function makePropTypes(): Record<string, PropType> {
   P('helicopter', hc, [1.2, 1.4, 3.6], 1.6, 5600, 'metal', 0, 460, 1, { vehicle: true });
   const ro = new B(); for (let i = 0; i < 4; i++) ro.box(0x17181a, MATTE, Math.cos(i * 1.571) * 2.7, 0, Math.sin(i * 1.571) * 2.7, 5.2, 0.05, 0.3, 0.06, -i * 1.571, 0); P('rotor', ro, [2.5, 0.05, 2.5], 0, 300, 'metal', 0, 460, 1); void OD;
   // The walking machine: every limb hangs down its own -Y from the joint, so it can be aimed like a bone
-  { const M = 0x5a5f58, D = 0x2a2d2b, Y = 0xc98a1e, RED = 0xff2a12, STEEL: Fin = [0, 0.5, 0.55, 0], mech = (n: string, b: B, half: [number, number, number], cy: number, mass: number) => P(n, b, half, cy, mass, 'metal', 0, 420, 1);
+  { const M = 0x5a5f58, D = 0x2a2d2b, Y = 0xc98a1e, RED = 0xff2a12, STEEL: Fin = [0, 0.5, 0.55, 0], mech = (n: string, b: B, half: [number, number, number], cy: number, mass: number) => P(n, b, half, cy, mass, 'metal', 0, 420, 1, { limb: true });
     const h = new B().box(D, STEEL, 0, 0, 0, 1.9, 0.6, 1.2).cyl(0x8f9498, CHROME, 0, 0.45, 0, 0.55, 0.65, 0.5, 14).box(M, STEEL, 0, 1.35, 0.1, 2.5, 1.5, 1.9).box(M, STEEL, 0, 1.25, -1.0, 1.9, 1.05, 0.7, 0.22).box(M, STEEL, 0, 2.15, -0.15, 1.7, 0.35, 1.7, -0.1).box(D, STEEL, 0, 1.75, -1.18, 1.5, 0.42, 0.5, -0.18).box(RED, SIGNAL, 0, 1.78, -1.44, 1.1, 0.13, 0.06, -0.18).box(D, STEEL, 0, 1.4, 1.2, 1.7, 1.3, 0.5);
     for (const k of [-1, 1]) { h.box(Y, STEEL, k * 1.45, 1.9, 0, 0.7, 0.85, 1.25, 0, 0, -k * 0.12).box(D, STEEL, k * 1.45, 1.35, 0, 0.55, 0.4, 0.9).box(M, STEEL, k * 1.05, 2.85, 0.2, 0.85, 0.75, 1.3, 0.12).cyl(0x3a3d3a, METAL, k * 0.55, 1.9, 1.5, 0.16, 0.2, 1.4, 10, 0.25).box(0xfff0cf, GLOW, k * 0.98, 1.25, -1.36, 0.28, 0.16, 0.06); for (let i = 0; i < 6; i++) h.cyl(0x0c0d0c, MATTE, k * 1.05 + ((i % 3) - 1) * 0.25, 2.72 + Math.floor(i / 3) * 0.3, -0.47, 0.095, 0.095, 0.06, 10, Math.PI / 2); for (let i = 0; i < 3; i++) h.box(D, STEEL, k * 0.95, 0.95 + i * 0.22, -1.25, 0.45, 0.07, 0.16, 0.22); }
     mech('mechhull', h, [1.6, 1.5, 1.25], 1.4, 26000);
@@ -300,6 +303,7 @@ export function makePropTypes(): Record<string, PropType> {
     mech('mechfist', new B().cyl(0x8f9498, CHROME, 0, 0, 0, 0.42, 0.42, 0.8, 14, 0, Math.PI / 2).box(M, STEEL, 0, -0.95, 0, 0.6, 1.6, 0.65).cyl(0xa4a9ad, CHROME, 0, -2.0, 0, 0.2, 0.2, 1.0, 10).box(D, STEEL, 0, -2.75, 0, 1.15, 0.95, 1.15).box(Y, STEEL, 0, -2.5, 0, 1.22, 0.16, 1.22).box(0x8f9498, CHROME, 0, -3.25, 0, 0.95, 0.12, 0.95), [0.55, 1.6, 0.55], -1.6, 2400);
     const dr = new B().add(new SphereGeometry(0.24, 12, 8), 0x2b2e33, STEEL, 0, 0, 0, 0, 0, 0, 1, 0.6, 1.35).box(RED, SIGNAL, 0, 0, -0.32, 0.2, 0.05, 0.03).cyl(0x15161a, METAL, 0, -0.14, -0.2, 0.03, 0.03, 0.4, 6, Math.PI / 2); for (let i = 0; i < 4; i++) { const a = i * 1.5708 + 0.785, x = Math.cos(a) * 0.46, z = Math.sin(a) * 0.46; dr.box(0x3a3e44, STEEL, x * 0.5, 0.02, z * 0.5, 0.5, 0.045, 0.07, 0, -a, 0).add(new TorusGeometry(0.21, 0.02, 5, 16), 0xc98a1e, STEEL, x, 0.05, z, Math.PI / 2).cyl(0x9aa0a8, METAL, x, 0.06, z, 0.185, 0.185, 0.012, 14); }
     P('drone', dr, [0.55, 0.16, 0.55], 0, 34, 'metal', 0, 260, 700); }
+  giantParts(() => new B(), (n, b, half, cy, mass) => P(n, b, half, cy, mass, 'concrete', 0, 520, 1, { limb: true }));
   // Fragments shaken loose from facades
   P('acunit', new B().box(0xb9bcbc, METAL, 0, 0.3, 0, 0.9, 0.6, 0.55).box(0x3a3d3f, MATTE, 0, 0.3, -0.28, 0.7, 0.45, 0.02), [0.45, 0.3, 0.27], 0.3, 45, 'metal', 0, 60);
   return t;

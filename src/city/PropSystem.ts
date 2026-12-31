@@ -113,7 +113,8 @@ export class PropSystem {
     if (p.gone) return;
     const t = p.type;
     if (p.anchored && energy < t.anchor) { if (energy > 200) this.g.bus.emit('impact', { p: at, energy, material: t.mat, byPlayer }); return; }
-    if (p.name.startsWith('mech') && p.driven) energy = Math.min(energy, 170000); if (p.armor > 0 && p.driven && (p.armor -= energy) > 0) { this.g.bus.emit('vehicleHit', { p: at.clone(), energy }); this.dentProp(p, at, dir, energy); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), 6, 0.08, 'metal'); return; }
+    if (t.limb && p.driven && t.mat === 'concrete' && !byPlayer) { if (energy < 200000) return; energy = 60000; } // masonry it brings down on itself; a whole storey still counts
+    if (t.limb && p.driven) energy = Math.min(energy, 170000); if (p.armor > 0 && p.driven && (p.armor -= energy) > 0) { if (t.mat === 'concrete') { this.g.bus.emit('impact', { p: at.clone(), energy, material: 'concrete', byPlayer }); this.g.fx.chips(at, dir.clone().multiplyScalar(-6), 12, 0.2, 'concrete', 0.5); this.g.fx.dust(at, 2, 1.2, dir.clone().multiplyScalar(-1), 'concrete'); } else { this.g.bus.emit('vehicleHit', { p: at.clone(), energy }); this.dentProp(p, at, dir, energy); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), 6, 0.08, 'metal'); } return; }
     const drove = p.driven && !!t.far && p.armor <= 0; const b = this.loosen(p, dir, energy); if (drove && energy > 4000) this.bail(p);
     this.g.bus.emit(t.vehicle ? 'vehicleHit' : 'impact', { p: at.clone(), energy, material: t.mat, byPlayer } as any);
     if (push && !p.held) {
@@ -200,7 +201,7 @@ export class PropSystem {
     this.remove(p);
   }
   /** A walker's limb cannot simply be plucked off while its plating holds. */
-  bolted(p: Prop) { return p.driven && p.name.startsWith('mech') && p.armor > 130000; }
+  bolted(p: Prop) { return p.driven && !!p.type.limb && p.armor > (p.name === 'giantslab' ? 40000 : 130000); }
   explode(p: Prop) {
     if (p.gone) return;
     if (p.name === 'drone') { const at = p.pos.clone(); this.remove(p); this.g.fx.explosion(at, 1.8); this.g.bus.emit('explosion', { p: at, r: 1.8 }); this.g.combat.blast(at, 2.5, 5); return; }
@@ -222,7 +223,7 @@ export class PropSystem {
       if (p === skip || p.held || Math.abs(p.pos.y - c.y) > r) continue;
       const d = p.pos.clone().sub(c), l = d.length(), k = 1 - l / (r + 0.01), e = 0.5 * p.type.mass * (dv * k) ** 2;
       if (p.anchored && e < p.type.anchor) continue;
-      if (p.driven && p.name.startsWith('mech')) { if (damage) this.hit(p, p.pos.clone(), d.divideScalar(l || 1), Math.min(e * 0.02, 60000 * k), true, false); continue; }
+      if (p.driven && p.type.limb) { if (damage) this.hit(p, p.pos.clone(), d.divideScalar(l || 1), Math.min(e * 0.02, 60000 * k), true, false); continue; }
       const m = clamp(900 / p.type.mass, 0.25, 1.5) * dv * k;
       d.divideScalar(l || 1); d.y = Math.max(d.y, 0.45); const b = this.loosen(p, d, e);
       b.applyImpulse(d.clone().multiplyScalar(m * p.type.mass), true); b.applyTorqueImpulse({ x: (Math.random() - 0.5) * m * p.type.mass * 0.3, y: 0, z: (Math.random() - 0.5) * m * p.type.mass * 0.3 }, true);
@@ -265,7 +266,7 @@ export class PropSystem {
         }
         if (p.thrownAt && p.thrownByPlayer) { const d = Math.hypot(p.pos.x - p.thrownAt.x, p.pos.z - p.thrownAt.z); if (p.type.vehicle && d > 4) this.g.bus.emit('carTossed', { distance: d }); p.thrownAt = null; }
       } else if (b.type === 'prop') {
-        const o = b.ref as Prop;
+        const o = b.ref as Prop; if (o.type.limb && o.driven && !p.thrownByPlayer) continue; // what it kicks aside or sheds does not hurt it
         if (e > 1500 && this.time - o.lastHit > 0.15) { o.lastHit = this.time; this.hit(o, at, dir, e * 0.5, p.thrownByPlayer, o.anchored || o.driven); this.hit(p, at, dir.clone().negate(), e * 0.25, p.thrownByPlayer, false); }
       } else if (b.type === 'npc' && !(p.held && p.type.mass < 25)) this.g.combat.struck(b.ref, dir, clamp(sp * Math.min(1.6, p.type.mass / 60), 0, 30), at, p.thrownByPlayer);
     }
@@ -298,7 +299,7 @@ export class PropSystem {
   }
   /** Room for more of one kind. In a headset knee-high things get a contact patch instead of a shadow (Contact). */
   private grow(n: string, t: PropType, near: boolean) {
-    const old = this.meshes[n], mesh = new InstancedMesh(near ? t.geo : t.far!, this.mat, Math.max(16, Math.ceil((old?.list.length ?? 0) * 1.6))); mesh.receiveShadow = near; mesh.castShadow = near && (this.g.perf.tier > 0 || !low(t)); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE); mesh.boundingSphere = new Sphere(); mesh.count = 0;
+    const old = this.meshes[n], mesh = new InstancedMesh(near ? t.geo : t.far!, this.mat, Math.max(16, Math.ceil((old?.list.length ?? 0) * 1.6))); mesh.receiveShadow = near; mesh.castShadow = near && (this.g.perf.tier > 0 || !low(t) && n !== 'gianthead' && n !== 'giantslab'); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE); mesh.boundingSphere = new Sphere(); mesh.count = 0;
     if (old) { mesh.instanceMatrix.array.set(old.mesh.instanceMatrix.array); mesh.instanceColor!.array.set(old.mesh.instanceColor!.array); mesh.boundingSphere.copy(old.mesh.boundingSphere!); this.group.remove(old.mesh); old.mesh.dispose(); }
     this.group.add(mesh); const e = { mesh, list: old?.list ?? [], moved: true }; this.meshes[n] = e; return e;
   }
