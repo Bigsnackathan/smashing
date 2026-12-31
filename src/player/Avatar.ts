@@ -69,7 +69,7 @@ export class Avatar {
     const build = (P.green ? (s.power < 1 ? s.power * 0.58 : 0.58 + (s.power - 1) * 0.42) : { red: 0.58, blue: 0.44, purple: 0.4, green: 1, steel: 0 }[P.type] * s.power + (P.type === 'steel' ? this.c.suit.build * smooth(0, 0.6, this.woven) : 0)) + t.strain * 0.08 * Math.min(1, s.power + 0.2) + (cover?.bulk ? (cover.bulk - 1) * 0.35 : 0);
     this.build += (build - this.build) * (dt > 0 ? damp(t.busy ? 40 : 14, dt) : 1); const m = clamp(this.build, 0, 1.1); // 0 the boy, 1 the giant
     this.snarl += (clamp(cover ? 0.75 : t.busy ? 1 : hitting ? 0.9 : t.rage * 0.8 + (s.power - 1) * 0.12, 0, 1) - this.snarl) * damp(hitting ? 14 : 5, dt); this.c.shape(m, this.snarl); u.rage.value = P.green ? clamp(t.rage * 0.8 + (t.busy ? 0.5 : 0), 0, 1) : P.type === 'steel' ? 0 : 0.25 + P.charge * 0.7;
-    const dressed = this.woven < 1, plates = this.c.suit.body.visible; for (const o of [this.c.parts, this.c.heads, this.mirror?.root.children ?? []]) for (const q of o) if (q.name === 'shirt') q.visible = dressed && this.woven < 0.92 && u.shirt.value <= 1.03; else if (q.name === 'shoes') q.visible = this.shod && !u.shoes.value; else if (q.name === 'pants') q.visible = this.legs; else if (q.name === 'armor' || q.name === 'helmet') q.visible = plates; else if (q.name !== 'body') q.visible = !this.sealed; // nothing left to draw
+    const dressed = this.woven < 1, plates = this.c.suit.body.visible, cap = this.c.suit.head.visible; for (const o of [this.c.parts, this.c.heads, this.mirror?.root.children ?? []]) for (const q of o) if (q.name === 'shirt') q.visible = dressed && this.woven < 0.92 && u.shirt.value <= 1.03; else if (q.name === 'shoes') q.visible = this.shod && !u.shoes.value; else if (q.name === 'pants') q.visible = this.legs; else if (q.name === 'armor') q.visible = plates; else if (q.name === 'helmet') q.visible = cap; else if (q.name !== 'body') q.visible = !this.sealed; // nothing left to draw
     if (third) render.camera.layers.enable(this.HEAD_LAYER); else render.camera.layers.disable(this.HEAD_LAYER);
 
     // Which way the trunk faces: it follows the look, and the feet follow the trunk
@@ -107,7 +107,7 @@ export class Avatar {
     for (let i = 0; i < 2; i++) this.arm(i, dt, { m, third, vr, chestQ, sw, runs, br, pose, inp: input.hands[i], hs });
     for (let i = 0; i < 2; i++) this.leg(i, m, runs, flying, ground);
     this.group.updateMatrixWorld(true);
-    if (this.mirror) this.mirror.root.visible = p.pos.distanceTo(v3((this.mirror.plane.x0 + this.mirror.plane.x1) / 2, 0, this.mirror.plane.z)) < 14;
+    if (this.mirror) { const { x0, x1, z } = this.mirror.plane, e = render.camera.matrixWorld.elements; this.mirror.root.visible = p.pos.distanceTo(v3((x0 + x1) / 2, 0, z)) < 14 && [x0, (x0 + x1) / 2, x1].some((x) => { const dx = x - e[12], dz = z - e[14], l = Math.hypot(dx, dz); return l < 2.5 || -(e[8] * dx + e[10] * dz) > 0.25 * l; }); } // no picture of him when he looks away from the glass
   }
   private legLen() { const h = this.rest('legR'), k = this.rest('shinR'), a = this.rest('footR'); return h.distanceTo(k) + k.distanceTo(a); }
 
