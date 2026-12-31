@@ -22,7 +22,7 @@ export class Avatar {
   /** The pose struck on the start page: where each fist goes in body space, how far he hunches and turns. */
   cover: { hands: [Vector3, Vector3]; fists: [number, number]; hunch: number; twist: number; wide: number; bulk?: number } | null = null;
   /** How far the woven suit has spread, and whether the helmet is shut. Written by the suit system. */
-  woven = 0; sealed = false; get suit() { return this.c.suit; } bone(n: string) { return this.b[n]; }
+  woven = 0; sealed = false; legs = true; shod = true; get suit() { return this.c.suit; } bone(n: string) { return this.b[n]; }
   mirror: { plane: { z: number; x0: number; x1: number }; root: Group } | null = null;
   private inv = new Matrix4();
 
@@ -69,7 +69,7 @@ export class Avatar {
     const build = (P.green ? (s.power < 1 ? s.power * 0.58 : 0.58 + (s.power - 1) * 0.42) : { red: 0.58, blue: 0.44, purple: 0.4, green: 1, steel: 0 }[P.type] * s.power + (P.type === 'steel' ? this.c.suit.build * smooth(0, 0.6, this.woven) : 0)) + t.strain * 0.08 * Math.min(1, s.power + 0.2) + (cover?.bulk ? (cover.bulk - 1) * 0.35 : 0);
     this.build += (build - this.build) * (dt > 0 ? damp(t.busy ? 40 : 14, dt) : 1); const m = clamp(this.build, 0, 1.1); // 0 the boy, 1 the giant
     this.snarl += (clamp(cover ? 0.75 : t.busy ? 1 : hitting ? 0.9 : t.rage * 0.8 + (s.power - 1) * 0.12, 0, 1) - this.snarl) * damp(hitting ? 14 : 5, dt); this.c.shape(m, this.snarl); u.rage.value = P.green ? clamp(t.rage * 0.8 + (t.busy ? 0.5 : 0), 0, 1) : P.type === 'steel' ? 0 : 0.25 + P.charge * 0.7;
-    const dressed = this.woven < 1, plates = this.c.suit.body.visible; for (const o of [this.c.parts, this.c.heads, this.mirror?.root.children ?? []]) for (const q of o) if (q.name === 'shirt') q.visible = dressed && u.shirt.value <= 1.03; else if (q.name === 'shoes') q.visible = dressed && !u.shoes.value; else if (q.name === 'pants') q.visible = dressed; else if (q.name === 'armor' || q.name === 'helmet') q.visible = plates; else if (q.name !== 'body') q.visible = !this.sealed; // nothing left to draw
+    const dressed = this.woven < 1, plates = this.c.suit.body.visible; for (const o of [this.c.parts, this.c.heads, this.mirror?.root.children ?? []]) for (const q of o) if (q.name === 'shirt') q.visible = dressed && this.woven < 0.92 && u.shirt.value <= 1.03; else if (q.name === 'shoes') q.visible = this.shod && !u.shoes.value; else if (q.name === 'pants') q.visible = this.legs; else if (q.name === 'armor' || q.name === 'helmet') q.visible = plates; else if (q.name !== 'body') q.visible = !this.sealed; // nothing left to draw
     if (third) render.camera.layers.enable(this.HEAD_LAYER); else render.camera.layers.disable(this.HEAD_LAYER);
 
     // Which way the trunk faces: it follows the look, and the feet follow the trunk

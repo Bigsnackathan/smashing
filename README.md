@@ -27,7 +27,7 @@ The first hold takes you to stage 1 (about 2 ft taller), the second to stage 2 (
 
 Coloured light columns start optional challenges: stand in one. Twenty orange shards are hidden on rooftops. Best results are kept in the browser. Stand at the plaza mirror as a normal kid for fresh clothes.
 
-## Four heroes
+## Five heroes
 
 Pick a power and a look on the start page, or in VR from the menu (Y). The choice is kept between visits.
 
@@ -37,6 +37,7 @@ Pick a power and a look on the start page, or in VR from the menu (Y). The choic
 | **Fire** (red) | Throw fireballs (tap a trigger), pour out flames (hold), ride jets (hold A), burn buildings floor by floor, supernova |
 | **Lightning** (blue) | Fly (A, then look and push the stick; click it to boost), chain lightning (hold a trigger), call down a storm |
 | **Arcane tech** (purple) | Lift and hurl from afar (point and grip), seeking bolts (right trigger), shield (left trigger), float, blink, singularity |
+| **Armor** | An ordinary teenager with no powers. Hold both triggers (T on a keyboard) and 38 plates fly in and lock on. Then: pulse shots (tap a trigger), beams (hold one), fourteen seeking missiles (fists above your head and both triggers, or H), flight and boost, plating that soaks up hits. Fists together and both triggers, on the ground, sends it away |
 
 For the last three, the big move is both triggers with both fists above your head. On desktop: `Q` right hand, `Z` left hand, `T` big move, `X` down.
 
@@ -56,7 +57,7 @@ The drawing tools are in `src/ui/ink.ts` and `src/ui/art.ts` and are shared by t
 
 ## Fighting
 
-Blows landed in a row build a combo, and every fifth one sets off your hero's finisher: a ground-splitting shock (green), an explosion (red), a lightning strike that jumps through the crowd (blue) or a field that throws everyone up (purple). Fists also burn, spark or land twice, depending on the hero. Only a few enemies rush in at once. The rest circle, dodge a big swing, or shoot from behind cover, and weaker ones run when their strongest falls.
+Blows landed in a row build a combo, and every fifth one sets off your hero's finisher: a ground-splitting shock (green), an explosion (red), a lightning strike that jumps through the crowd (blue) a field that throws everyone up (purple) or a sonic burst (armor). Fists also burn, spark or land twice, depending on the hero. Only a few enemies rush in at once. The rest circle, dodge a big swing, or shoot from behind cover, and weaker ones run when their strongest falls.
 
 Jet pack fighters leap at you from far off. Drones swarm and die in one hit. The walker is a seven metre machine whose arms can be torn off once their plating is broken; break a leg and it falls. A red ring on the ground shows where its hammer will land.
 
@@ -110,12 +111,12 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | PlayerController | `player/PlayerController.ts` | Capsule movement, view, hands, health |
 | VRController | `player/VRController.ts` | WebXR session and Touch controllers |
 | DesktopInput | `player/DesktopInput.ts` | Keyboard and mouse driving the same simulated hands |
-| PowerSystem, FireSystem, Glow | `powers/` | The four heroes, spreading fire, flames and lightning |
+| PowerSystem, FireSystem, Glow | `powers/` | The five heroes, spreading fire, flames and lightning; SuitSystem calls and dismisses the armor |
 | Response | `combat/Response.ts` | Who comes, how strong, and when they rest |
 | Menu, Settings | `ui/Menu.ts`, `core/Settings.ts` | In-VR panel and saved choices |
 | TransformationSystem | `player/TransformationSystem.ts` | Trigger logic, three timed sequences, clothing damage, rage |
 | CharacterScalingSystem | `player/CharacterScalingSystem.ts` | Size to reach, mass, strength, speed; height calibration |
-| People, CharacterModel, Avatar | `player/` | Baked bodies, muscle morph, tearing cloth shader, body IK, mirror |
+| People, CharacterModel, Armor, Avatar | `player/` | Baked bodies, muscle morph, tearing cloth shader, body IK, mirror |
 | **Physx-1** | `physx-1/` | The engine: impacts, ragdolls, stress, fracture, materials. No game or graphics code |
 | PhysicsSystem | `physics/PhysicsSystem.ts` | Connects Physx-1 to the game |
 | DestructionSystem | `destruction/DestructionSystem.ts` | Turns fractured panels into holes, glass, debris and rubble |
@@ -152,7 +153,7 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | --- | --- |
 | Unit tests (Physx-1 ragdolls, stress, impacts and fracture; memory allocator, sequences, scaling, clap force, the world map) | Automated |
 | Desktop play: every ability, collapse, combat, army, travel to every place, a flight between cities, challenges | Automated in headless Chrome with software rendering |
-| Start page, all four heroes, day, night and storm, taught moves, music | Automated in headless Chrome |
+| Start page, all five heroes, day, night and storm, taught moves, music | Automated in headless Chrome |
 | VR session: menu ray, stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
 | Sound: levels, clipping, direction, delay, voice limit, rendered offline from the real sound graph | Automated |
 | Frame rate, comfort, rumble feel and sound mix on a real Quest 3S | **Not tested yet, needs the headset** |
@@ -164,6 +165,8 @@ Approximations made for the Quest: distant pedestrians and cars are not simulate
 ## Credits
 
 People: [MakeHuman](http://www.makehumancommunity.org) body, clothing and skin data, CC0, listed in [CREDITS.md](public/people/CREDITS.md). Baked with `node tools/bake-people.mjs <assets> <work> 1536` and `python3 tools/bake-textures.py <assets>/textures public/people <work>`, where `<assets>` is the `assets` folder of the npm package `ara3d-data` and `<work>` is any scratch folder. The baked files are in the repository, so this is only needed to change them.
+
+Armor: an original design, modelled in code (`tools/armor-design.mjs`) and baked with `node tools/bake-armor.mjs`.
 
 Walls, ground and roofs: Poly Haven, Texture Haven and CC0 Textures photos, all CC0, listed in [CREDITS.md](public/tex/CREDITS.md). Baked with `python3 tools/bake_textures.py <fitout textures> <enviropacks assets> public/tex`. Rigid body solver: [Rapier](https://rapier.rs).
 

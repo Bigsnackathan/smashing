@@ -14,7 +14,7 @@ const ALL = 256;
 export class Reflect {
   private flat: WebGLRenderTarget; private cam = new PerspectiveCamera(90, 1, 0.1, 7000); private blit: Blit; private plane = new Plane(); private clip = new Vector4(); private q = new Vector4(); private m = new Matrix4();
   private face: WebGLRenderTarget; private all: WebGLRenderTarget[]; private fold: ShaderMaterial; private side = 6; private from = new Vector3(); private last = new Vector3(1e9, 0, 0); private age = 0; private at = 0; private look = new PerspectiveCamera(90, 1, 0.3, 7000); private n = 0; private sorted = 0; private mood = '';
-  /** Level of the surface that mirrors, or null for none. */ level: number | null = null; mirrorOn = true; probeOn = true;
+  /** Level of the surface that mirrors, or null for none. */ level: number | null = null; mirrorOn = true; probeOn = true; /** Something costly is on screen for a moment: the probe can wait. */ wait = false;
   constructor(private r: WebGLRenderer, private scene: Scene, private small: boolean) {
     this.blit = new Blit(r); this.flat = light(small ? 704 : 1280, small ? 448 : 800, { depthBuffer: true, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }); this.face = light(128, 128, { depthBuffer: true }); this.all = [0, 1].map(() => light(ALL, ALL, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter }));
     this.fold = pass(`varying vec2 v; uniform sampler2D map; uniform mat4 vp; ${OCT} void main(){ vec3 d = deocta(v); vec4 p = vp * vec4(d, 1.0); if (p.w <= 0.0) discard; vec2 q = p.xy / p.w; if (max(abs(q.x), abs(q.y)) > 1.0) discard; gl_FragColor = vec4(min(texture2D(map, q * 0.5 + 0.5).rgb, vec3(24.0)), 1.0); }`, { map: { value: this.face.texture }, vp: { value: new Matrix4() } });
@@ -48,8 +48,8 @@ export class Reflect {
   /** One look in one direction, folded into the square. */
   private turn() {
     const { look } = this, [x, y, z, a, b, c] = FACES[this.side]; look.position.copy(this.from); look.up.set(a, b, c); look.lookAt(this.f.set(x, y, z).add(this.from)); look.updateMatrix(); look.matrixWorld.copy(look.matrix); look.matrixWorldInverse.copy(look.matrixWorld).invert();
-    // A speck in a picture this small is not worth a draw call, and nobody is reflected in glass from above their own head
-    const hid = this.hid; hid.length = 0; for (const o of this.seen) { if (!o.visible) continue; const b = o.geometry.boundingSphere; if ((o as SkinnedMesh).isSkinnedMesh || (b && b.radius * o.matrixWorld.getMaxScaleOnAxis() < (this.small ? 0.13 : 0.04) * this.c.copy(b.center).applyMatrix4(o.matrixWorld).distanceTo(this.from))) { o.visible = false; hid.push(o); } }
+    // A speck in a picture this small is not worth a draw call, on a headset nor is land behind a kilometre of haze, and nobody is reflected in glass from above their own head
+    const hid = this.hid; hid.length = 0; for (const o of this.seen) { if (!o.visible) continue; const b = o.geometry.boundingSphere, R = b ? b.radius * o.matrixWorld.getMaxScaleOnAxis() : 0, D = b ? this.c.copy(b.center).applyMatrix4(o.matrixWorld).distanceTo(this.from) : 0; if ((o as SkinnedMesh).isSkinnedMesh || (b && (R < (this.small ? 0.13 : 0.04) * D || (this.small && D - R > 1000)))) { o.visible = false; hid.push(o); } }
     this.shoot(look, this.face); for (const o of hid) o.visible = true;
     const vp = this.fold.uniforms.vp.value as Matrix4, t = this.all[this.at ^ 1]; look.matrix.setPosition(0, 0, 0); vp.multiplyMatrices(look.projectionMatrix, this.m.copy(look.matrix).invert()); t.texture.generateMipmaps = this.side === 5; this.blit.run(this.fold, t);
     if (++this.side < 6) return; this.at ^= 1; FILM.tProbeA.value = FILM.tProbeB.value; FILM.tProbeB.value = this.all[this.at].texture; uProbe.set([this.from.x, this.from.y, this.from.z, uPass[2] ? 0 : 1]); uPass[2] = 1; this.last.copy(this.from); this.age = 0;
@@ -61,7 +61,7 @@ export class Reflect {
     if (!free) return; this.n++;
     const mirror = this.level !== null && this.mirrorOn && eye.y > this.level + 0.05; if (this.side >= 6 && this.probeOn && uProbe[3] >= 1 && (this.age > 9 || mood !== this.mood || this.last.distanceToSquared(eye) > 150)) { this.side = 0; this.mood = mood; this.from.copy(eye); this.from.y += 0.6; }
     // Both at once would be a long frame, so they take turns
-    if (this.side < 6 && (!mirror || this.n % 3 === 0)) this.turn(); else if (mirror) this.reflect(eye, head, this.level!, fov, aspect);
+    if (this.side < 6 && !this.wait && (!mirror || this.n % 3 === 0)) this.turn(); else if (mirror) this.reflect(eye, head, this.level!, fov, aspect);
     if (!this.probeOn) uPass[2] = 0;
   }
 }

@@ -4,7 +4,7 @@ import { CAPTION, INK, PAPER, carve, dots, inside, mix, rays, shape, shard, stam
 import { THEME } from './theme';
 
 type C = CanvasRenderingContext2D;
-/** The four heroes, drawn by the game's own cover printer (see tests/e2e/portraits.mjs). */
+/** The five heroes, drawn by the game's own cover printer (see tests/e2e/portraits.mjs). */
 export const FACES = Object.fromEntries((Object.keys(POWERS) as PowerType[]).map((k) => { const i = new Image(); i.src = `ui/${k}.webp`; return [k, i]; })) as Record<PowerType, HTMLImageElement>;
 export const loadFaces = () => Promise.all(Object.values(FACES).map((i) => i.decode().catch(() => undefined)));
 

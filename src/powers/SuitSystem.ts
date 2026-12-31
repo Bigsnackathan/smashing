@@ -12,7 +12,8 @@ const LOCK: [RegExp, number, string][] = [
   [/^thighR/, 2.45, 'legR'], [/^thighL/, 2.52, 'legL'], [/^kneeR/, 2.66, 'shinR'], [/^kneeL/, 2.72, 'shinL'], [/^shinR/, 2.76, 'shinR'], [/^shinL/, 2.82, 'shinL'], [/^bootR/, 2.92, 'footR'], [/^bootL/, 2.98, 'footL'], [/^finR/, 2.86, 'chest'], [/^finL/, 2.92, 'chest'], [/^collar/, 3.05, 'chest'], [/^helmet/, 3.2, 'head'], [/^jaw/, 3.34, 'head'], [/^visor/, 3.5, 'head'],
 ];
 /** From the call to the last click, and how long the suit takes to leave. */
-export const CALL = 3.9, LEAVE = 1.7; const FLIGHT = 0.85, SETTLE = 0.16;
+export const CALL = 3.9, LEAVE = 1.7; /** When his legs are covered, and when his feet are: until then he keeps his trousers and shoes. */
+const PLATED = 2.72, SHOD = 2.98, FLIGHT = 0.85, SETTLE = 0.16;
 interface Piece { i: number; name: string; at: number; bone: string; from: Vector3; via: Vector3; axis: Vector3; turns: number; flash: number; here: boolean; seen: boolean; last: Vector3 }
 
 /**
@@ -90,14 +91,14 @@ export class SuitSystem {
     const { g } = this, suit = g.avatar.suit, { glow, haptics, bus } = g, live = g.powers.def.glow, S = g.scaling.scale; if (this.state === 'off') return;
     for (const q of this.list) {
       const pos = suit.pos[q.i], spin = suit.spin[q.i]; q.flash = Math.max(0, q.flash - raw * 3.2);
-      if (/^(under|hood)$/.test(q.name)) { q.here = this.state === 'on' || (this.state === 'calling' ? this.t > (q.name === 'under' ? 1.0 : 3.1) : this.t < (q.name === 'under' ? 0.75 : 0.1)); pos.set(0, 0, 0, q.here ? 0 : -1); continue; }
+      if (/^(under|hood)$/.test(q.name)) { q.here = this.state === 'on' || (this.state === 'calling' ? this.t > (q.name === 'under' ? PLATED : 3.1) : this.t < (q.name === 'under' ? 0.2 : 0.1)); pos.set(0, 0, 0, q.here ? 0 : -1); continue; }
       if (this.state === 'on') { pos.set(0, 0, 0, 0); spin.set(0, 0, 0, q.flash); continue; }
       let k: number; if (this.state === 'calling') { if (q.here) { const s = clamp((this.t - q.at) / SETTLE, 0, 1); pos.set(0, 0, 0, (1 - s) * 0.5); spin.set(0, 0, 0, q.flash); continue; } k = (this.t - (q.at - FLIGHT)) / FLIGHT; } else k = 1 - (this.t - 0.1 - (3.5 - q.at) * 0.16) / 0.95;
       if (k <= 0) { pos.set(0, 0, 0, -1); q.seen = false; continue; }
       if (k >= 1) { pos.set(0, 0, 0, 0); spin.set(0, 0, 0, q.flash); if (this.state === 'calling') { q.here = true; q.flash = 1; this.lock(q, haptics, bus, live, S); } continue; }
       // Fast out of the sky, a breath in front of the body, then home
       const e = 1 - (1 - k) ** 2.4, a = (1 - e) ** 2, b = 2 * e * (1 - e); this.place.copy(q.from).multiplyScalar(a).addScaledVector(q.via, b * 0.9); pos.set(this.place.x, this.place.y, this.place.z, 0.5 + 2.2 * (1 - e)); const w = q.turns * (1 - e) ** 1.4; spin.set(q.axis.x * w, q.axis.y * w, q.axis.z * w, 0.25 + 0.6 * (1 - e)); q.here = false;
-      const at = this.m.setFromMatrixPosition(g.avatar.bone(q.bone).matrixWorld).add(this.place); if (q.seen && raw > 0) { this.vel.copy(at).sub(q.last); const l = this.vel.length(); if (l > 1.3 && l < 24) { glow.bolt(q.last, at, 0.03, live, 0.22, 0); q.last.copy(at); } if (Math.random() < raw * 26) glow.mote(at, V(), 0.05, 0.01, 0.35, g.powers.def.hot, live, 0, 0); } else q.last.copy(at); q.seen = true;
+      const at = this.m.setFromMatrixPosition(g.avatar.bone(q.bone).matrixWorld).add(this.place); if (q.seen && raw > 0) { this.vel.copy(at).sub(q.last); const l = this.vel.length(); if (l > 1.3 && l < 24) { glow.bolt(q.last, at, 0.03, live, 0.22, 0); q.last.copy(at); } if (Math.random() < raw * 26 && (g.player.thirdPerson && !g.vr.active || at.distanceToSquared(g.player.eye) > 4)) glow.mote(at, V(), 0.05, 0.01, 0.35, g.powers.def.hot, live, 0, 0); } else q.last.copy(at); q.seen = true;
     }
   }
   private lock(q: Piece, haptics: Game['haptics'], bus: Game['bus'], live: number, S: number) {
@@ -107,7 +108,7 @@ export class SuitSystem {
   /** Hands the state over to the shaders. */
   private show(raw = 0) {
     const { g } = this, a = g.avatar; if (!a) return; const { suit } = a, w = this.state === 'off' ? 0 : this.state === 'on' ? 1 : this.state === 'calling' ? clamp(this.t / 1.15, 0, 1) : 1 - clamp((this.t - 0.55) / 0.95, 0, 1), p = g.powers, fly = p.flying && this.on;
-    a.woven = this.mine ? w : 0; a.sealed = this.mine && (this.state === 'on' || (this.state === 'calling' ? this.t > 3.3 : this.state === 'leaving' && this.t < 0.12)); suit.body.visible = suit.head.visible = this.mine && this.state !== 'off'; if (this.state === 'on') for (const q of this.list) { suit.pos[q.i].set(0, 0, 0, 0); suit.spin[q.i].set(0, 0, 0, q.flash); }
+    a.woven = this.mine ? w : 0; a.sealed = this.mine && (this.state === 'on' || (this.state === 'calling' ? this.t > 3.3 : this.state === 'leaving' && this.t < 0.12)); if (g.render.reflect) g.render.reflect.wait = this.busy; const over = this.mine && this.state === 'on'; a.legs = !over && !(this.mine && (this.state === 'calling' ? this.t > PLATED : this.state === 'leaving' && this.t < 0.2)); a.shod = !over && !(this.mine && (this.state === 'calling' ? this.t > SHOD : this.state === 'leaving' && this.t < 0.2)); suit.body.visible = suit.head.visible = this.mine && this.state !== 'off'; if (this.state === 'on') for (const q of this.list) { suit.pos[q.i].set(0, 0, 0, 0); suit.spin[q.i].set(0, 0, 0, q.flash); }
     this.flap += ((fly ? 0.55 + 0.45 * clamp(g.player.vel.length() / 60, 0, 1) : this.surge * 0.8) - this.flap) * damp(7, raw); suit.u.uFlap.value = this.flap; suit.u.uHurt.value = this.on ? clamp(1 - g.player.health / 100, 0, 1) : 0; suit.u.uHeat.value = Math.max(this.surge, p.charge, fly && p.boost ? 0.5 : 0, p.rush[0], p.rush[1]); suit.u.uLive.value = this.state === 'on' ? 0.55 + 0.45 * p.energy + (p.energy < 0.12 ? 0.25 * Math.sin(this.beat += raw * 22) : 0) : this.state === 'calling' ? 0.18 + 0.82 * this.surge : 0.4;
   }
   private beat = 0;

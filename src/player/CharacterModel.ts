@@ -111,10 +111,11 @@ function clothMaterial(u: CharacterUniforms, kind: 'shirt' | 'pants' | 'shoes', 
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uTear, uStrain, uBuild; uniform vec3 uTone; varying vec3 vRest; varying float vTear; uniform vec3 uGlow; ${NOISE} ${SWEEP}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${tear}
-        if (k < 0.0) discard; float wv = uSuit > 0.0 ? woven(vRest) : -1.0; if (wv > 0.0) discard;
+        if (k < 0.0) discard; float wv = uSuit > 0.0 ? woven(vRest) : -1.0; ${kind === 'shirt' ? 'if (wv > 0.0) discard;' : ''}
         float weave = n3(vRest*vec3(420.0,300.0,420.0)), worn = 1.0 - smoothstep(0.0, ${kind === 'shoes' ? '0.0001' : '0.008'}, k);
-        diffuseColor.rgb *= 0.86 + 0.24*weave; ${kind === 'shoes' ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33)))*1.7 + 0.05, 0.6)*(0.7 + 0.7*weave), worn*0.85); if (!gl_FrontFacing) diffuseColor.rgb *= 0.35;'}`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uSuit > 0.0) totalEmissiveRadiance += uGlow * smoothstep(-0.05, 0.0, wv) * (HDR ? 7.0 : 1.4);')
+        diffuseColor.rgb *= 0.86 + 0.24*weave; ${kind === 'shoes' ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33)))*1.7 + 0.05, 0.6)*(0.7 + 0.7*weave), worn*0.85); if (!gl_FrontFacing) diffuseColor.rgb *= 0.35;'}${kind === 'shirt' ? '' : `
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.021,0.025,0.031)*(0.95 + 0.75*sin((vRest.y + abs(vRest.x)*0.55)*900.0)*0.5 + 0.4*weave), step(0.0, wv)); // trousers and shoes keep their place and turn into the weave until plates cover them`}`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uSuit > 0.0) totalEmissiveRadiance += uGlow * smoothstep(0.045, 0.0, abs(wv)) * (HDR ? 7.0 : 1.4);')
       // The torn edge curls towards the light, which gives the cloth its thickness
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         ${kind === 'shoes' ? '' : `{ vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition), ga = cross(py, normal), gb = cross(normal, px); float det = dot(px, ga), h = min(k, 0.012)*0.8; normal = normalize(abs(det)*normal - sign(det)*(dFdx(h)*ga + dFdy(h)*gb)); }`}`);
