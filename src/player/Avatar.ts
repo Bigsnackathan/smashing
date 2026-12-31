@@ -21,6 +21,8 @@ export class Avatar {
   readonly HEAD_LAYER = 5;
   /** The pose struck on the start page: where each fist goes in body space, how far he hunches and turns. */
   cover: { hands: [Vector3, Vector3]; fists: [number, number]; hunch: number; twist: number; wide: number; bulk?: number } | null = null;
+  /** How far the woven suit has spread, and whether the helmet is shut. Written by the suit system. */
+  woven = 0; sealed = false; get suit() { return this.c.suit; } bone(n: string) { return this.b[n]; }
   mirror: { plane: { z: number; x0: number; x1: number }; root: Group } | null = null;
   private inv = new Matrix4();
 
@@ -37,7 +39,7 @@ export class Avatar {
   /** A real mirror image: the same skinned meshes drawn through a reflection matrix behind an opening. */
   addMirror(z: number, x0: number, x1: number) {
     const root = new Group(); root.matrixAutoUpdate = false; root.matrix.makeScale(1, 1, -1).setPosition(0, 0, 2 * z);
-    for (const m of [...this.c.parts, ...this.c.heads]) { const k = (m as SkinnedMesh).clone() as SkinnedMesh; k.layers.set(0); k.castShadow = false; k.frustumCulled = false; k.morphTargetInfluences = (m as Mesh).morphTargetInfluences; root.add(k); }
+    for (const m of [...this.c.parts, ...this.c.heads]) { const k = (m as SkinnedMesh).clone() as SkinnedMesh; k.layers.set(0); k.castShadow = false; k.frustumCulled = false; if ((m as Mesh).morphTargetInfluences) k.morphTargetInfluences = (m as Mesh).morphTargetInfluences; root.add(k); }
     this.g.render.scene.add(root); this.mirror = { plane: { z, x0, x1 }, root };
   }
   /** Where the visible fists are, in the world. */
@@ -61,13 +63,13 @@ export class Avatar {
     // Clothes, colours and temper
     u.power.value = s.power; u.shirt.value = t.shirtTear; u.pants.value = t.pantsTear; u.strain.value = t.strain; u.shoes.value = s.power > 1.55 || t.pantsTear > 0.6 ? 1 : 0;
     u.flush.value += ((t.busy ? 0.9 : t.rage * 0.5) - u.flush.value) * damp(3, dt);
-    const set = this.g.settings.v, d = P.def; u.tone.value.setHex(d.skin[set.tone] ?? d.skin[1]); u.glow.value.setHex(d.glow); u.time.value += dt; u.pulse.value += ((P.green ? t.rage * 0.2 : 0.3 + P.charge * 2 + (flying ? 0.35 : 0)) - u.pulse.value) * damp(4, dt);
+    const set = this.g.settings.v, d = P.def; u.tone.value.setHex(d.skin[set.tone] ?? d.skin[1]); u.glow.value.setHex(d.glow); u.time.value += dt; u.suit.value = this.woven; u.pulse.value += ((P.green ? t.rage * 0.2 : P.type === 'steel' ? 0 : 0.3 + P.charge * 2 + (flying ? 0.35 : 0)) - u.pulse.value) * damp(4, dt);
     u.hair.value.setHex(HAIRS[set.hair]); this.c.hair.color.copy(u.hair.value); this.c.shirt.color.setHex(SHIRTS[set.shirt]); this.c.pants.color.setHex(PANTS[set.pants]);
     const hitting = Math.max(p.hands[0].relVel.length(), p.hands[1].relVel.length()) > 5 * S;
-    const build = (P.green ? (s.power < 1 ? s.power * 0.58 : 0.58 + (s.power - 1) * 0.42) : { red: 0.58, blue: 0.44, purple: 0.4, green: 1 }[P.type] * s.power) + t.strain * 0.08 * Math.min(1, s.power + 0.2) + (cover?.bulk ? (cover.bulk - 1) * 0.35 : 0);
+    const build = (P.green ? (s.power < 1 ? s.power * 0.58 : 0.58 + (s.power - 1) * 0.42) : { red: 0.58, blue: 0.44, purple: 0.4, green: 1, steel: 0 }[P.type] * s.power + (P.type === 'steel' ? this.c.suit.build * smooth(0, 0.6, this.woven) : 0)) + t.strain * 0.08 * Math.min(1, s.power + 0.2) + (cover?.bulk ? (cover.bulk - 1) * 0.35 : 0);
     this.build += (build - this.build) * (dt > 0 ? damp(t.busy ? 40 : 14, dt) : 1); const m = clamp(this.build, 0, 1.1); // 0 the boy, 1 the giant
-    this.snarl += (clamp(cover ? 0.75 : t.busy ? 1 : hitting ? 0.9 : t.rage * 0.8 + (s.power - 1) * 0.12, 0, 1) - this.snarl) * damp(hitting ? 14 : 5, dt); this.c.shape(m, this.snarl); u.rage.value = P.green ? clamp(t.rage * 0.8 + (t.busy ? 0.5 : 0), 0, 1) : 0.25 + P.charge * 0.7;
-    for (const o of [this.c.parts, this.mirror?.root.children ?? []]) for (const q of o) if (q.name === 'shirt') q.visible = u.shirt.value <= 1.03; else if (q.name === 'shoes') q.visible = !u.shoes.value; // nothing left to draw
+    this.snarl += (clamp(cover ? 0.75 : t.busy ? 1 : hitting ? 0.9 : t.rage * 0.8 + (s.power - 1) * 0.12, 0, 1) - this.snarl) * damp(hitting ? 14 : 5, dt); this.c.shape(m, this.snarl); u.rage.value = P.green ? clamp(t.rage * 0.8 + (t.busy ? 0.5 : 0), 0, 1) : P.type === 'steel' ? 0 : 0.25 + P.charge * 0.7;
+    const dressed = this.woven < 1, plates = this.c.suit.body.visible; for (const o of [this.c.parts, this.c.heads, this.mirror?.root.children ?? []]) for (const q of o) if (q.name === 'shirt') q.visible = dressed && u.shirt.value <= 1.03; else if (q.name === 'shoes') q.visible = dressed && !u.shoes.value; else if (q.name === 'pants') q.visible = dressed; else if (q.name === 'armor' || q.name === 'helmet') q.visible = plates; else if (q.name !== 'body') q.visible = !this.sealed; // nothing left to draw
     if (third) render.camera.layers.enable(this.HEAD_LAYER); else render.camera.layers.disable(this.HEAD_LAYER);
 
     // Which way the trunk faces: it follows the look, and the feet follow the trunk
@@ -123,7 +125,7 @@ export class Avatar {
       const back = v3(sg * (0.9 - 0.2 * m), 0.1, -0.4 - 0.25 * m).addScaledVector(D, 0); this.hang[i].copy(W); wrist.addScaledVector(kx, -palm).lerp(W, w).addScaledVector(kx, palm); kx.lerp(D, w).normalize(); ky.lerp(back, w).normalize(); wrist.addScaledVector(kx, 0);
       if (w > 0.5) { wrist.copy(vc(h.world).applyMatrix4(this.inv)).addScaledVector(v3(0, -1, 0).applyQuaternion(q), -palm).lerp(W, w).addScaledVector(kx, palm); }
     }
-    if (t.busy && !o.vr) { const k = smooth(0, 1, Math.abs(o.pose)); wrist.lerp(o.pose > 0 ? v3(sg * 0.13, 1.08 - o.pose * 0.1, -0.33) : v3(sg * (0.6 + 0.08 * m), 1.2, -0.2), k); }
+    if (this.g.suit.pose > 0.01 && !o.vr) wrist.lerp(o.third ? v3(sg * 0.5, 1.02, -0.2) : v3(sg * 0.25, 1.42, -0.5), this.g.suit.pose); if (t.busy && !o.vr) { const k = smooth(0, 1, Math.abs(o.pose)); wrist.lerp(o.pose > 0 ? v3(sg * 0.13, 1.08 - o.pose * 0.1, -0.33) : v3(sg * (0.6 + 0.08 * m), 1.2, -0.2), k); }
     if (cover) wrist = v3(cover.hands[i].x * (1 + 0.12 * m), cover.hands[i].y + o.br * 0.012, cover.hands[i].z);
     // The shoulder blade goes along: up with a raised arm, forward with a punch, and a little further when the arm is too short
     const clavQ = qc(o.chestQ), rest = this.ride(R('arm'), 'chest'), to = vc(wrist).sub(rest), far = to.length() / (l1 + l2); to.normalize().applyQuaternion(qc(o.chestQ).invert()); const stretch = clamp((far - 0.8) * 2.2, 0, 1);

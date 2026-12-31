@@ -9,12 +9,12 @@ import { FireSystem } from './FireSystem';
 import { KINDS } from '../combat/Npc';
 import { POWERS } from './Powers';
 
-interface Shot { kind: 'fire' | 'seeker'; p: Vector3; v: Vector3; age: number; k: number; mark: Npc | Prop | null; phase: number }
+interface Shot { kind: 'fire' | 'seeker' | 'pulse' | 'missile'; p: Vector3; v: Vector3; age: number; k: number; mark: Npc | Prop | null; phase: number; goal?: Vector3 }
 interface Carried { kind: 'prop' | 'shard' | 'npc'; ref: any; body: Body; mass: number; off: Vector3 }
 interface Pull { at: Vector3; list: Carried[]; dist: number; age: number }
 const HEX = `float hex(vec2 p){ p *= 7.0; vec2 r = vec2(1.0,1.732), h = r*0.5, a = mod(p,r)-h, b = mod(p-h,r)-h, g = dot(a,a) < dot(b,b) ? a : b; g = abs(g); return max(dot(g, normalize(r)), g.x); }`;
 
-/** The four heroes. What the hands, the feet and the sky do depends entirely on the one chosen at the start. */
+/** The five heroes. What the hands, the feet and the sky do depends entirely on the one chosen at the start. */
 export class PowerSystem {
   type: PowerType = 'green'; energy = 1; readonly fire: FireSystem;
   flying = false; boost = false; private lastTap = -9; private tapWas = false; private time = 0; private fuel = 1; jetting = false;
@@ -36,12 +36,12 @@ export class PowerSystem {
   }
   get def() { return POWERS[this.type]; }
   /** The left stick click means something else to this hero right now. */
-  get ownsSprint() { return this.type === 'purple' || (this.type === 'blue' && this.flying); }
+  get ownsSprint() { return this.type === 'purple' || ((this.type === 'blue' || this.g.suit.on) && this.flying); }
   get green() { return this.type === 'green'; }
   /** Puts the chosen hero on. Everyone but the strong one stays human-sized and is always at full power. */
   become(t: PowerType) {
     this.type = t; this.flying = this.boost = this.jetting = false; this.shots.length = 0; this.energy = this.fuel = 1; this.drop(0); this.drop(1); const { scaling: s, transform: tr } = this.g;
-    s.form = t; tr.stage = 1; tr.seq = null; s.power = 1; s.scale = t === 'green' ? 1.359 : 1.1; tr.shirtTear = t === 'green' ? 0.42 : 0; tr.pantsTear = t === 'green' ? 0.3 : 0;
+    s.form = t; tr.stage = 1; tr.seq = null; s.power = 1; s.scale = t === 'green' ? 1.359 : 1.1; tr.shirtTear = t === 'green' ? 0.42 : 0; tr.pantsTear = t === 'green' ? 0.3 : 0; this.rush[0] = this.rush[1] = this.ult = 0; if (t === 'steel') this.g.suit.wear(false); else this.g.suit.clear();
   }
   /** Seconds a hand has kept its trigger down. */
   held(i: number) { return this.hold[i]; }
@@ -63,7 +63,7 @@ export class PowerSystem {
   // ------------------------------------------------------------------ movement
   /** Flight, floating and jets. Returns true when it has set the velocity itself. */
   drive(dt: number, raw: number, wish: Vector3): boolean {
-    const { input: inp, player: p, haptics, jump, bus } = this.g; if (this.green || p.downed > 0) { this.flying = false; return false; }
+    const { input: inp, player: p, haptics, jump, bus } = this.g; if (this.green || this.g.suit.kid || p.downed > 0) { this.flying = false; return false; }
     const tap = inp.jump && !this.tapWas; this.tapWas = inp.jump;
     if (this.type === 'red') {
       this.jetting = inp.jump && this.fuel > 0.02; if (p.grounded) this.fuel = Math.min(1, this.fuel + raw * 0.9); else this.fuel = Math.min(1, this.fuel + raw * 0.1);
@@ -71,13 +71,13 @@ export class PowerSystem {
       const d = V(p.gaze.x, 0, p.gaze.z).normalize().multiplyScalar(Math.max(0, inp.move.y)).lerp(wish, 0.5); p.vel.addScaledVector(d, 34 * dt); p.vel.y += (p.vel.y < 24 ? 42 : 12) * dt; const f = Math.hypot(p.vel.x, p.vel.z); if (f > 46) { p.vel.x *= 46 / f; p.vel.z *= 46 / f; }
       haptics.pulse('both', 0.25, 30); p.grounded = false; return true;
     }
-    const blue = this.type === 'blue';
+    const steel = this.type === 'steel', blue = this.type === 'blue' || steel;
     if (tap) {
-      if (!this.flying) { this.flying = true; this.glide.copy(p.vel); if (p.grounded) { p.vel.y = blue ? 14 : 5; p.pos.y += 0.08; if (blue) { this.g.shock(p.pos, 6, 1.6, 'land', true); this.g.glow.burst(p.pos, 14, 9, 0.35, 0.4, 0xe6f6ff, 0x2a6cff); } } bus.emit('power', { kind: blue ? 'takeoff' : 'float', p: p.pos.clone(), k: 1 }); haptics.pulse('both', 0.7, 140); }
+      if (!this.flying) { this.flying = true; this.glide.copy(p.vel); if (p.grounded) { p.vel.y = blue ? 14 : 5; p.pos.y += 0.08; if (blue) { this.g.shock(p.pos, 6, 1.6, 'land', true); this.g.glow.burst(p.pos, 14, 9, 0.35, 0.4, this.def.hot, steel ? this.def.glow : 0x2a6cff); } } bus.emit('power', { kind: blue ? 'takeoff' : 'float', p: p.pos.clone(), k: 1 }); haptics.pulse('both', 0.7, 140); }
       else if (this.time - this.lastTap < 0.32) { this.flying = this.boost = false; }
       this.lastTap = this.time;
     }
-    if (inp.sprint) { if (blue && this.flying) { this.boost = !this.boost; if (this.boost) { bus.emit('power', { kind: 'boom', p: p.pos.clone(), k: 1 }); this.g.fx.ring(p.eye, 9, 0.35); haptics.pulse('both', 1, 180); this.g.glow.burst(p.eye.clone().addScaledVector(p.gaze, 2), 16, 16, 0.4, 0.45, 0xffffff, 0x2a6cff); } inp.sprint = false; } else if (!blue) { this.blink(); inp.sprint = false; } }
+    if (inp.sprint) { if (blue && this.flying) { this.boost = !this.boost; if (this.boost) { bus.emit('power', { kind: 'boom', p: p.pos.clone(), k: 1 }); this.g.fx.ring(p.eye, 9, 0.35); haptics.pulse('both', 1, 180); this.g.glow.burst(p.eye.clone().addScaledVector(p.gaze, 2), 16, 16, 0.4, 0.45, 0xffffff, steel ? this.def.glow : 0x2a6cff); } inp.sprint = false; } else if (!blue) { this.blink(); inp.sprint = false; } }
     if (!this.flying) { this.boost = false; return false; }
     if (this.boost && inp.move.y < 0.2) this.boost = false;
     // Look where you want to go: the stick pushes along the view, the other stick lifts
@@ -99,9 +99,9 @@ export class PowerSystem {
   update(dt: number, raw: number) {
     const { g } = this, { input, player: p, vr, haptics } = g; this.time += raw; this.energy = Math.min(1, this.energy + raw * (this.shield > 0.5 ? 0.03 : 0.11)); this.flash = Math.max(0, this.flash - raw * 4); this.tick -= raw;
     for (const k of Object.keys(this.loud) as (keyof typeof this.loud)[]) this.loud[k] *= Math.exp(-9 * raw);
-    const both = vr.active ? input.bothTriggers && p.hands.every((h) => h.world.y > p.eye.y + 0.02) : input.bothTriggers, open = g.menu.open || p.downed > 0;
+    const steel = this.type === 'steel', idle = g.suit.kid, both = !idle && (vr.active ? input.bothTriggers && p.hands.every((h) => h.world.y > p.eye.y + 0.02) : steel ? input.special : input.bothTriggers), open = g.menu.open || p.downed > 0 || idle, folded = steel && input.bothTriggers && (!vr.active || g.suit.together);
     for (let i = 0; i < 2; i++) {
-      this.cool[i] -= raw; const on = !open && !both && input.hands[i].cast && p.hands[i].tracked && !(this.green && input.bothTriggers), h = on ? this.hold[i] + raw : 0;
+      this.cool[i] -= raw; const on = !open && !both && !folded && input.hands[i].cast && p.hands[i].tracked && !(this.green && input.bothTriggers), h = on ? this.hold[i] + raw : 0;
       if (this.green) { const h0 = this.haymaker[i]; this.haymaker[i] = on ? Math.min(1, h0 + raw / 0.8) : Math.max(0, h0 - raw * (g.combat.swings[i].live ? 0.25 : 0.9)); if (on) this.wind(i, h0, this.haymaker[i], raw); if (this.haymaker[i] > 0.1 && Math.random() < raw * 40 * this.haymaker[i]) { const w = p.hands[i].world; g.glow.mote(w.clone().add(V((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5)), V(0, 0.6, 0), 0.1, 0.02, 0.35, 0xe9ffc0, 0x3aa01a); } }
       else if (!g.interact.held(i)) this.cast(i, on, h, dt, raw);
       this.hold[i] = h; this.was[i] = on;
@@ -128,11 +128,39 @@ export class PowerSystem {
     if (this.type === 'red') {
       if (!on && this.was[i] && g.input.hands[i].tracked && this.hold[i] < 0.24 && this.cool[i] <= 0 && this.spend(0.1)) { const a = this.aimOf(i); this.cool[i] = 0.18; this.shots.push({ kind: 'fire', p: a.from, v: a.dir.multiplyScalar(62).add(p.vel.clone().multiplyScalar(0.4)), age: 0, k: 1, mark: null, phase: 0 }); g.glow.burst(a.from, 8, 5, 0.25, 0.3, 0xffe08a, 0xff3a0a); bus.emit('power', { kind: 'fireball', p: a.from.clone(), k: 1 }); haptics.pulse(i, 0.9, 90); }
       const hot = on && held > 0.24 && this.spend(raw * 0.12); this.rise(i, hot, raw, 1.5); if (hot) this.stream(i, dt, raw);
+    } else if (this.type === 'steel') {
+      if (!on && this.was[i] && g.input.hands[i].tracked && this.hold[i] < 0.26 && this.cool[i] <= 0) this.pulseShot(i);
+      const hot = on && held > 0.26 && this.spend(raw * 0.15); this.rise(i, hot, raw, 1.4); if (hot) this.beam(i, raw);
     } else if (this.type === 'blue') { const live = on && this.spend(raw * 0.14); this.rise(i, live, raw, 1.2); if (live) this.arc(i, held, raw); }
     else if (i === 1 && on && this.cool[1] <= 0 && this.spend(0.055)) {
       const n = ++this.hum, heavy = n % 5 === 0; this.cool[1] = 0.2; const a = this.aimOf(1), s = V(-a.dir.z, 0, a.dir.x).normalize(); this.shots.push({ kind: 'seeker', p: a.from, v: a.dir.clone().multiplyScalar(34).addScaledVector(s, Math.sin(n * 2.1) * 11).add(V(0, 5 + Math.cos(n * 1.7) * 5, 0)).add(p.vel), age: 0, k: heavy ? 2 : 1, mark: a.mark, phase: n }); bus.emit('power', { kind: 'arcane', p: a.from.clone(), k: heavy ? 1.6 : 1 }); if (heavy) { haptics.blow(1, 1, 'metal'); g.glow.burst(a.from, 10, 4, 0.2, 0.25, 0xffffff, 0x7a2cff); } else haptics.pulse(1, 0.3 + (n % 5) * 0.12, 45); // four that build, and a fifth that hits like a truck
       g.glow.mote(a.from, V(), 0.3, 0.02, 0.18, 0xf3e2ff, 0x7a2cff);
     }
+  }
+  /** Where the barrel on the back of a forearm ends, and where it shoots. */
+  private barrel(i: number, reach = 160) { const a = this.aimOf(i, reach), h = this.g.player.hands[i], S = this.g.scaling.scale, up = V(i ? 1 : -1, 0, 0).applyQuaternion(h.quat); if (!this.g.vr.active) up.lerp(UP, 0.7).normalize(); a.from.addScaledVector(up, 0.055 * S).addScaledVector(a.dir, -0.1 * S); a.dir.copy(a.to).sub(a.from).normalize(); return a; }
+  private pulseShot(i: number) {
+    if (!this.spend(0.045)) return; const { g } = this, a = this.barrel(i), { glow } = g.powers.def; this.cool[i] = 0.13; this.shots.push({ kind: 'pulse', p: a.from.clone(), v: a.dir.clone().multiplyScalar(150).add(g.player.vel), age: 0, k: 1, mark: null, phase: 0 });
+    g.glow.mote(a.from, a.dir.clone().multiplyScalar(2).add(g.player.vel), 0.12, 0.3, 0.1, 0xffffff, glow, 0, 0); g.glow.burst(a.from, 5, 4, 0.05, 0.16, 0xffffff, glow); g.bus.emit('power', { kind: 'pulse', p: a.from.clone(), k: 1 }); g.haptics.blow(i, 0.8, 'metal'); g.suit.kick(i ? 'cannonR' : 'cannonL', 0.9);
+  }
+  private burnT = [0, 0];
+  /** A thin line of light that goes on through. It cuts what it is drawn across: glass, walls, engines. */
+  private beam(i: number, raw: number) {
+    const { g } = this, a = this.barrel(i, 150), R = this.rush[i], { glow } = this.def, o = a.hit?.owner, sp = V(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5); this.loud.hum = Math.max(this.loud.hum, 0.55 + R * 0.45); this.loud.arc = Math.max(this.loud.arc, 0.25 + R * 0.2);
+    g.glow.bolt(a.from, a.to, 0.02 + R * 0.028 + Math.random() * 0.006, glow, 0.045, 0); g.glow.mote(a.from, g.player.vel, 0.07 + R * 0.05, 0.04, 0.05, 0xffffff, glow, 0, 0); g.haptics.pulse(i, 0.25 + R * 0.35 + Math.random() * 0.12, 30); if (R > 0.4) g.suit.kick(i ? 'cannonR' : 'cannonL', R * 0.5); if (!a.hit) return;
+    g.glow.mote(a.to, V(), 0.28 + R * 0.25, 0.1, 0.08, 0xffffff, glow, 0, 0); if (Math.random() < raw * 60) g.glow.mote(a.to, sp.addScaledVector(a.hit.n, 0.9).multiplyScalar(9), 0.05, 0.01, 0.5, 0xffe9b0, 0xff6a1a, -9, 0.6);
+    if ((this.burnT[i] -= raw) > 0) return; this.burnT[i] = 0.075;
+    if (o?.type === 'npc' || o?.type === 'ragdoll') { const n = o.ref as Npc; n.aware = 1; if (!n.hostile) { g.combat.alarm(n.pos, 8); return; } n.hp -= 3 + R * 3; if (n.hp <= 0 && !n.ko) g.combat.struck(n, a.dir.clone().setY(0.35).normalize(), 10, a.to, true); else if (!n.down) { n.r.take('body', a.dir, 0.25 + R * 0.2, 0, n.kind === 'brute' ? 0.5 : 1); n.vel.addScaledVector(a.dir, (0.6 + R) * KINDS[n.kind].resist); } }
+    else if (o?.type === 'prop') g.props.hit(o.ref, a.to, a.dir, 15000 * (1 + R), true); else if (o?.type === 'structure' || o?.type === 'landmark') { g.destruct.strike(a.to, a.dir, 42000 * (1 + R * 1.6), true, 0); if (o.type === 'structure') g.destruct.scorch(o.ref, a.to, 0.7 + R * 0.5); g.destruct.shatterGlass(a.to, 1.6 + R, 2); if (Math.random() < 0.5) g.fx.chips(a.to, a.dir.clone().multiplyScalar(-4), 4, 0.06, 'concrete'); }
+    else if (o?.type === 'ground') { if (Math.random() < 0.3) g.fx.dust(a.to, 1, 0.5, V(0, 0.8, 0), 'asphalt'); } else if (o?.type === 'shard') o.ref.body.applyImpulse(a.dir.clone().multiplyScalar(o.ref.mass * 1.6), true);
+  }
+  /** Fourteen small rockets climb off the back, spread, and pick their own targets: people first, then armor, then whatever you look at. */
+  private salvo() {
+    const { g } = this, { player: p, scaling: s } = g, f = p.gaze.clone(), side = V(-f.z, 0, f.x).normalize(), from = p.pos.clone().setY(p.pos.y + s.height * 0.8).addScaledVector(V(f.x, 0, f.z).normalize(), -0.25 * s.scale), near = (q: Vector3, far: number) => { const v = q.clone().sub(p.eye), l = v.length(); return l < far && v.dot(f) > l * 0.35 ? l : -1; };
+    const marks: { at: number; m: Npc | Prop }[] = []; for (const n of g.combat.npcs) if (n.hostile && n.state !== 'ko') { const l = near(n.pose.p[1], 110); if (l > 0) marks.push({ at: l, m: n }); } for (const u of g.military.units) if (!u.dead) { const l = near(u.body.pos, 190); if (l > 0) for (let k = 0; k < 3; k++) marks.push({ at: l * 0.5 + k * 20, m: u.body }); } marks.sort((a, b) => a.at - b.at);
+    for (let i = 0; i < 14; i++) { const sg = i % 2 ? 1 : -1, row = Math.floor(i / 2), v = side.clone().multiplyScalar(sg * (5 + row * 1.7)).add(V(0, 13 + (row % 3) * 3.5, 0)).addScaledVector(f, -2 + row * 1.6).add(p.vel); let goal: Vector3 | undefined; if (!marks.length) { const d = f.clone().applyAxisAngle(UP, (row - 3) * 0.055 * sg + (Math.random() - 0.5) * 0.05); d.y += (Math.random() - 0.35) * 0.12; d.normalize(); const h = g.phys.ray(p.eye.clone().addScaledVector(d, 1.2), d, 170, G.STATIC | G.PROP); goal = p.eye.clone().addScaledVector(d, h ? h.t + 1.2 : 120); }
+      this.shots.push({ kind: 'missile', p: from.clone().addScaledVector(side, sg * 0.16 * s.scale), v, age: -row * 0.055, k: 1, mark: marks.length ? marks[i % marks.length].m : null, phase: i * 1.7, goal }); }
+    g.bus.emit('power', { kind: 'salvo', p: from, k: 1 }); g.fx.dust(from, 4, 0.9, V(0, 0.6, 0), 'asphalt'); g.suit.kick('fin', 1); g.suit.kick('back', 1);
   }
   private rise(i: number, on: boolean, raw: number, t: number) {
     const was = this.rush[i]; this.rush[i] = on ? Math.min(1, was + raw / t) : 0; if (!on || was >= 1 || this.rush[i] < 1) return; const { haptics, bus, player: p, glow } = this.g, w = p.hands[i].world;
@@ -166,7 +194,7 @@ export class PowerSystem {
   private gather(raw: number) { const { player: p, glow } = this.g, d = this.def, at = p.hands[0].world.clone().add(p.hands[1].world).multiplyScalar(0.5).add(V(0, 0.25, 0)); for (let i = 0; i < 2; i++) if (Math.random() < raw * 60) { const o = V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(2.6); glow.mote(at.clone().add(o), o.multiplyScalar(-3), 0.16, 0.05, 0.4, d.hot, d.glow, 0, 0); } glow.mote(at, V(), 0.15 + this.ult * 0.6, 0.1, 0.07, d.hot, d.glow, 0, 0, 0.7); if (this.type === 'blue') glow.bolt(at, at.clone().add(V((Math.random() - 0.5) * 9, 26, (Math.random() - 0.5) * 9)), 0.05, 0x8ad0ff, 0.06, 0.1); }
   unleash() {
     const { g } = this, { player: p } = g; this.energy = Math.max(0, this.energy - 0.45); for (const i of [0, 1]) g.haptics.blow(i, 1.8, 'asphalt'); p.shake = 2; g.combat.awe(p.pos, 45, 0.85);
-    if (this.type === 'red') this.nova(p.pos.clone().setY(p.pos.y + 1), 30);
+    if (this.type === 'red') this.nova(p.pos.clone().setY(p.pos.y + 1), 30); else if (this.type === 'steel') this.salvo();
     else { const a = p.gaze.clone(), h = g.phys.ray(p.eye.clone().addScaledVector(a, 1), a, 160, G.STATIC | G.PROP), at = p.eye.clone().addScaledVector(a, h ? h.t : 70); if (!h) at.y = Math.max(g.ground.heightAt(at.x, at.z), this.type === 'blue' ? -1e9 : at.y); if (this.type === 'blue') { for (let i = 0; i < 6; i++) this.storms.push({ p: at.clone().add(V((Math.random() - 0.5) * (i ? 34 : 0), 0, (Math.random() - 0.5) * (i ? 34 : 0))), t: 0.05 + i * 0.32 }); g.bus.emit('power', { kind: 'thunder', p: at, k: 1 }); } else { this.wells.push({ p: at.add(V(0, 6, 0)), t: 4.2 }); g.bus.emit('power', { kind: 'well', p: at.clone(), k: 1 }); } }
   }
   private nova(c: Vector3, R: number) {
@@ -194,7 +222,8 @@ export class PowerSystem {
 
   /** What a clap and a hard landing do besides moving air. */
   private clapped(at: Vector3, k: number) {
-    const { g } = this, d = g.player.gaze.clone(); if (this.green) return; const R = 10 + k * 22;
+    const { g } = this, d = g.player.gaze.clone(); if (this.green || g.suit.kid) return; const R = 10 + k * 22;
+    if (this.type === 'steel') { g.fx.ring(at, R * 0.6, 0.35); g.destruct.shatterGlass(at.clone().addScaledVector(d, R * 0.5), R * 0.6, 8 + k * 12); for (const n of g.combat.npcs) { const v = n.pose.p[1].clone().sub(at), l = v.length(); if (n.hostile && l < R && v.dot(d) > l * 0.55) n.shocked = Math.max(n.shocked, 0.8 + k); } for (let i = 0; i < 18; i++) { const v = d.clone().add(V((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.9)).normalize().multiplyScalar(30 + Math.random() * 30 * k); g.glow.mote(at, v, 0.06, 0.02, 0.35, 0xffffff, this.def.glow, 0, 1.4); } for (const w of ['handL', 'handR', 'gauntlet']) g.suit.kick(w, 1); g.bus.emit('power', { kind: 'sonic', p: at.clone(), k }); return; }
     if (this.type === 'purple') { this.pulse(at, R * 0.8); g.combat.blast(at, R * 0.7, 9 + k * 8); for (const s of g.military.shells) if (!s.mine && s.p.distanceTo(at) < R) { s.mine = true; s.age = 0; s.v.multiplyScalar(-1.3); } g.bus.emit('power', { kind: 'field', p: at.clone(), k }); return; }
     const targets: Vector3[] = []; const inside = (q: Vector3) => { const v = q.clone().sub(at), l = v.length(); return l < R && v.dot(d) > l * 0.6; };
     for (const n of g.combat.npcs) if (inside(n.pose.p[1])) { targets.push(n.pose.p[1].clone()); if (this.type === 'red') this.fire.burn(n, 4); else this.jolt(n, d, 4); }
@@ -203,9 +232,10 @@ export class PowerSystem {
     else { while (targets.length < 5) targets.push(at.clone().addScaledVector(d.clone().applyAxisAngle(UP, (Math.random() - 0.5) * 1.6), R * (0.5 + Math.random() * 0.5))); for (const t of targets) g.glow.bolt(at, t, 0.09, 0x7ec8ff, 0.28, 0.14); g.bus.emit('power', { kind: 'bolt', p: at.clone(), k }); }
   }
   private stomped(at: Vector3, r: number, power: number) {
-    const { g } = this; if (this.green || power < 1.5) return; const n = 9;
+    const { g } = this; if (this.green || g.suit.kid || power < 1.5) return; const n = 9;
     if (this.type === 'red') for (let i = 0; i < n * 3; i++) { const a = (i / (n * 3)) * 6.283; g.glow.mote(at.clone().add(V(0, 0.3, 0)), V(Math.cos(a), 0.12, Math.sin(a)).multiplyScalar(r * 2.6), 0.5, 1.3, 0.6, 0xffc65a, 0xa01c04, 2.4, 2.6); if (i % 9 === 0 && power > 3) this.fire.light(at.clone().add(V(Math.cos(a) * r * 0.35, 0, Math.sin(a) * r * 0.35)), UP, 1); }
     else if (this.type === 'blue') { for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; g.glow.bolt(at.clone().add(V(0, 0.2, 0)), at.clone().add(V(Math.cos(a) * r * 0.8, 0.3, Math.sin(a) * r * 0.8)), 0.06, 0x7ec8ff, 0.25, 0.12); } for (const q of g.combat.npcs) if (q.pos.distanceTo(at) < r) this.jolt(q, UP, 2); }
+    else if (this.type === 'steel') { for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283; g.glow.mote(at.clone().add(V(0, 0.15, 0)), V(Math.cos(a), 0.05, Math.sin(a)).multiplyScalar(r * 3), 0.09, 0.03, 0.4, 0xffffff, this.def.glow, 0, 2.4); } g.suit.kick('boot', 1); g.suit.kick('shin', 0.8); g.suit.kick('knee', 0.8); for (const q of g.combat.npcs) if (q.hostile && q.state !== 'ko' && q.pos.distanceTo(at) < r * 0.7) q.shocked = Math.max(q.shocked, 0.7); }
     else { this.pulse(at, r * 0.8); for (const q of g.props.near(at, r)) if (!q.anchored && !q.driven && !q.held && q.type.mass < 5000) g.props.wake(q).applyImpulse({ x: 0, y: q.type.mass * 8, z: 0 }, true); }
   }
 
@@ -213,15 +243,27 @@ export class PowerSystem {
   private fly(dt: number) {
     const { g } = this;
     for (let i = this.shots.length - 1; i >= 0; i--) {
-      const s = this.shots[i]; s.age += dt; const purple = s.kind === 'seeker';
-      if (purple) { let m: any = s.mark; if (m && (m.gone || m.state === 'ko')) m = s.mark = null; if (!m && s.age < 1.4) { let bd = 40; for (const n of g.combat.npcs) if (n.hostile && n.state !== 'ko') { const v = n.pos.clone().sub(s.p), l = v.length(); if (l < bd && v.dot(s.v) > l * s.v.length() * 0.5) { bd = l; s.mark = n; } } } const T: Vector3 | null = m ? (m.pose ? m.pose.p[1] : m.pos) : null; if (T) s.v.lerp(T.clone().sub(s.p).setLength(58), damp(5 + s.age * 8, dt)); else s.v.setLength(Math.min(58, s.v.length() + dt * 60)); } else s.v.y -= 5 * dt;
+      const s = this.shots[i]; s.age += dt; if (s.kind === 'missile') { if (s.age > 0) this.steer(s, dt); else { s.p.addScaledVector(g.player.vel, dt); continue; } } const purple = s.kind === 'seeker', steel = s.kind === 'pulse' || s.kind === 'missile';
+      if (purple) { let m: any = s.mark; if (m && (m.gone || m.state === 'ko')) m = s.mark = null; if (!m && s.age < 1.4) { let bd = 40; for (const n of g.combat.npcs) if (n.hostile && n.state !== 'ko') { const v = n.pos.clone().sub(s.p), l = v.length(); if (l < bd && v.dot(s.v) > l * s.v.length() * 0.5) { bd = l; s.mark = n; } } } const T: Vector3 | null = m ? (m.pose ? m.pose.p[1] : m.pos) : null; if (T) s.v.lerp(T.clone().sub(s.p).setLength(58), damp(5 + s.age * 8, dt)); else s.v.setLength(Math.min(58, s.v.length() + dt * 60)); } else if (!steel) s.v.y -= 5 * dt;
       const l = s.v.length(), d = s.v.clone().divideScalar(l || 1), h = g.phys.ray(s.p, d, l * dt + 0.25, G.STATIC | G.PROP | G.NPC | G.RAGDOLL | G.DEBRIS); const p0 = s.p.clone();
-      if (h || s.age > (purple ? 2.4 : 4)) { const at = s.p.clone().addScaledVector(d, h ? h.t : 0); this.shots.splice(i, 1); this.land(s, at, d, h); continue; }
-      s.p.addScaledVector(s.v, dt); if (purple) { g.glow.bolt(p0, s.p, 0.05 * s.k, 0xc07aff, 0.16, 0); g.glow.mote(s.p, V(), 0.2 * s.k, 0.02, 0.2, 0xffffff, 0x7a2cff, 0, 0); } else { g.glow.mote(s.p, V(), 0.55, 0.3, 0.09, 0xfff0b8, 0xff8a2a, 0, 0); for (let k = 0; k < 2; k++) g.glow.flame(p0.clone().lerp(s.p, Math.random()), 0.5); }
+      if (h || s.age > (purple ? 2.4 : s.kind === 'pulse' ? 1.6 : 4)) { const at = s.p.clone().addScaledVector(d, h ? h.t : 0); this.shots.splice(i, 1); this.land(s, at, d, h); continue; }
+      s.p.addScaledVector(s.v, dt); if (s.kind === 'pulse') { g.glow.bolt(p0, s.p, 0.045, this.def.glow, 0.07, 0); g.glow.mote(s.p, V(), 0.14, 0.05, 0.05, 0xffffff, this.def.glow, 0, 0); } else if (s.kind === 'missile') { g.glow.bolt(p0, s.p, 0.03, 0xffb060, 0.2, 0); g.glow.mote(s.p, V(), 0.13, 0.04, 0.07, 0xffffff, 0xff8a3a, 0, 0); } else if (purple) { g.glow.bolt(p0, s.p, 0.05 * s.k, 0xc07aff, 0.16, 0); g.glow.mote(s.p, V(), 0.2 * s.k, 0.02, 0.2, 0xffffff, 0x7a2cff, 0, 0); } else { g.glow.mote(s.p, V(), 0.55, 0.3, 0.09, 0xfff0b8, 0xff8a2a, 0, 0); for (let k = 0; k < 2; k++) g.glow.flame(p0.clone().lerp(s.p, Math.random()), 0.5); }
     }
+  }
+  /** Out and up first, then round onto the target, with a wobble that dies away as it closes in. */
+  private steer(s: Shot, dt: number) {
+    let m = s.mark as any; if (m && (m.gone || m.state === 'ko')) { s.goal = (m.pose ? m.pose.p[1] : m.pos).clone(); m = s.mark = null; } const T: Vector3 | undefined = m ? (m.pose ? m.pose.p[1] : m.pos) : s.goal, sp = Math.min(78, 18 + s.age * 60); if (!T || s.age < 0.26) { s.v.multiplyScalar(1 - dt * 0.6); return; }
+    const to = T.clone().sub(s.p), l = to.length(), w = Math.min(1, l / 30) * 9; to.setLength(sp).add(V(Math.sin(s.age * 9 + s.phase) * w, Math.cos(s.age * 8 + s.phase * 2) * w, Math.cos(s.age * 9 + s.phase) * w)); s.v.lerp(to, damp(3.5 + s.age * 9, dt)).setLength(sp);
   }
   private land(s: Shot, at: Vector3, d: Vector3, h: ReturnType<Game['phys']['ray']>) {
     const { g } = this, o = h?.owner;
+    if (s.kind === 'pulse') {
+      g.glow.burst(at, 12, 9, 0.16, 0.3, 0xffffff, this.def.glow); g.glow.mote(at, V(), 0.9, 0.2, 0.12, 0xffffff, this.def.glow, 0, 0); g.fx.ring(at, 2.2, 0.2); g.bus.emit('power', { kind: 'pulseHit', p: at.clone(), k: 1 });
+      if (o?.type === 'npc' || o?.type === 'ragdoll') g.combat.struck(o.ref, d.clone().setY(d.y + 0.2).normalize(), 12, at, true, { zone: 'body', k: 1, side: 0, hold: 0.06 }); else if (o?.type === 'prop') g.props.hit(o.ref, at, d, 62000, true); else if (o?.type === 'structure' || o?.type === 'landmark') { g.destruct.strike(at, d, 210000, true, 0.8); g.destruct.shatterGlass(at, 4, 5); } else if (o?.type === 'ground') g.ground.crater(at, 0.9, 0.14); else if (o?.type === 'shard') o.ref.body.applyImpulse(d.clone().multiplyScalar(o.ref.mass * 14), true); return;
+    }
+    if (s.kind === 'missile') {
+      g.fx.explosion(at, 2.1); g.glow.burst(at, 9, 11, 0.5, 0.4, 0xffe6a0, 0xc02606, 2); g.bus.emit('explosion', { p: at.clone(), r: 2.4 }); g.combat.blast(at, 3.6, 10); g.props.blast(at, 3.6, 6, true); if (o?.type === 'structure' || o?.type === 'landmark') g.destruct.strike(at, d, 170000, true, 0.8); else if (o?.type === 'prop') g.props.hit(o.ref, at, d, 70000, true); else if (o?.type === 'ground') g.ground.crater(at, 1.1, 0.2); return;
+    }
     if (s.kind === 'fire') {
       g.fx.explosion(at, 3.2); g.glow.burst(at, 20, 13, 0.9, 0.55, 0xffe6a0, 0xc02606, 3); g.bus.emit('explosion', { p: at.clone(), r: 3.6 }); g.combat.blast(at, 5, 11); g.props.blast(at, 5.5, 8, true); this.fire.heat(at, 3.4, 4);
       if (o?.type === 'structure' || o?.type === 'landmark') { g.destruct.strike(at, d, 380000, true, 0.9); if (o.type === 'structure') this.fire.light(at, h!.n, 1.7, o.ref); } else if (o?.type === 'ground') { g.ground.crater(at, 1.5, 0.25); this.fire.light(at, UP, 1.3); } else if (o?.type === 'prop') g.props.hit(o.ref, at, d, 90000, true);
@@ -272,11 +314,13 @@ export class PowerSystem {
     const { g } = this, big = combo > 0 && combo % 5 === 0;
     if (this.type === 'red') { this.fire.burn(n, 3); g.glow.burst(at, 9, 8, 0.09 * g.scaling.rigScale, 0.3, 0xffc870, 0xc02606, 2); }
     else if (this.type === 'blue') { let from = at.clone(), left = big ? 7 : 2; this.jolt(n, dir, 3); for (const q of g.combat.npcs) if (q !== n && q.hostile && q.state !== 'ko' && q.pose.p[1].distanceTo(at) < (big ? 16 : 7) && left-- > 0) { g.glow.bolt(from, q.pose.p[1], 0.06, 0x7ec8ff, 0.16, 0.15); this.jolt(q, q.pos.clone().sub(at).normalize(), big ? 6 : 2.5); from = q.pose.p[1].clone(); } }
+    else if (this.type === 'steel') { if (g.suit.kid) return; n.shocked = Math.max(n.shocked, 0.25); g.glow.burst(at, 7, 7, 0.05 * g.scaling.rigScale, 0.2, 0xffffff, this.def.glow); for (const w of ['hand', 'cannon']) g.suit.kick(w, 0.8); }
     else if (this.type === 'purple') this.echoes.push({ n, d: dir.clone(), t: 0.22, k }); // the blow lands a second time by itself
     if (!big) return; for (const i of [0, 1]) g.haptics.blow(i, 1.7, 'concrete'); g.combat.pause(n, 0.13); g.glow.burst(at, 24, 11, 0.05 * g.scaling.rigScale, 0.4, 0xffe9c8, this.def.glow); g.fx.ring(at, 5 + g.scaling.power * 2, 0.3);
     if (this.type === 'green') { g.shock(n.pos.clone(), 9, 3 + g.scaling.power, 'slam', true); for (const q of g.combat.npcs) { const l = q.pos.distanceTo(n.pos); if (q.hostile && q.state !== 'ko' && l < 7) g.combat.knock(q, q.pos.clone().sub(g.player.pos).setY(0).normalize().multiplyScalar(11 - l).setY(6)); } g.ground.crater(n.pos.clone(), 2, 0.4); for (let i = 0; i < 3; i++) g.ground.fissure(n.pos.clone(), V(Math.cos(i * 2.1), 0, Math.sin(i * 2.1)), 6, 0.6); }
     else if (this.type === 'red') { g.fx.explosion(at, 3); g.bus.emit('power', { kind: 'fwoosh', p: at.clone(), k: 1 }); this.fire.heat(at, 5, 4); g.combat.blast(at, 5.5, 10); g.props.blast(at, 5, 8, true); }
     else if (this.type === 'blue') { g.glow.bolt(at.clone().add(V(0, 60, 0)), at, 0.3, 0x7ec8ff, 0.25, 0.4); g.bus.emit('power', { kind: 'thunder', p: at.clone(), k: 1 }); }
+    else if (this.type === 'steel') { g.bus.emit('power', { kind: 'sonic', p: at.clone(), k: 1 }); g.fx.ring(at, 7, 0.3); g.combat.blast(at, 6, 11); g.props.blast(at, 5.5, 8, true); g.destruct.shatterGlass(at, 9, 8); }
     else { this.pulse(at, 8); g.bus.emit('power', { kind: 'field', p: at.clone(), k: 1 }); for (const q of g.combat.npcs) if (q.hostile && q.state !== 'ko' && q.pos.distanceTo(at) < 8) g.combat.knock(q, V(0, 9, 0)); }
   }
   private echoes: { n: Npc; d: Vector3; t: number; k: number }[] = [];
@@ -294,8 +338,15 @@ export class PowerSystem {
       if (on && h.relVel.dot(h.aim) > 3 * S && this.cool[0] <= 0) { this.cool[0] = 0.7; const at = this.disc.position.clone(); this.flash = 1; for (const n of g.combat.npcs) { const v = n.pose.p[1].clone().sub(at), l = v.length(); if (l < 5 && v.dot(h.aim) > l * 0.5) g.combat.struck(n, h.aim.clone().setY(h.aim.y + 0.25).normalize(), 13, n.pose.p[1], true); } for (const q of g.props.near(at, 5)) if (q.pos.clone().sub(at).normalize().dot(h.aim) > 0.5) g.props.hit(q, q.pos.clone(), h.aim, 26000, true); g.fx.ring(at, 3, 0.25); g.bus.emit('power', { kind: 'field', p: at, k: 0.4 }); } }
     this.domeT += raw * 1.7; const d = (this.dome.material as ShaderMaterial).uniforms; this.dome.visible = this.domeT < 1; if (this.dome.visible) { this.dome.scale.setScalar(0.5 + this.domeR * Math.sqrt(this.domeT)); d.a.value = 1 - this.domeT; d.t.value = this.time; }
   }
+  /** Light from the boots and the fins, stronger the harder he flies. */
+  private thrust(raw: number) {
+    const { g } = this, { player: p, glow } = g, c = this.def; if (!this.flying) return; const v = p.vel.length(), k = 0.45 + 0.55 * clamp(v / 34, 0, 1), S = g.scaling.scale; this.loud.jet = Math.max(this.loud.jet, 0.35 + k * 0.45 + (this.boost ? 0.2 : 0));
+    const n = this.boost ? 1 : 0.7; for (const b of ['footL', 'footR', 'finL', 'finR']) { const fin = b.startsWith('fin'), q = V(fin ? (b === 'finR' ? 0.11 : -0.11) : 0, fin ? -0.12 : -0.05, fin ? 0.16 : 0.02).multiplyScalar(S), m = g.avatar.bone(fin ? 'chest' : b); q.applyQuaternion(m.getWorldQuaternion(this.wq)).add(V().setFromMatrixPosition(m.matrixWorld)); const d = V(0, -1, 0).applyQuaternion(this.wq); if (fin) d.lerp(p.vel, v > 6 ? -0.03 : 0).normalize(); if (Math.random() < raw * 60 * n) glow.mote(q, d.multiplyScalar(5 + k * 9).add(p.vel), (fin ? 0.035 : 0.055) * S * (1 + k), 0.012, 0.16 + k * 0.08, 0xffffff, c.glow, 0, 1); }
+    if (this.boost && !g.vr.active && p.thirdPerson) glow.bolt(p.pos, p.pos.clone().addScaledVector(p.vel, -0.1), 0.07, c.glow, 0.1, 0);
+  }
+  private wq = new Quaternion();
   private aura(raw: number) {
-    const { g } = this, { player: p, glow, scaling: s, vr } = g; if (this.green) return; const d = this.def, seen = vr.active || !p.thirdPerson, k = raw * (g.perf.tier ? 1 : 0.6);
+    const { g } = this, { player: p, glow, scaling: s, vr } = g; if (this.green || g.suit.kid) return; if (this.type === 'steel') { this.thrust(raw); return; } const d = this.def, seen = vr.active || !p.thirdPerson, k = raw * (g.perf.tier ? 1 : 0.6);
     const body = () => { const a = Math.random() * 6.28; return p.pos.clone().add(V(Math.cos(a) * 0.3, Math.random() * (seen ? 1.05 : 1.7) * s.scale, Math.sin(a) * 0.3)); };
     for (let i = 0; i < 2; i++) { const w = p.hands[i].world.clone().add(V((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12)); if (this.type === 'red' && Math.random() < k * 26) glow.mote(w, V(0, 0.5, 0).addScaledVector(p.vel, 0.7), 0.09, 0.02, 0.32, 0xffc65a, 0xc02606, 3); if (this.type === 'blue' && Math.random() < k * 9) glow.bolt(w, w.clone().add(V((Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4)), 0.006, 0x9ad8ff, 0.09, 0.3); if (this.type === 'purple' && Math.random() < k * 14) { const a = this.time * 5 + i * 3; glow.mote(p.hands[i].world.clone().add(V(Math.cos(a) * 0.14, Math.sin(a * 1.3) * 0.08, Math.sin(a) * 0.14)), V(), 0.045, 0.01, 0.4, 0xf3e2ff, 0x7a2cff, 0, 0); } }
     if (this.type === 'red') { if (Math.random() < k * 26) glow.flame(body(), 0.22, p.vel.clone().multiplyScalar(0.8)); if (this.jetting) { this.loud.jet = 1; for (let i = 0; i < 2; i++) for (const q of [p.hands[i].world, p.pos]) glow.mote(q.clone().add(V((Math.random() - 0.5) * 0.2, -0.1, (Math.random() - 0.5) * 0.2)), V((Math.random() - 0.5) * 2, -16, (Math.random() - 0.5) * 2).add(p.vel), 0.2, 0.5, 0.26, 0xfff0b8, 0xff4a0a, 0, 1); if (g.ground.heightAt(p.pos.x, p.pos.z) > p.pos.y - 6 && Math.random() < raw * 6) this.fire.heat(p.pos, 2.4, 2); } const v = Math.hypot(p.vel.x, p.vel.z); if (p.grounded && v > 15 && Math.random() < raw * 5) this.fire.light(p.pos.clone().addScaledVector(p.vel, -0.12), UP, 0.8); }

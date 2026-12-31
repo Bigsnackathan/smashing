@@ -4,6 +4,7 @@ import type { Game } from '../core/Game';
 import { UP, V, clamp, damp } from '../core/util';
 import { blast, count, prepare, say, vitals, type Vitals } from './art';
 import { CAPTION, INK, PAPER, display, shape, shard, text } from './ink';
+import { CALL_TIME } from '../powers/SuitSystem';
 import { THEME, plain } from './theme';
 import { Vision } from './Vision';
 
@@ -32,10 +33,10 @@ export class Hud {
   beacon(col: number) { const m = new Mesh(new CylinderGeometry(1.1, 1.1, 60, 20, 1, true), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { c: { value: [(col >> 16) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255] } }, vertexShader: 'varying float h, e; void main(){ h = uv.y; vec3 q = normalize((modelMatrix*vec4(0.0,30.0,0.0,1.0)).xyz*vec3(1.0,0.0,1.0) - cameraPosition*vec3(1.0,0.0,1.0)); e = abs(dot(normalize(normal*vec3(1.0,0.0,1.0)), q)); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying float h, e; uniform vec3 c; void main(){ gl_FragColor = vec4(HDR ? c * c * 0.35 : c, (0.2*e*e*e + 0.05*pow(e,24.0))*pow(1.0-h,2.5)*(1.0+2.0*smoothstep(0.02,0.0,h))); }' })); m.geometry.translate(0, 30, 0); this.g.render.scene.add(m); return m; }
 
   private get theme() { return THEME[this.g.powers.type]; }
-  private get title() { const { transform: t, powers: pw } = this.g; return t.busy ? 'Changing' : pw.green ? STAGE[t.stage] : pw.def.name; }
+  private get title() { const { transform: t, powers: pw, suit } = this.g; return t.busy ? 'Changing' : pw.green ? STAGE[t.stage] : suit.busy ? 'Armor' : suit.kid ? 'Normal' : pw.def.name; }
   /** What is going on right now, most important first. */
   private get state() { const { slowmo, speed, challenges, combat, powers: pw, response: rs } = this.g, l = challenges.line(); return l ? [l] : [combat.combo > 1 ? `${combat.combo} hits` : '', pw.boost ? 'Boost' : pw.flying ? 'Flying' : speed.on ? 'Super speed' : '', rs.active ? plain(rs.title) : '', slowmo.on ? 'Slow motion' : ''].filter(Boolean); }
-  private get vitals(): Vitals { const { transform: t, player: p, powers: pw, jump } = this.g; return { power: pw.type, title: this.title, hp: p.health / 100, rage: pw.green ? t.rage : pw.energy, charge: Math.max(t.hold / 0.55, jump.charge, pw.charge), line: this.state.join(', ') || `${this.g.combat.kos} knocked out`, t: 0 }; }
+  private get vitals(): Vitals { const { transform: t, player: p, powers: pw, jump, suit } = this.g; return { power: pw.type, title: this.title, hp: p.health / 100, rage: pw.green ? t.rage : suit.kid ? 0 : pw.energy, charge: Math.max(t.hold / 0.55, jump.charge, pw.charge, suit.hold / CALL_TIME), line: this.state.join(', ') || `${this.g.combat.kos} knocked out`, t: 0 }; }
   private get kmh() { const { player: p, powers: pw } = this.g; return Math.round(Math.hypot(p.vel.x, p.vel.y * (pw.flying ? 1 : 0), p.vel.z) * 3.6); }
   private paint() {
     const c = this.wc.getContext('2d')!, th = this.theme; c.clearRect(0, 0, 512, 320); vitals(c, this.vitals); shape(c, shard(6, 210, 500, 102, 9, 0.12, 0.5), th.deep + 'f2', 5);

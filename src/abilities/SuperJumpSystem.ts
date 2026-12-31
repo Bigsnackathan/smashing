@@ -12,7 +12,7 @@ export class SuperJumpSystem {
   /** Longest leap of this session in metres. */
   best = 0;
   update(raw: number) {
-    if (!this.g.powers.green) { this.gravity = 16; this.charge = 0; this.from = null; if (this.mark) this.mark.visible = false; return; }
+    if (!this.g.powers.green && !(this.g.suit.kid && this.g.scaling.power < 0.5)) { this.gravity = 16; this.charge = 0; this.from = null; if (this.mark) this.mark.visible = false; return; }
     const { input, player: p, scaling: s, haptics } = this.g;
     this.gravity = lerp(11, 20, clamp(s.power, 0, 1)); this.queuedFor -= raw; if (this.from) this.peak = Math.max(this.peak, p.pos.y);
     if (input.cancel) { this.charge = this.queued = 0; this.wasDown = false; } // the controller went to sleep, nobody let go

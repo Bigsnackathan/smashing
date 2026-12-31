@@ -14,6 +14,8 @@ interface Hit { x: number; y: number; w: number; h: number; act: () => void }
 const BEND = 1.55, PW = 1.5, PH = 1.05;
 const curved = () => { const g = new PlaneGeometry(PW, PH, 28, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i) / BEND; p.setX(i, Math.sin(a) * BEND); p.setZ(i, BEND - Math.cos(a) * BEND); } return g; };
 const W = 1200, H = 840, hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+/** Widths of the chosen hero's card and of the four beside it: together they fill the panel. */
+const WIDE = 316, SLIM = 200;
 /** The panel that hangs in front of you in VR: hero, world and settings. Point with either hand and pull the trigger. */
 export class Menu {
   open = false; private tab = 'hero'; private mesh: Mesh; private cv = document.createElement('canvas'); private tex: CanvasTexture; private hits: Hit[] = []; private over = -1; private beam: Mesh; private dot: Mesh; private was = [true, true]; private armed = 0;
@@ -56,8 +58,8 @@ export class Menu {
     const head = (t: string, y: number, x = 40) => { say(c, t, x, y + 11, 38, th.hot, 'left', undefined, 800); return x + c.measureText(t).width; };
     let tx = 30; ([['hero', 'Hero', 270], ['world', 'World', 290], ['set', 'Settings', 370], ['', 'Close', 210]] as const).forEach(([k, l, w]) => { const on = this.tab === k, o = hot(tx, 22, w - 8, 92, () => { if (k) this.tab = k; else this.toggle(false); }); if (on) put(c, l.toUpperCase(), tx + w / 2, 96, 66, th, w - 30, 'center', { glow: 14 }); else { block(tx, 26, w - 8, 80, o ? 'over' : 'dark', 60 + w); say(c, l, tx + w / 2 - 4, 76, 42, PAPER, 'center', w - 40, 800); } tx += w; });
     if (this.tab === 'hero') {
-      const ids = Object.keys(POWERS) as PowerType[]; let x = 34; ids.forEach((k) => { const on = v.power === k, w = on ? 342 : 262, h = on ? 460 : 420, y = on ? 124 : 148, o = hot(x + 10, y, w - 20, h, () => set('power', k)); if (!on) card(k, x, y, w + 14, h, 48, false, o); x += w + 2; });
-      x = 34; ids.forEach((k) => { const on = v.power === k, w = on ? 342 : 262; if (on) card(k, x - 6, 124, w + 26, 460, 62, true, false); x += w + 2; });
+      const ids = Object.keys(POWERS) as PowerType[]; let x = 34; ids.forEach((k) => { const on = v.power === k, w = on ? WIDE : SLIM, h = on ? 460 : 420, y = on ? 124 : 148, o = hot(x + 10, y, w - 20, h, () => set('power', k)); if (!on) card(k, x, y, w + 14, h, 48, false, o); x += w + 2; });
+      x = 34; ids.forEach((k) => { const on = v.power === k, w = on ? WIDE : SLIM; if (on) card(k, x - 6, 124, w + 26, 460, 62, true, false); x += w + 2; });
       say(c, POWERS[v.power].line, W / 2, 628, 40, PAPER, 'center', 1100, 800);
       const sw = (X0: number, y: number, title: string, list: number[], k: 'tone' | 'hair' | 'shirt' | 'pants') => { head(title, y + 32, X0); list.forEach((q, i) => { const X = X0 + 150 + i * 58, o = hot(X, y, 56, 66, () => set(k, i)), on = v[k] === i; shape(c, shard(X + 6, y + 8, 46, 50, 3, 0.1, 0), hex(q), on ? 7 : 4, on ? th.hot : o ? PAPER : INK); if (on) shape(c, shard(X + 6, y + 8, 46, 50, 3, 0.1, 0), hex(q), 3); }); };
       sw(50, 656, 'Skin', POWERS[v.power].skin, 'tone'); sw(620, 656, 'Hair', HAIRS, 'hair'); sw(50, 740, 'Shirt', SHIRTS, 'shirt'); sw(620, 740, 'Trousers', PANTS, 'pants');

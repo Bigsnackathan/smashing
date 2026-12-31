@@ -87,6 +87,8 @@ export interface GameEvents {
   ko: { kind: string };
   siren: { p: Vector3 };
   power: { kind: string; p: Vector3; k: number };
+  /** The armor: called, a piece locking on, ready for use, sent away. */
+  suit: { kind: 'call' | 'lock' | 'ready' | 'leave'; p: Vector3; k: number; piece: string };
   /** A fist, or the wave of air in front of one, met something. strength 1 is a good punch, about 3 the best there is; dir is the way it travels. */
   blow: { hand: number; p: Vector3; dir: Vector3; strength: number; energy: number; material: Mat; target: 'person' | 'solid' | 'prop' | 'shard'; zone?: 'head' | 'body' | 'hips' | 'arm' | 'leg'; ko: boolean; charge: number };
   /** A body was driven into a wall, a car or another person. through: the wall gave way and it kept going. */

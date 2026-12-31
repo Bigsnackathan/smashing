@@ -137,10 +137,22 @@ export class AudioSystem {
       }
       if (e.kind === 'takeoff') { this.clear(0.4, S('takeoff', [{ n: 'launch', v: 0.9, r: 1.05 }, { n: 'slug', v: 0.7, r: 1.1 }, { n: 'rubble', v: 0.4, at: 0.1 }], { p: this.feet(e.p), near: 6, weight: 0.65, wet: 0.3 })); return; }
       if (e.kind === 'boom') { this.clear(0.65, S('sonic', [{ n: 'crack', v: 0.8, r: 0.75 }, { n: 'boom', v: 1, r: 1 }, { n: 'boom', v: 0.8, r: 0.95, at: 0.11 }, { n: 'slug', v: 0.8, r: 0.9 }, { n: 'thunder', v: 0.45, r: 1.2, at: 0.15 }], { p: e.p, near: 12, weight: 0.9, wet: 0.45 })); return; } // breaking the sound barrier is always two bangs
+      if (e.kind === 'pulse') { S('pulse', [{ n: 'zap', v: 0.5, r: 1.35 }, { n: 'slug', v: 0.45, r: 1.5 }, { n: 'arcane', v: 0.25, r: 1.7 }], { p: e.p, near: 4, weight: 0.45, wet: 0.25 }, 0.05); return; }
+      if (e.kind === 'pulseHit') { S('pulseHit', [{ n: 'crack', v: 0.55, r: 1.3 }, { n: 'arcaneHit', v: 0.4, r: 1.3 }, { n: 'thud', v: 0.5, r: 1.1 }], { p: e.p, near: 7, weight: 0.45, wet: 0.25 }, 0.04); return; }
+      if (e.kind === 'salvo') { S('salvo', [0, 0.055, 0.11, 0.165, 0.22, 0.3].map((at, i) => ({ n: 'rocket', v: 0.5 - i * 0.04, r: 1.45 + (i % 3) * 0.14, at })), { p: e.p, near: 6, weight: 0.7, wet: 0.35 }); return; }
+      if (e.kind === 'sonic') { S('sonicPulse', [{ n: 'field', v: 0.6, r: 1.4 }, { n: 'boom', v: 0.4 + e.k * 0.4, r: 1.4 }, { n: 'metal', v: 0.3, r: 0.6 }], { p: e.p, near: 7, weight: 0.55, wet: 0.35 }); return; }
       const q = POWER[e.kind]; if (q) S(e.kind, [{ n: q[0], v: q[1], r: q[2] }], { p: e.p, near: q[4], weight: q[3], wet: 0.2 });
+    });
+    // The armor: a call from the sky, plates that whistle in and click home, and the hum of it all coming to life
+    bus.on('suit', (e) => {
+      if (e.kind === 'call') { S('suitCall', [{ n: 'servo', v: 0.5, r: 0.8 }, { n: 'field', v: 0.5, r: 1.5 }], { p: null, weight: 0.5, wet: 0.2 }); S('suitSky', [{ n: 'boom', v: 0.8, r: 1.1 }, { n: 'crack', v: 0.5, r: 0.8 }, { n: 'riser', v: 0.4, r: 0.75, at: 0.2 }], { p: e.p, near: 30, weight: 0.7, wet: 0.5 }); this.mix?.dip(0.4, this.now(), 3.4, 1); }
+      else if (e.kind === 'lock') { const k = e.k, up = 1 + 0.35 * Math.min(1, this.g.suit.t / 3.5); S('suitLock' + (this.lockN = (this.lockN + 1) % 3), [{ n: 'swing', v: 0.22, r: 1.7 }, { n: 'metal', v: 0.3 + k * 0.28, r: 1.75 * up - k * 0.3 }, { n: 'thud', v: 0.35 + k * 0.3, r: 1.5 }, { n: 'servo', v: 0.22, r: 1.5 * up, at: 0.05 }, ...(k > 0.9 ? [{ n: 'slug', v: 0.35, r: 1.4 }] : [])], { p: e.p, near: 3, weight: 0.45, wet: 0.08 }); }
+      else if (e.kind === 'ready') { S('suitOn', [{ n: 'field', v: 0.8, r: 0.8 }, { n: 'boom', v: 0.7, r: 1.2 }, { n: 'slug', v: 0.6, r: 1 }, { n: 'arcane', v: 0.45, r: 0.6, at: 0.05 }, { n: 'metal', v: 0.45, r: 0.8 }], { p: null, weight: 0.8, wet: 0.3 }); }
+      else S('suitOff', [{ n: 'servo', v: 0.6, r: 1.3 }, { n: 'metal', v: 0.4, r: 1.5 }, { n: 'launch', v: 0.5, r: 1.5, at: 0.25 }, { n: 'whoosh', v: 0.5, r: 1.2, at: 0.3 }], { p: null, weight: 0.5, wet: 0.2 });
     });
     bus.on('hydrant', (e) => P('whoosh', e.p, 0.7, 0.5)); bus.on('toast', () => this.chime());
   }
+  private lockN = 0;
   private now() { return this.ctx?.currentTime ?? 0; }
   /** Messages belong to the page, not the city: no distance, no echo, no ducking. */
   private chime() { this.played.chime = (this.played.chime ?? 0) + 1; const { ctx: c, mix } = this, b = this.bank('chime'); if (!c || !mix || !b || this.now() - (this.last.chime ?? -9) < 0.5) return; this.last.chime = this.now(); const s = c.createBufferSource(), a = c.createGain(); s.buffer = b; a.gain.value = 0.22; s.connect(a).connect(mix.ui); s.start(); }

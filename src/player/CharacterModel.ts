@@ -1,6 +1,7 @@
 import { Bone, BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, Group, LinearFilter, LinearMipmapLinearFilter, Matrix4, type Mesh, MeshStandardMaterial, RepeatWrapping, Skeleton, SkinnedMesh, type Texture, Vector2, Vector3 } from 'three';
 import { clamp, lerp } from '../core/util';
 import { people } from './People';
+import { armor, buildArmor } from './Armor';
 
 /** Joints of the crowd's rest pose in metres: a T-pose facing -Z, right hand on +X. The hero has his own, baked with him. */
 export const J = { arm: [0.18, 1.375, 0.01], fore: [0.44, 1.375, 0.01], leg: [0.088, 0.9, 0], shin: [0.095, 0.49, 0] } as const;
@@ -29,9 +30,12 @@ const NOISE = `
     return mix(mix(mix(n3h(i),n3h(i+vec3(1,0,0)),f.x),mix(n3h(i+vec3(0,1,0)),n3h(i+vec3(1,1,0)),f.x),f.y),
                mix(mix(n3h(i+vec3(0,0,1)),n3h(i+vec3(1,0,1)),f.x),mix(n3h(i+vec3(0,1,1)),n3h(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
 
-const uniforms = () => ({ power: { value: 0 }, build: { value: 0 }, shirt: { value: 0 }, pants: { value: 0 }, strain: { value: 0 }, shoes: { value: 0 }, flush: { value: 0 }, tone: { value: new Color(0x3f7d2c) }, tint: { value: 1 }, glow: { value: new Color(0x9dff5a) }, pulse: { value: 0 }, time: { value: 0 }, flex: { value: new Vector2() }, hair: { value: new Color() }, rage: { value: 0 } });
+/** The woven suit under the armor spreads from the fingertips up the arms, then over the trunk to the feet. Positive where it has arrived. */
+const SWEEP = `uniform float uSuit;
+  float woven(vec3 p){ float ax = abs(p.x), far = ax > 0.24 && p.y < 1.45 ? clamp((0.57 - ax)/0.33, 0.0, 1.0)*0.5 : 0.5 + 0.5*clamp(length(vec2(p.x, p.y - 1.3))/1.32, 0.0, 1.0); return uSuit*1.12 - 0.06 - far + 0.03*sin(p.y*70.0)*sin(p.x*90.0 + p.z*60.0); }`;
+const uniforms = () => ({ power: { value: 0 }, build: { value: 0 }, shirt: { value: 0 }, pants: { value: 0 }, strain: { value: 0 }, shoes: { value: 0 }, flush: { value: 0 }, tone: { value: new Color(0x3f7d2c) }, tint: { value: 1 }, glow: { value: new Color(0x9dff5a) }, pulse: { value: 0 }, time: { value: 0 }, flex: { value: new Vector2() }, hair: { value: new Color() }, rage: { value: 0 }, suit: { value: 0 } });
 export type CharacterUniforms = ReturnType<typeof uniforms>;
-const share = (s: { uniforms: Record<string, unknown> }, u: CharacterUniforms) => Object.assign(s.uniforms, { uPower: u.power, uBuild: u.build, uShirt: u.shirt, uPants: u.pants, uStrain: u.strain, uShoes: u.shoes, uFlush: u.flush, uTone: u.tone, uGlow: u.glow, uPulse: u.pulse, uTime: u.time, uFlex: u.flex, uHair: u.hair, uRage: u.rage });
+const share = (s: { uniforms: Record<string, unknown> }, u: CharacterUniforms) => Object.assign(s.uniforms, { uPower: u.power, uBuild: u.build, uShirt: u.shirt, uPants: u.pants, uStrain: u.strain, uShoes: u.shoes, uFlush: u.flush, uTone: u.tone, uGlow: u.glow, uPulse: u.pulse, uTime: u.time, uFlex: u.flex, uHair: u.hair, uRage: u.rage, uSuit: u.suit });
 
 /** Skin seen from a hand's width away: a small repeating picture of pores and fine creases (slope in RG, height in B). */
 function pores() {
@@ -45,12 +49,12 @@ function skinMaterial(u: CharacterUniforms, map: Texture, relief: Texture, pore:
   const m = new MeshStandardMaterial({ map, normalMap: relief, roughness: 0.5 });
   m.onBeforeCompile = (s) => {
     share(s, u); s.uniforms.uPore = { value: pore };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aExtra, aCover; uniform float uShirt, uShoes; uniform vec2 uFlex; varying float vGrows; varying vec3 vRest;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aExtra, aCover; uniform float uShirt, uShoes; uniform vec2 uFlex; varying float vGrows; varying vec3 vRest; uniform float uSuit;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vRest = position; float under = aCover < 0.5 ? 0.0 : aCover < 1.5 ? 0.008*(1.0 - smoothstep(0.0, 0.7, uShirt)) : aCover < 2.5 ? 0.016 : 0.016*(1.0 - uShoes);
         ${head ? 'vGrows = aExtra;' : 'vGrows = 0.0; under -= aExtra * (position.x > 0.0 ? uFlex.y : uFlex.x); // a bent arm swells'}
-        transformed -= normal * under;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uTone, uGlow, uHair; uniform float uPulse, uTime, uPower, uFlush, uBuild; uniform sampler2D uPore; varying float vGrows; varying vec3 vRest; ${NOISE}`)
+        transformed -= normal * under * (1.0 - smoothstep(0.0, 0.9, uSuit));`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uTone, uGlow, uHair; uniform float uPulse, uTime, uPower, uFlush, uBuild; uniform sampler2D uPore; varying float vGrows; varying vec3 vRest; ${NOISE} ${SWEEP}`)
       // Light creeps a little way past the edge of the shade and comes back warmer, as it does through real skin
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
         vec3 skinUnder;
@@ -72,14 +76,18 @@ function skinMaterial(u: CharacterUniforms, map: Texture, relief: Texture, pore:
         diffuseColor.rgb = mix(deep, tone, smoothstep(0.05, 0.85, shade)) * (0.26 + 1.15*lum) * (0.9 + 0.16*fine.z*near) * mix(0.42, 1.0, shade);
         diffuseColor.rgb = mix(diffuseColor.rgb, deep*1.25, vein*smoothstep(0.25, 1.0, uBuild)*(0.4 + 0.35*uFlush));
         ${head ? 'diffuseColor.rgb = mix(diffuseColor.rgb, uHair*0.1, vGrows*0.93);' : ''}
-        skinUnder = mix(diffuseColor.rgb, uTone*vec3(1.25,0.82,0.55), 0.45) * vec3(1.15,0.86,0.72);`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(0.68, 0.53, smoothstep(0.4, 0.8, blotch)*0.6 + big*0.4) + (0.62 - fine.z)*0.16*near + (1.0 - shade)*0.25${head ? ' + vGrows*0.2' : ''}; // sweat on the high spots, dry in the folds`)
-      .replace('#include <normal_fragment_maps>', 'normal = normalize(tbn * vec3((rel.xy*2.0 - 1.0039)*mix(0.35, 1.25, big) + (fine.xy*2.0 - 1.0039)*0.32*near, 1.0));')
+        float wv = uSuit > 0.0 ? woven(vRest) : -1.0, worn = ${head ? 'smoothstep(1.51, 1.5, vRest.y)*' : ''}step(0.0, wv);
+        // Woven suit: fine ribs that follow the body, darker in the valleys
+        float rib = 0.5 + 0.5*sin((vRest.y + abs(vRest.x)*0.55)*900.0), hexa = n3(vRest*vec3(160.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.021,0.025,0.031)*(0.55 + 0.75*mix(0.5, rib, near) + 0.4*hexa)*mix(0.6, 1.0, shade), worn);
+        skinUnder = mix(diffuseColor.rgb, uTone*vec3(1.25,0.82,0.55), 0.45) * vec3(1.15,0.86,0.72); skinUnder = mix(skinUnder, diffuseColor.rgb, worn);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(0.68, 0.53, smoothstep(0.4, 0.8, blotch)*0.6 + big*0.4) + (0.62 - fine.z)*0.16*near + (1.0 - shade)*0.25${head ? ' + vGrows*0.2' : ''}; roughnessFactor = mix(roughnessFactor, 0.62, worn); // sweat on the high spots, dry in the folds`)
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(tbn * vec3((rel.xy*2.0 - 1.0039)*mix(0.35, 1.25, big) + (fine.xy*2.0 - 1.0039)*0.32*near*(1.0 - worn), 1.0));')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= mix(0.35, 1.0, shade); reflectedLight.indirectSpecular *= shade*shade;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0); totalEmissiveRadiance += (uTone*0.42 + 0.02) * rim * shade * mix(0.42, 0.12, uSky.w); }
+        { float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0); totalEmissiveRadiance += (uTone*0.42 + 0.02) * rim * shade * mix(0.42, 0.12, uSky.w) * (1.0 - worn*0.85); }
         float crack = vein * (0.6 + 0.4*sin(uTime*2.2 + vRest.y*9.0)); // power shows in the veins
-        totalEmissiveRadiance += uGlow * crack * uPulse * (HDR ? 4.5 : 1.0);`);
+        totalEmissiveRadiance += uGlow * crack * uPulse * (1.0 - worn) * (HDR ? 4.5 : 1.0);
+        if (uSuit > 0.0 && uSuit < 1.0) totalEmissiveRadiance += uGlow * smoothstep(0.035, 0.0, abs(wv)) * (HDR ? 7.0 : 1.4)${head ? ' * step(vRest.y, 1.52)' : ''};`);
   };
   m.customProgramCacheKey = () => 'skin' + head;
   return m;
@@ -100,12 +108,13 @@ function clothMaterial(u: CharacterUniforms, kind: 'shirt' | 'pants' | 'shoes', 
   m.onBeforeCompile = (s) => {
     share(s, u); s.uniforms.uTear = kind === 'shirt' ? u.shirt : kind === 'pants' ? u.pants : u.shoes;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aExtra; varying vec3 vRest; varying float vTear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vTear = aExtra;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uTear, uStrain, uBuild; uniform vec3 uTone; varying vec3 vRest; varying float vTear; ${NOISE}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uTear, uStrain, uBuild; uniform vec3 uTone; varying vec3 vRest; varying float vTear; uniform vec3 uGlow; ${NOISE} ${SWEEP}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${tear}
-        if (k < 0.0) discard;
+        if (k < 0.0) discard; float wv = uSuit > 0.0 ? woven(vRest) : -1.0; if (wv > 0.0) discard;
         float weave = n3(vRest*vec3(420.0,300.0,420.0)), worn = 1.0 - smoothstep(0.0, ${kind === 'shoes' ? '0.0001' : '0.008'}, k);
         diffuseColor.rgb *= 0.86 + 0.24*weave; ${kind === 'shoes' ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33)))*1.7 + 0.05, 0.6)*(0.7 + 0.7*weave), worn*0.85); if (!gl_FrontFacing) diffuseColor.rgb *= 0.35;'}`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uSuit > 0.0) totalEmissiveRadiance += uGlow * smoothstep(-0.05, 0.0, wv) * (HDR ? 7.0 : 1.4);')
       // The torn edge curls towards the light, which gives the cloth its thickness
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         ${kind === 'shoes' ? '' : `{ vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition), ga = cross(py, normal), gb = cross(normal, px); float det = dot(px, ga), h = min(k, 0.012)*0.8; normal = normalize(abs(det)*normal - sign(det)*(dFdx(h)*ga + dFdy(h)*gb)); }`}`);
@@ -152,7 +161,8 @@ export function buildCharacter(light = false) {
     s.name = name; if (name === 'face') s.castShadow = false; (isHead ? heads : parts).push(s);
   };
   add('body', skin); add('shirt', shirt); add('pants', pants); add('shoes', shoes); add('head', face, true); add('hair', hair, true); add('face', faceMaterial(u, t.face), true);
+  const suit = buildArmor(rig.skeleton, u, light, armor.build); parts.push(suit.body); heads.push(suit.head);
   /** How big he is, 0 to 1, and how angry he looks. */
-  const shape = (build: number, snarl: number) => { const k = clamp(build, 0, 1.12); rig.grow(k); u.build.value = k; for (const m of [...parts, ...heads]) { const i = m.morphTargetInfluences!; i[0] = k; if (i.length > 1) i[1] = snarl; } };
-  return { rig, uniforms: u, group, parts, heads, hair, shirt, pants, shape };
+  const shape = (build: number, snarl: number) => { const k = clamp(build, 0, 1.12); rig.grow(k); u.build.value = k; for (const m of [...parts, ...heads]) { const i = m.morphTargetInfluences; if (!i?.length) continue; i[0] = k; if (i.length > 1) i[1] = snarl; } };
+  return { rig, uniforms: u, group, parts, heads, hair, shirt, pants, shape, suit };
 }

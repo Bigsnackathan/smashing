@@ -29,7 +29,7 @@ export class Challenges {
   }
   private foes() { return this.g.combat.npcs.filter((n) => n.squad === 99 && !n.ko).length; }
   begin(d: Def) {
-    if (this.g.transform.stage < d.stage) { this.g.bus.emit('toast', { text: d.name, sub: 'Transform first: hold both triggers' }); this.stand = -4; return; }
+    if (this.g.transform.stage < d.stage) { this.g.bus.emit('toast', { text: d.name, sub: this.g.suit.kid ? 'Call your armor first: hold both triggers' : 'Transform first: hold both triggers' }); this.stand = -4; return; }
     this.active = d; this.t = d.time; this.start = this.g.destruct.tonnes; this.wave = 0; this.best = 0; this.tosses = 0; this.g.bus.emit('toast', { text: d.name, sub: d.hint });
     if (d.id === 'rings') { let p = d.at.clone(); const pool = this.g.city.rooftops.filter((r) => r.y < 75); this.pts = []; for (let i = 0; i < 8; i++) { const n = pool.filter((r) => !this.pts.some((q) => q.distanceTo(r) < 12) && r.distanceTo(p) > 25).sort((a, b) => a.distanceTo(p) - b.distanceTo(p))[0]; if (!n) break; p = n; this.pts.push(n.clone().add(V(0, 4, 0))); } }
     else if (d.id === 'blur') { this.pts = []; const b = this.g.blockCenter(4, 6), k = [[30, 30], [30, -30], [90, -30], [90, -90], [30, -90], [-30, -90], [-30, -30], [-90, -30], [-90, 30], [-30, 30]]; for (const [x, z] of k) this.pts.push(b.clone().add(V(x, 2, z))); } else this.pts = [];

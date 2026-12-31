@@ -15,6 +15,8 @@ import { PlayerController } from '../player/PlayerController';
 import { HeightSettler } from '../player/Tracking';
 import { CharacterScalingSystem } from '../player/CharacterScalingSystem';
 import { TransformationSystem } from '../player/TransformationSystem';
+import { armor } from '../player/Armor';
+import { SuitSystem } from '../powers/SuitSystem';
 import { people } from '../player/People';
 import { Avatar } from '../player/Avatar';
 import { HapticsSystem } from '../haptics/HapticsSystem';
@@ -61,7 +63,7 @@ export class Game {
   landmarks!: LandmarkSystem; world!: WorldStream;
   render!: RenderSystem; phys = new PhysicsSystem(); perf!: PerformanceManager;
   desktop!: DesktopInput; vr!: VRController; haptics!: HapticsSystem;
-  scaling = new CharacterScalingSystem(); player!: PlayerController; transform!: TransformationSystem; avatar!: Avatar;
+  scaling = new CharacterScalingSystem(); player!: PlayerController; transform!: TransformationSystem; suit!: SuitSystem; avatar!: Avatar;
   slowmo!: SlowMotionSystem; jump!: SuperJumpSystem; speed!: SuperSpeedSystem;
   city!: CityLayout; chunks: QuadMesh[] = []; cityView!: CitySystem; props!: PropSystem; traffic!: TrafficSystem; people!: PeopleSystem;
   shards!: ShardMesh; destruct!: DestructionSystem; structural!: StructuralDamageSystem; ground!: GroundSystem; react!: WorldReaction;
@@ -86,10 +88,10 @@ export class Game {
     this.shards = new ShardMesh(tex, this.perf.shardVerts); this.render.scene.add(this.shards.mesh);
     this.fx = new Effects(this, this.perf.tier ? 1 : 0.55); this.render.scene.add(this.fx.group);
     this.glow = new Glow(this.perf.tier ? 420 : 230); this.render.scene.add(this.glow.group); this.powers = new PowerSystem(this); this.menu = new Menu(this);
-    this.transform = new TransformationSystem(this); this.slowmo = new SlowMotionSystem(this); this.jump = new SuperJumpSystem(this); this.speed = new SuperSpeedSystem(this);
+    this.transform = new TransformationSystem(this); this.suit = new SuitSystem(this); this.slowmo = new SlowMotionSystem(this); this.jump = new SuperJumpSystem(this); this.speed = new SuperSpeedSystem(this);
     this.cityView = new CitySystem(this, tex);
     this.destruct = new DestructionSystem(this); this.structural = new StructuralDamageSystem(this); this.ground = new GroundSystem(this); this.landmarks = new LandmarkSystem(this);
-    await progress('Meeting the locals', 0.5); await people.load(this.perf.tier ? 512 : 256);
+    await progress('Meeting the locals', 0.5); await Promise.all([people.load(this.perf.tier ? 512 : 256), armor.load()]);
     await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.people = new PeopleSystem(this);
     this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this); this.response = new Response(this);
     this.react = new WorldReaction(this); this.ground.init(); this.world = new WorldStream(this, tex); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init(); await progress('Raising the mountains', 0.6); this.world.init(); this.world.arrive();
@@ -163,7 +165,7 @@ export class Game {
     } else { this.calibrated = false; this.xrTime = 0; this.settler.reset(); this.scaling.calib = 1; this.scaling.lift = 0; this.aimAssist(); this.desktop.relaxed = this.player.thirdPerson; this.desktop.pace = this.player.grounded ? Math.hypot(this.player.vel.x, this.player.vel.z) / this.scaling.scale : 0; this.desktop.poll(this.input, raw, 1.585); }
     this.vr.snapTurn = this.settings.v.turn === 'snap'; this.slowmo.update(raw);
     this.hitStop = Math.max(0, this.hitStop - raw); const dt = raw * this.slowmo.world * (this.hitStop > 0 ? 0.12 : 1), pdt = raw * this.slowmo.player;
-    this.transform.update(raw); this.jump.update(raw); this.speed.update(pdt);
+    this.transform.update(raw); this.suit.update(raw); this.jump.update(raw); this.speed.update(pdt);
     this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw); this.powers.update(dt, raw);
     this.world.update(raw); this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.response.update(dt); this.clap.update(dt);
     const n = dt > 1 / 45 ? 2 : 1;
@@ -177,14 +179,14 @@ export class Game {
   /** The start page looks at the chosen hero standing in the running city. A paused game only keeps him breathing. */
   preview(raw: number) {
     if (!this.avatar || !this.calmStart) return; if (!this.attract) { this.time += raw; this.avatar.update(raw); this.freeze(); return; }
-    const { player: p, powers: w, transform: t, scaling: s, still: c, glow } = this; if (w.green && t.stage !== 2) { t.stage = 2; s.power = 2; s.scale = 1.718; t.shirtTear = 0.62; t.pantsTear = 0.5; }
+    const { player: p, powers: w, transform: t, scaling: s, still: c, glow } = this; if (w.green && t.stage !== 2) { t.stage = 2; s.power = 2; s.scale = 1.718; t.shirtTear = 0.62; t.pantsTear = 0.5; } if (w.type === 'steel' && !this.suit.on) this.suit.wear(true);
     p.thirdPerson = true; this.desktop.yaw = Math.sin(this.time * 0.35) * 0.16; this.desktop.pitch = COVER[w.type].nod; this.update(raw); this.kick = Math.max(0, this.kick - raw * 2.2);
     const S = s.scale, W = innerWidth, H = innerHeight, tall = W < H, sway = Math.sin(this.time * 0.35), q = COVER[w.type], u = this.ink(); const up1 = Math.min(1, this.kick * 1.5); this.avatar.cover = { ...q, hands: [q.hands[0].clone().lerp(V(-0.24, 1.8, -0.3), up1), q.hands[1].clone().lerp(V(0.24, 1.8, -0.3), up1)] };
     const R = q.far * S * (tall ? 1.5 : 1) * (1 - this.kick * 0.14), a = q.side + sway * 0.05; c.aspect = W / H; c.fov = q.fov; c.setViewOffset(W, H, tall ? 0 : -W * 0.2, H * (tall ? 0.06 : 0.02), W, H);
     c.position.set(p.pos.x + Math.sin(a) * R, p.pos.y + q.eye * S, p.pos.z - Math.cos(a) * R); c.lookAt(p.pos.x, p.pos.y + q.look * S, p.pos.z); c.updateMatrixWorld(); c.layers.enable(this.avatar.HEAD_LAYER);
     [-1, 1].forEach((k, i) => { const e = this.avatar.headAt(k * 0.031, 0.034, -0.1).project(c); u.eyes.value[i].set(e.x * 0.5 + 0.5, e.y * 0.5 + 0.5, 0.009 * (1.25 / q.far) * (tall ? 0.8 : 1)); });
     u.hero.value.copy(p.pos); u.reach.value = S; u.kick.value = this.kick;
-    const h = this.avatar.fistsAt(), up = V(0, 1.2, 0); if (w.type === 'red') for (const q of h) for (let i = 0; i < 2; i++) glow.flame(q.clone().add(V((Math.random() - 0.5) * 0.22, 0.05, (Math.random() - 0.5) * 0.22)), 0.34, up); if (w.type === 'blue' && Math.random() < raw * 9) { const q = h[Math.random() < 0.5 ? 0 : 1]; glow.bolt(q, q.clone().add(V(Math.random() - 0.5, Math.random() * 1.1 - 0.4, Math.random() - 0.5)), 0.012, 0x7ec8ff, 0.16, 0.3); } if (w.type === 'purple') for (const q of h) if (Math.random() < raw * 30) glow.mote(q.clone().add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.3)), V(0, 0.4, 0), 0.05, 0.01, 0.7, 0xf3e2ff, 0x8a3cf0, 0.2, 1);
+    const h = this.avatar.fistsAt(), up = V(0, 1.2, 0); if (w.type === 'red') for (const q of h) for (let i = 0; i < 2; i++) glow.flame(q.clone().add(V((Math.random() - 0.5) * 0.22, 0.05, (Math.random() - 0.5) * 0.22)), 0.34, up); if (w.type === 'blue' && Math.random() < raw * 9) { const q = h[Math.random() < 0.5 ? 0 : 1]; glow.bolt(q, q.clone().add(V(Math.random() - 0.5, Math.random() * 1.1 - 0.4, Math.random() - 0.5)), 0.012, 0x7ec8ff, 0.16, 0.3); } if (w.type === 'steel') for (const e of u.eyes.value) e.set(-9, -9, 0.001); if (w.type === 'purple') for (const q of h) if (Math.random() < raw * 30) glow.mote(q.clone().add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.3)), V(0, 0.4, 0), 0.05, 0.01, 0.7, 0xf3e2ff, 0x8a3cf0, 0.2, 1);
   }
   /** The cover printer, loaded with the hero's colours. */
   private ink() { const u = (this.render.comic ??= new Comic()).u, th = THEME[this.powers.type]; u.time.value = this.time; for (const k of ['body', 'deep', 'hot'] as const) u[k].value.set(th[k]).convertLinearToSRGB(); return u; }

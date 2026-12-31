@@ -60,7 +60,7 @@ export class DesktopInput {
     s.turn = 0;
     if (this.lost) { this.lost = false; s.cancel = true; } s.jump = k('Space'); s.jumpUp ||= hit('-Space');
     s.sprint ||= hit('ShiftLeft'); s.slowmo ||= hit('KeyF'); s.menu ||= hit('KeyM'); s.recalibrate ||= hit('KeyR'); s.thirdPerson ||= hit('KeyV');
-    s.bothTriggers = k('KeyT'); s.lift = k('KeyX') ? -1 : 0; s.block = k('KeyB');
+    s.bothTriggers = k('KeyT'); s.special = k('KeyH'); s.lift = k('KeyX') ? -1 : 0; s.block = k('KeyB');
     if (k('KeyC')) this.wind = Math.min(1, this.wind + dt / 0.9); else if (hit('-KeyC') || this.wind > 0) { this.doClap(3 + this.wind * 6.5); this.wind = 0; } // hold to pull the arms wider and slap faster
     if (hit('KeyG')) this.doSlam();
     if (hit('KeyE')) this.setGrab(true);

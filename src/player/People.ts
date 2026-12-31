@@ -39,3 +39,4 @@ function four(b: ImageBitmap) {
   const t = new DataTexture(o, n, n); t.wrapS = t.wrapT = RepeatWrapping; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 export const people = new People();
+export { unzip };

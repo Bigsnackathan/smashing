@@ -23,6 +23,8 @@ export class InputState {
   menu = false;             // edge
   recalibrate = false;      // edge
   bothTriggers = false;
+  /** Desktop only: the hero's biggest move on a key of its own, where both triggers already mean something else. */
+  special = false;
   block = false;            // desktop only: in VR the arms themselves are the guard
   thirdPerson = false;      // edge, desktop only
   /** Seconds between the two moments the hands were measured at. Longer than the game's own step after a hitch. */
