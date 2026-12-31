@@ -39,6 +39,8 @@ Pick a power and a look on the start page, or in VR from the menu (Y). The choic
 | **Arcane tech** (purple) | Lift and hurl from afar (point and grip), seeking bolts (right trigger), shield (left trigger), float, blink, singularity |
 | **Armor** | An ordinary teenager with no powers. Hold both triggers (T on a keyboard) and 38 plates fly in and lock on. Then: pulse shots (tap a trigger), beams (hold one), fourteen seeking missiles (fists above your head and both triggers, or H), flight and boost, plating that soaks up hits. Fists together and both triggers, on the ground, sends it away |
 
+**The storm hammer** lies in the first plaza. Only the lightning hero can lift it; for anyone else it will not move. Grip and swing it, let go to throw it through a building, squeeze an empty hand to call it back from anywhere, hold it up to charge it with lightning. On a keyboard: Y lifts, throws and calls. An original design, built in code (`src/powers/HammerSystem.ts`).
+
 For the last three, the big move is both triggers with both fists above your head. On desktop: `Q` right hand, `Z` left hand, `T` big move, `X` down.
 
 ## Time and weather

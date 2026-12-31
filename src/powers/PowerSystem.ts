@@ -56,7 +56,7 @@ export class PowerSystem {
     const look = (q: Vector3, r: any) => { const v = q.clone().sub(from), l = v.length(); if (l > reach || l < 1) return; const c = v.dot(dir) / l; if (c > best) { best = c; mark = r; } };
     for (const n of combat.npcs) if (n.hostile && n.state !== 'ko') look(n.pose.p[1], n); for (const u of military.units) if (!u.dead) look(u.body.pos, u.body);
     if (mark) { const m = mark as any, q: Vector3 = m.pose ? m.pose.p[1] : m.pos; dir.copy(q).sub(from).normalize(); }
-    from.addScaledVector(dir, 0.16 * this.g.scaling.scale); const hit = phys.ray(from, dir, reach, G.STATIC | G.PROP | G.NPC | G.RAGDOLL | G.DEBRIS);
+    if (this.g.hammer?.inHand(i)) this.g.hammer.head(from); from.addScaledVector(dir, 0.16 * this.g.scaling.scale); const hit = phys.ray(from, dir, reach, G.STATIC | G.PROP | G.NPC | G.RAGDOLL | G.DEBRIS);
     return { from, dir, to: from.clone().addScaledVector(dir, hit ? hit.t : reach), hit, mark };
   }
 
@@ -103,7 +103,7 @@ export class PowerSystem {
     for (let i = 0; i < 2; i++) {
       this.cool[i] -= raw; const on = !open && !both && !folded && input.hands[i].cast && p.hands[i].tracked && !(this.green && input.bothTriggers), h = on ? this.hold[i] + raw : 0;
       if (this.green) { const h0 = this.haymaker[i]; this.haymaker[i] = on ? Math.min(1, h0 + raw / 0.8) : Math.max(0, h0 - raw * (g.combat.swings[i].live ? 0.25 : 0.9)); if (on) this.wind(i, h0, this.haymaker[i], raw); if (this.haymaker[i] > 0.1 && Math.random() < raw * 40 * this.haymaker[i]) { const w = p.hands[i].world; g.glow.mote(w.clone().add(V((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5)), V(0, 0.6, 0), 0.1, 0.02, 0.35, 0xe9ffc0, 0x3aa01a); } }
-      else if (!g.interact.held(i)) this.cast(i, on, h, dt, raw);
+      else if (!g.interact.held(i) || g.hammer.inHand(i)) this.cast(i, on, h, dt, raw);
       this.hold[i] = h; this.was[i] = on;
     }
     if (!this.green) { if (both && !open && this.ultReady) { this.ult += raw / 0.9; this.ticks[0] -= raw; if (this.ticks[0] <= 0) { this.ticks[0] = 0.16 - Math.min(1, this.ult) * 0.11; haptics.pulse('both', 0.2 + this.ult * 0.75, 34); } this.gather(raw); if (this.ult >= 1) { this.ult = 0; this.ultReady = false; this.unleash(); } } else { this.ult = Math.max(0, this.ult - raw * 2); if (!both) this.ultReady = true; } }
@@ -202,6 +202,8 @@ export class PowerSystem {
     for (const n of g.combat.npcs) if (n.pos.distanceTo(c) < R) this.fire.burn(n, 5); for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283, d = V(Math.cos(a), 0.06, Math.sin(a)), h = g.phys.ray(c, d, R, G.STATIC); if (h?.owner?.type === 'structure' || h?.owner?.type === 'landmark') { const at = c.clone().addScaledVector(d, h.t); g.destruct.strike(at, d, 900000 * (1 - h.t / R * 0.6), true, 1.2); if (h.owner.type === 'structure') this.fire.light(at.addScaledVector(h.n, 0.2), h.n, 1.8, h.owner.ref); } else { const q = c.clone().addScaledVector(d, R * (0.25 + Math.random() * 0.4)); q.y = g.ground.heightAt(q.x, q.z); if (i % 3 === 0) this.fire.light(q, UP, 1.4); } }
     let n = 7; for (const q of g.props.near(c, R * 0.7)) { if (n-- <= 0) break; this.fire.ignite(q); } if (c.y - g.ground.heightAt(c.x, c.z) < 3) g.ground.crater(c, 4, 0.7);
   }
+  /** Calls lightning down on a place: the first bolt exactly there, the rest around it. */
+  summon(at: Vector3, n: number) { for (let i = 0; i < n; i++) this.storms.push({ p: at.clone().add(V((Math.random() - 0.5) * (i ? 26 : 0), 0, (Math.random() - 0.5) * (i ? 26 : 0))), t: 0.04 + i * 0.22 }); }
   private smite(at: Vector3) {
     const { g } = this, sky = at.clone().add(V((Math.random() - 0.5) * 40, 190, (Math.random() - 0.5) * 40)), h = g.phys.ray(at.clone().setY(at.y + 120), V(0, -1, 0), 180, G.STATIC), y = h ? at.y + 120 - h.t : g.ground.heightAt(at.x, at.z), p = at.clone().setY(y);
     for (let i = 0; i < 3; i++) g.glow.bolt(sky, p, 0.7 - i * 0.18, 0x7ec8ff, 0.34 + i * 0.06, 0.55); g.glow.burst(p, 22, 20, 0.9, 0.45, 0xffffff, 0x2a6cff); g.glow.mote(p, V(), 9, 5, 0.22, 0xcfe9ff, 0x2a6cff, 0, 0, 0.8); g.fx.ring(p, 13, 0.4); g.bus.emit('power', { kind: 'thunder', p: p.clone(), k: 1 }); g.bus.emit('shock', { p: p.clone(), r: 12, power: 4, kind: 'transform' });

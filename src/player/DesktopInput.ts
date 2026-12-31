@@ -46,7 +46,9 @@ export class DesktopInput {
     addEventListener('mousemove', (e) => { if (document.pointerLockElement === el) this.look(-e.movementX * 0.0023, -e.movementY * 0.0023); });
   }
   look(dy: number, dp: number) { this.yaw += dy; this.pitch = clamp(this.pitch + dp, -1.45, 1.45); }
-  doPunch() { if (this.punch[this.nextHand] <= 0) { this.punch[this.nextHand] = 1; if (!this.grab[1]) this.nextHand = 1 - this.nextHand; } }
+  /** Something is carried in the right hand to hit with. swing: how far the blow is, from -0.35 drawn back to 1 fully out. */
+  tool = false; get swing() { const p = this.punch[1]; return p <= 0 ? 0 : p > 0.72 ? -0.35 * ((1 - p) / 0.28) : p > 0.45 ? -0.35 + 1.35 * ((0.72 - p) / 0.27) : p / 0.45; }
+  doPunch() { if (this.tool) this.nextHand = 1; if (this.punch[this.nextHand] <= 0) { this.punch[this.nextHand] = 1; if (!this.grab[1]) this.nextHand = 1 - this.nextHand; } }
   /** Arms swing shut at this many metres per second of closing speed: the same thing a headset would measure. */
   doClap(speed = 3.2) { this.clapT = 0; this.clapV = speed; }
   doSlam() { this.slam = 1; }
@@ -60,7 +62,7 @@ export class DesktopInput {
     s.turn = 0;
     if (this.lost) { this.lost = false; s.cancel = true; } s.jump = k('Space'); s.jumpUp ||= hit('-Space');
     s.sprint ||= hit('ShiftLeft'); s.slowmo ||= hit('KeyF'); s.menu ||= hit('KeyM'); s.recalibrate ||= hit('KeyR'); s.thirdPerson ||= hit('KeyV');
-    s.bothTriggers = k('KeyT'); s.special = k('KeyH'); s.lift = k('KeyX') ? -1 : 0; s.block = k('KeyB');
+    s.bothTriggers = k('KeyT'); s.special = k('KeyH'); if (hit('KeyY')) s.hammer = true; s.lift = k('KeyX') ? -1 : 0; s.block = k('KeyB');
     if (k('KeyC')) this.wind = Math.min(1, this.wind + dt / 0.9); else if (hit('-KeyC') || this.wind > 0) { this.doClap(3 + this.wind * 6.5); this.wind = 0; } // hold to pull the arms wider and slap faster
     if (hit('KeyG')) this.doSlam();
     if (hit('KeyE')) this.setGrab(true);

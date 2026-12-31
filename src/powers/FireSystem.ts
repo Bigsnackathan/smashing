@@ -28,8 +28,10 @@ export class FireSystem {
       if (f.t <= 0) { if (f.prop && !f.prop.gone) { if (f.prop.type.mat === 'wood') { f.prop.color.multiplyScalar(0.12); g.props.repaint(f.prop); if (!f.prop.anchored || f.prop.type.mass < 100) g.props.remove(f.prop); } } this.fires.splice(i, 1); continue; }
       const d = f.p.distanceTo(eye); if (d < 260) { if (Math.random() < dt * 26 * few * (d < 90 ? 1 : 0.4)) g.glow.flame(f.p.clone().add(V((Math.random() - 0.5) * f.r, (Math.random() - 0.3) * f.r, (Math.random() - 0.5) * f.r)).addScaledVector(f.n, 0.3), 0.6 + f.r * 0.55); if (Math.random() < dt * 2.2 * few) g.fx.dust(f.p.clone().addScaledVector(f.n, 0.6).setY(f.p.y + f.r), 1, f.r * 0.9, V(0, 1.5, 0), 'asphalt', 0x26221f, 0.55); }
       if ((f.bite -= dt) > 0) continue; f.bite = 1.3 + Math.random() * 0.9; this.heat(f.p, f.r + 0.6, 1.5);
-      if (f.s) { g.destruct.scorch(f.s, f.p, f.r + 3.2); const w = f.s.spec.material === 'wood' ? 1.8 : 1; g.destruct.damage(f.s, f.p.clone(), f.n.clone().multiplyScalar(0.25), 0.62 + 0.3 * w + Math.random() * 0.25, true);
-        if (f.gen < 5 && Math.random() < 0.75 * Math.min(1, w)) { const side = V(-f.n.z, 0, f.n.x), o = f.p.clone().addScaledVector(side, (Math.random() - 0.5) * 6).add(V(0, 1 + Math.random() * 3.4, 0)).addScaledVector(f.n, 1.5), h = g.phys.ray(o, f.n.clone().negate(), 4, G.STATIC); if (h?.owner?.type === 'structure') this.light(o.addScaledVector(f.n, -h.t), f.n, f.r, h.owner.ref, null, f.gen + 1); } }
+      if (f.s) { g.destruct.scorch(f.s, f.p, f.r + 3.2); const w = f.s.spec.material === 'wood' ? 1.8 : 1; const had = g.destruct.tonnes; g.destruct.damage(f.s, f.p.clone(), f.n.clone().multiplyScalar(0.25), 0.62 + 0.3 * w + Math.random() * 0.25, true);
+        
+        // A fire that burned out the wall around it has to find the edge of the hole, or it goes on eating air
+        for (let k = g.destruct.tonnes > had ? (Math.random() < 0.75 * w ? 1 : 0) : 5; k > 0 && f.gen < 5; k--) { const side = V(-f.n.z, 0, f.n.x), o = f.p.clone().addScaledVector(side, (Math.random() - 0.5) * 6).add(V(0, 1 + Math.random() * 3.4, 0)).addScaledVector(f.n, 1.5), h = g.phys.ray(o, f.n.clone().negate(), 4, G.STATIC); if (h?.owner?.type === 'structure') { this.light(o.addScaledVector(f.n, -h.t), f.n, f.r, h.owner.ref, null, f.gen + 1); break; } } }
       else if (!f.prop) f.r *= 0.92;
     }
   }

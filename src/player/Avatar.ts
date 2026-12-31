@@ -143,7 +143,7 @@ export class Avatar {
     const u = this.c.uniforms.flex.value, tense = smooth(0.35, 1.9, bend) * (0.007 + 0.017 * m) + this.fist[i] * 0.003 * (1 + m); if (i) u.y = tense; else u.x = tense;
 
     // Fingers close one after another, little finger first, and the thumb locks over them
-    const hold = this.g.interact.held(i), quick = h.relVel.length() > 2.5 * S, want = cover ? cover.fists[i] : hold ? 0.62 : Math.max(o.inp.grip, o.inp.trigger * 0.9, quick ? 1 : 0.16, t.busy ? 1 : 0, this.snarl > 0.5 ? 0.9 : 0, !o.vr && !this.g.desktop.relaxed && !o.inp.cast ? 0.95 : 0, w * (0.42 + 0.45 * o.runs + 0.1 * m));
+    const hold = this.g.interact.held(i), quick = h.relVel.length() > 2.5 * S, want = cover ? cover.fists[i] : hold ? (this.g.hammer?.inHand(i) ? 0.9 : 0.62) : Math.max(o.inp.grip, o.inp.trigger * 0.9, quick ? 1 : 0.16, t.busy ? 1 : 0, this.snarl > 0.5 ? 0.9 : 0, !o.vr && !this.g.desktop.relaxed && !o.inp.cast ? 0.95 : 0, w * (0.42 + 0.45 * o.runs + 0.1 * m));
     this.fist[i] += (want - this.fist[i]) * damp(quick ? 30 : 16, dt); this.spread[i] += ((o.inp.cast ? 1 : 0) - this.spread[i]) * damp(12, dt); const c = this.fist[i], back = bBack, fwd = vc(bKnuckle).normalize(), side = vc(back).cross(fwd).multiplyScalar(-sg).normalize(); // side points to the thumb
     for (const k of FINGERS) {
       const c1 = clamp(c * 1.15 - (4 - Math.abs(k - 5)) * 0.03 * (1 - c), 0, 1), dir = vc(R(`f${k}2`)).sub(R(`f${k}1`)).normalize(), hinge1 = vc(back).cross(dir).normalize(), fan = Math.atan2(dir.dot(side), dir.dot(fwd)), q1 = qc(handQ).multiply(axis(back, -sg * fan * (0.6 + 0.4 * c1) + sg * (3.4 - k) * 0.07 * this.spread[i])).multiply(axis(hinge1, 0.06 + c1 * (1.38 + (k - 2) * 0.03)));

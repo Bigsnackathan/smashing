@@ -17,6 +17,7 @@ import { CharacterScalingSystem } from '../player/CharacterScalingSystem';
 import { TransformationSystem } from '../player/TransformationSystem';
 import { armor } from '../player/Armor';
 import { SuitSystem } from '../powers/SuitSystem';
+import { HammerSystem } from '../powers/HammerSystem';
 import { people } from '../player/People';
 import { Avatar } from '../player/Avatar';
 import { HapticsSystem } from '../haptics/HapticsSystem';
@@ -63,7 +64,7 @@ export class Game {
   landmarks!: LandmarkSystem; world!: WorldStream;
   render!: RenderSystem; phys = new PhysicsSystem(); perf!: PerformanceManager;
   desktop!: DesktopInput; vr!: VRController; haptics!: HapticsSystem;
-  scaling = new CharacterScalingSystem(); player!: PlayerController; transform!: TransformationSystem; suit!: SuitSystem; avatar!: Avatar;
+  scaling = new CharacterScalingSystem(); player!: PlayerController; transform!: TransformationSystem; suit!: SuitSystem; hammer!: HammerSystem; avatar!: Avatar;
   slowmo!: SlowMotionSystem; jump!: SuperJumpSystem; speed!: SuperSpeedSystem;
   city!: CityLayout; chunks: QuadMesh[] = []; cityView!: CitySystem; props!: PropSystem; traffic!: TrafficSystem; people!: PeopleSystem;
   shards!: ShardMesh; destruct!: DestructionSystem; structural!: StructuralDamageSystem; ground!: GroundSystem; react!: WorldReaction;
@@ -96,7 +97,7 @@ export class Game {
     this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this); this.response = new Response(this);
     this.react = new WorldReaction(this); this.ground.init(); this.world = new WorldStream(this, tex); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init(); await progress('Raising the mountains', 0.6); this.world.init(); this.world.arrive();
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
-    await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6);
+    await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6); this.hammer = new HammerSystem(this);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.challenges = new Challenges(this); this.guide = new Guide(this);
     this.lights = new NightLights(this); this.director = new Director(this); const { sky } = this.render; sky.onThunder = () => this.bus.emit('power', { kind: 'thunder', p: this.player.pos.clone().add(V(200, 120, 90)), k: 0.8 }); sky.set(this.settings.v.sky); this.settings.on((k) => { if (k === 'sky') sky.set(this.settings.v.sky); if (k === 'power') this.showOff(); });
     this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); this.warmUp();
@@ -169,9 +170,9 @@ export class Game {
     this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw); this.powers.update(dt, raw);
     this.world.update(raw); this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.military.update(dt); this.response.update(dt); this.clap.update(dt);
     const n = dt > 1 / 45 ? 2 : 1;
-    for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat, this.destruct]) if (this.phys.live(c)) s.contact(c); }
+    for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const r of this.ragdolls.list) r.settle(); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat, this.destruct]) if (this.phys.live(c)) s.contact(c); }
     this.props.update(dt); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.react.update(dt); this.cityView.update(dt);
-    this.challenges.update(dt, raw); this.avatar.update(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
+    this.challenges.update(dt, raw); this.avatar.update(raw); this.hammer.update(dt, raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
     this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.render.air.update(raw, this.player.eye, this.perf.volume); this.director.update(raw); this.input.clearEdges();
   }
   /** True until the first time someone presses play. */

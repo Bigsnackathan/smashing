@@ -28,7 +28,7 @@ export class ObjectInteractionSystem {
   private climb: ({ anchor: Vector3; n: Vector3; ref: any } | null)[] = [null, null];
   readonly climbDelta = V(); private freed: Freed[] = []; private was: Vector3 | null = null;
   constructor(private g: Game) {}
-  held(i: number) { return this.hold[i]; }
+  held(i: number): Held | null { return this.hold[i] ?? this.g.hammer?.load(i) ?? null; }
   isHeld(c: Collider) { const b = c.parent()?.handle; return b !== undefined && this.hold.some((h) => h && h.body.handle === b); }
   forget(ref: any) { this.hold.forEach((h, i) => { if (h?.ref === ref) this.hold[i] = null; }); }
   /** True while the thing itself still exists: it may have burst, burnt out or been cleared away in the hand. */
@@ -136,7 +136,7 @@ export class ObjectInteractionSystem {
     this.climbDelta.set(0, 0, 0); this.settle(raw);
     for (let i = 0; i < 2; i++) {
       const grip = !this.g.menu.open && input.hands[i].grip > (this.gripWas[i] ? 0.35 : 0.6) && p.downed <= 0;
-      if (grip && !this.hold[i] && !this.climb[i]) { if (!this.gripWas[i] || (this.g.vr.active && p.hands[i].relVel.length() < 3)) this.tryGrab(i); }
+      if (grip && !this.hold[i] && !this.climb[i] && !this.g.hammer?.inHand(i) && !this.g.hammer?.stuck(i)) { if (!this.gripWas[i] || (this.g.vr.active && p.hands[i].relVel.length() < 3)) this.tryGrab(i); }
       if (!grip) { if (this.hold[i]) this.release(i); if (this.climb[i]) { this.climb[i] = null; if (!this.climb[1 - i]) { p.climbing = false; p.vel.copy(p.hands[i].swing).multiplyScalar(-1.1).clampLength(0, 14); } } }
       this.gripWas[i] = grip;
     }

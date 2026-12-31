@@ -137,6 +137,12 @@ export class AudioSystem {
       }
       if (e.kind === 'takeoff') { this.clear(0.4, S('takeoff', [{ n: 'launch', v: 0.9, r: 1.05 }, { n: 'slug', v: 0.7, r: 1.1 }, { n: 'rubble', v: 0.4, at: 0.1 }], { p: this.feet(e.p), near: 6, weight: 0.65, wet: 0.3 })); return; }
       if (e.kind === 'boom') { this.clear(0.65, S('sonic', [{ n: 'crack', v: 0.8, r: 0.75 }, { n: 'boom', v: 1, r: 1 }, { n: 'boom', v: 0.8, r: 0.95, at: 0.11 }, { n: 'slug', v: 0.8, r: 0.9 }, { n: 'thunder', v: 0.45, r: 1.2, at: 0.15 }], { p: e.p, near: 12, weight: 0.9, wet: 0.45 })); return; } // breaking the sound barrier is always two bangs
+      if (e.kind.startsWith('hammer')) { // iron first, then the electricity in it
+        const w = e.kind.slice(6), k = e.k;
+        if (w === 'Hit') { S('hammer', [{ n: 'metal', v: 0.55 + k * 0.4, r: 0.62 }, { n: 'metal', v: 0.35, r: 1.5 }, { n: 'bolt', v: 0.35 + k * 0.4, r: 0.9 }, { n: 'slug', v: 0.4 + k * 0.6, r: 0.8 }, { n: 'boom', v: k * 0.6, r: 1.05 }], { p: e.p, near: 5 + k * 9, weight: 0.45 + k * 0.4, wet: 0.35 }, 0.06); return; }
+        const l: Layer[] = w === 'Lift' ? [{ n: 'metal', v: 0.6, r: 0.7 }, { n: 'riser', v: 0.4, r: 1.2 }, { n: 'zap', v: 0.5, r: 0.7 }] : w === 'Throw' ? [{ n: 'swing', v: 0.9, r: 0.65 }, { n: 'whoosh', v: 0.7, r: 0.9 }, { n: 'zap', v: 0.4, r: 0.8 }] : w === 'Call' ? [{ n: 'whoosh', v: 0.7, r: 0.6 }, { n: 'riser', v: 0.35, r: 1.4 }, { n: 'rattle', v: 0.3, r: 1.2 }] : w === 'Catch' ? [{ n: 'smack', v: 0.8, r: 0.7 }, { n: 'metal', v: 0.5, r: 0.9 }, { n: 'slug', v: 0.4, r: 1.2 }] : [{ n: 'metal', v: 0.5, r: 0.45 }, { n: 'thud', v: 0.6, r: 0.7 }, { n: 'stress', v: 0.25, r: 0.8 }];
+        S('hammer' + w, l, { p: w === 'Lift' || w === 'Catch' ? null : e.p, near: 7, weight: 0.55, wet: 0.25 }, 0.1); return;
+      }
       if (e.kind === 'pulse') { S('pulse', [{ n: 'zap', v: 0.5, r: 1.35 }, { n: 'slug', v: 0.45, r: 1.5 }, { n: 'arcane', v: 0.25, r: 1.7 }], { p: e.p, near: 4, weight: 0.45, wet: 0.25 }, 0.05); return; }
       if (e.kind === 'pulseHit') { S('pulseHit', [{ n: 'crack', v: 0.55, r: 1.3 }, { n: 'arcaneHit', v: 0.4, r: 1.3 }, { n: 'thud', v: 0.5, r: 1.1 }], { p: e.p, near: 7, weight: 0.45, wet: 0.25 }, 0.04); return; }
       if (e.kind === 'salvo') { S('salvo', [0, 0.055, 0.11, 0.165, 0.22, 0.3].map((at, i) => ({ n: 'rocket', v: 0.5 - i * 0.04, r: 1.45 + (i % 3) * 0.14, at })), { p: e.p, near: 6, weight: 0.7, wet: 0.35 }); return; }

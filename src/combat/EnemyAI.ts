@@ -157,7 +157,7 @@ g.combat.shove(v.clone().multiplyScalar(7 / (1 + g.scaling.power * 1.4)));
     if (want.lengthSq() > 1) want.normalize();
     // Keep out of each other
     for (const o of this.g.combat.npcs) { if (o === n || o.down) continue; const dx = n.pos.x - o.pos.x, dz = n.pos.z - o.pos.z, q = dx * dx + dz * dz, m = 0.8 * n.scale; if (q < m * m && q > 1e-5) { const l = Math.sqrt(q); want.x += (dx / l) * 0.8; want.z += (dz / l) * 0.8; const deep = 0.28 * (n.scale + o.scale) - l; if (deep > 0 && n.state !== 'charge') { const g = Math.min(deep, 2.5 * dt); n.pos.x += (dx / l) * g; n.pos.z += (dz / l) * g; } } }
-    const { player: p, scaling: S } = this.g, bx = n.pos.x - p.pos.x, bz = n.pos.z - p.pos.z, bl = Math.hypot(bx, bz), room = S.radius + 0.38 * n.scale, close = p.downed <= 0 && Math.abs(p.pos.y - n.pos.y) < Math.max(S.height, 1.8 * n.scale) && bl < room + 0.15;
+    const { player: p, scaling: S } = this.g, bx = n.pos.x - p.pos.x, bz = n.pos.z - p.pos.z, bl = Math.hypot(bx, bz), room = S.radius + 0.38 * n.scale, close = Math.abs(p.pos.y - n.pos.y) < Math.max(S.height, 1.8 * n.scale) && bl < room + 0.15;
     if (close && bl > 1e-3) { const into = want.x * bx + want.z * bz; if (into < 0) { want.x -= (bx * into) / (bl * bl); want.z -= (bz * into) / (bl * bl); } }
     const k = damp(7, dt); n.vel.x += (want.x * speed - n.vel.x) * k; n.vel.z += (want.z * speed - n.vel.z) * k;
     const st = Math.hypot(n.vel.x, n.vel.z);

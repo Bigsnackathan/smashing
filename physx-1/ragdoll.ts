@@ -123,6 +123,8 @@ export class Ragdoll {
       if (w > 50) { const k = 50 / w, a = this.W[i]; set(a, a.x * k, a.y * k, a.z * k); this.bodies[i].setAngvel(a, true); }
     }
   }
+  /** Call right after the world has stepped: whatever the solver shot out of a squeeze never gets to fly. */
+  settle() { if (!this.bodies.length || this.bodies[this.plan.pelvis].isSleeping()) return; this.read(); this.tame(); }
   private tip(i: number, o: Vec) { const e = this.plan.parts[i].end, s = this.scale; rot(o, this.Q[i], set(t2, e.x * s, e.y * s, e.z * s)); return add(o, this.P[i]); }
 
   update(dt: number) {

@@ -58,7 +58,7 @@ export class RagdollSystem {
   update() {
     for (const r of [...this.list]) {
       const P = r.npc.pose; r.write(P); const p = P.p[0]; if (!(p.y > -6) || !Number.isFinite(p.x + p.z)) { r.npc.gone = true; this.stop(r.npc); continue; }
-      const low = this.g.ground.cut(p.x, p.z); let gap = low - p.y > 0.3 ? low - p.y : 0; if (p.y > -4 && p.y - low < 1.3 * r.scale) for (const q of P.p) { const d = this.g.ground.cut(q.x, q.z) - q.y; if (d > 0.5) gap = Math.max(gap, d); }
+      const low = this.g.ground.cut(p.x, p.z); let gap = low - p.y > 0.3 ? low - p.y : 0; if (p.y > -4 && p.y - low < 1.3 * r.scale) for (const q of P.p) { const d = this.g.ground.cut(q.x, q.z) - q.y; if (d > 0.4) gap = Math.max(gap, d); }
       if (gap && p.y > -4) for (const b of r.bodies) { const t = b.translation(), v = b.linvel(); b.setTranslation({ x: t.x, y: t.y + gap + 0.2, z: t.z }, true); b.setLinvel({ x: v.x * 0.5, y: Math.max(0, v.y), z: v.z * 0.5 }, true); } // slipped through the thin skin of a hill
     }
   }
