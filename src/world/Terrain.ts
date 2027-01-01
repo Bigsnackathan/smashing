@@ -1,5 +1,7 @@
 import { BufferAttribute, BufferGeometry, Mesh, Sphere, Vector3, type Material, type Camera } from 'three';
 import { inView } from '../render/Sight';
+import { ROUND, around, horizon } from '../render/Horizon';
+import { uPass } from '../render/Film';
 import type { Game } from '../core/Game';
 import { V, clamp } from '../core/util';
 import { GROUPS, RAPIER, type Collider } from '../physics/PhysicsSystem';
@@ -38,7 +40,7 @@ export class Terrain {
     if (d.tiles) d.tiles.forEach((h, i) => putTile(node.a * 2 + (i & 1), node.b * 2 + (i >> 1), h));
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(d.pos, 3)); g.setAttribute('normal', new BufferAttribute(d.nor, 4, true)); g.setAttribute('aTint', new BufferAttribute(d.tint, 4, true)); g.setAttribute('aSplat', new BufferAttribute(d.splat, 4, true)); g.setAttribute('aMix', new BufferAttribute(d.mix, 4, true)); g.setIndex(new BufferAttribute(d.index, 1));
     const s = 240 << node.level; g.boundingSphere = new Sphere(new Vector3((node.a + 0.5) * s, (d.lo + d.hi) / 2, (node.b + 0.5) * s), Math.hypot(s * 0.708, (d.hi - d.lo) / 2 + 6));
-    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.userData.top = d.hi; m.castShadow = node.level === 0 && steep(d.nor); m.matrixAutoUpdate = false; m.visible = false; const X = node.a * s, Z = node.b * s, see = (c: Camera) => inView(c, X - 1, d.lo - 8, Z - 1, X + s + 1, d.hi + 1, Z + s + 1) ? g.setDrawRange(0, Infinity) : g.setDrawRange(1e9, 0); m.onBeforeRender = (_r, _s, c) => see(c); m.onBeforeShadow = (_r, _o, _c, c) => see(c); this.g!.render.scene.add(m);
+    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.userData.top = d.hi; m.castShadow = node.level === 0 && steep(d.nor); m.matrixAutoUpdate = false; m.visible = false; const X = node.a * s, Z = node.b * s, see = (c: Camera, sun = false) => inView(c, X - 1, d.lo - 8, Z - 1, X + s + 1, d.hi + 1, Z + s + 1) && (sun || (uPass[0] > 0 && c.name !== ROUND) || (uPass[0] > 0 ? around : horizon).box(X, Z, X + s, Z + s, d.hi)) ? g.setDrawRange(0, Infinity) : g.setDrawRange(1e9, 0); m.onBeforeRender = (_r, _s, c) => see(c); m.onBeforeShadow = (_r, _o, _c, c) => see(c, true); this.g!.render.scene.add(m);
     if (node.level) return; this.fine.set(`${node.a},${node.b}`, m); const p = this.g!.player.pos, near = Math.hypot(Math.max(0, node.a * s - p.x, p.x - (node.a + 1) * s), Math.max(0, node.b * s - p.z, p.z - (node.b + 1) * s)) < 130; // its craters: before anyone sees it if that is close by
     for (let i = 0; i < 4; i++) { const a = node.a * 2 + (i & 1), b = node.b * 2 + (i >> 1), c = this.cuts.get(`${a},${b}`); if (c) for (const k of c.keys()) if (near) this.draw(a, b, k); else this.draws.set(`${a},${b},${k}`, [a, b, k]); } this.land.flush();
   }

@@ -98,14 +98,14 @@ export class Game {
     this.cityView = new CitySystem(this, tex);
     this.destruct = new DestructionSystem(this); this.structural = new StructuralDamageSystem(this); this.ground = new GroundSystem(this); this.landmarks = new LandmarkSystem(this);
     await progress('Meeting the locals', 0.5); await Promise.all([people.load(this.perf.tier ? 512 : 256), armor.load()]);
-    await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.render.sort = (eye, gaze, half) => { this.world?.seal(); const c = this.render.sun.shadow.camera; this.props.face(eye, gaze, half); this.shards.face(eye, gaze, half, c.matrixWorldInverse.elements, c.right); }; this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.rival = new Rival(this); this.people = new PeopleSystem(this);
+    await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.render.sort = (eye, gaze, half) => { this.world?.seal(eye, half > 2);  const c = this.render.sun.shadow.camera; this.props.face(eye, gaze, half); this.shards.face(eye, gaze, half, c.matrixWorldInverse.elements, c.right); }; this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.rival = new Rival(this); this.people = new PeopleSystem(this);
     this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this); this.response = new Response(this);
     this.coop = new Coop(this); this.react = new WorldReaction(this); this.ground.init(); this.world = new WorldStream(this, tex); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init(); await progress('Raising the mountains', 0.6); this.world.init(); this.world.arrive();
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6); this.hammer = new HammerSystem(this);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.rescues = new Rescues(this); this.challenges = new Challenges(this); this.guide = new Guide(this);
     this.lights = new NightLights(this); this.director = new Director(this); const { sky } = this.render; sky.onThunder = () => this.bus.emit('power', { kind: 'thunder', p: this.player.pos.clone().add(V(200, 120, 90)), k: 0.8 }); sky.set(this.settings.v.sky); this.settings.on((k) => { if (k === 'sky') sky.set(this.settings.v.sky); if (k === 'power') this.showOff(); });
-    this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); await this.warmUp(progress); this.warm = new WarmUp(this.render);
+    this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); this.render.reflect.blocks = () => this.world.whole.values(); await this.warmUp(progress); this.warm = new WarmUp(this.render);
     this.calmStart = true; await progress('Ready', 1);
   }
 

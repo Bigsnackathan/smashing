@@ -9,6 +9,7 @@ import type { Surfaces } from '../render/TextureLab';
 import { cityMaterial, terrainMaterial } from '../render/CityMaterial';
 import { QuadMesh } from '../render/GeoWriter';
 import { SUN, uPass } from '../render/Film';
+import { horizon, type Block } from '../render/Horizon';
 import { SEA, CITIES, LAND, PLACES, PLATE, ROADS, SITES, TILE, cityRect, hasTile, placeAt, putTile, roadAt, type Place } from './Atlas';
 import { JOBS, LEVELS, NODE, SPAN, WOOD, farBox, type FarData, type Job, type NodeData, type RoadData, type SectorData, type TreeData } from './Baker';
 import type { Node } from './Terrain';
@@ -91,7 +92,7 @@ export class WorldStream {
 
   /** Skylines, roads and the coarse ground: always there, whatever the distance. */
   init() {
-    const { g } = this, { scene } = g.render, add = (q: QuadMesh, mat = this.city) => { const m = q.attach(new Mesh(q.geo, mat), () => false); m.matrixAutoUpdate = false; m.receiveShadow = true; scene.add(m); return m; }; this.shut(g.city.structures);
+    const { g } = this, { scene } = g.render, add = (q: QuadMesh, mat = this.city) => { const m = q.attach(new Mesh(q.geo, mat), () => uPass[0] > 0); m.matrixAutoUpdate = false; m.receiveShadow = true; scene.add(m); return m; }; this.shut(g.city.structures);
     for (const c of CITIES) if (c.id) for (let a = 0; a * 8 < c.i1 - c.i0; a++) for (let b = 0; b * 8 < c.j1 - c.j0; b++) this.ask<FarData>('far', [c.id, a, b], (d) => { const q = QuadMesh.from(d.mesh); q.geo.boundingSphere!.radius += 1; const f: Far = { q, mesh: add(q), parts: new Map(d.parts.map(([k, s, n]) => [k, [s, n]])) }; this.far.push(f); for (const k of f.parts.keys()) if (this.sectors.get(k)) this.skyline(k, false); });
     this.ask('verges', [], (d: SectorData['mesh']) => { const q = QuadMesh.from(d); add(q); g.ground.pave(q); });
     const rm = this.city.clone() as MeshStandardMaterial; rm.onBeforeCompile = this.city.onBeforeCompile; rm.customProgramCacheKey = this.city.customProgramCacheKey; rm.polygonOffset = true; rm.polygonOffsetFactor = -2; rm.polygonOffsetUnits = -4;
@@ -149,7 +150,7 @@ export class WorldStream {
     const { g } = this, scars = new Set<Structure>(); for (const x of s.structures) if (x.active && x.top > 0) { const m = g.destruct.snapshot(x); if (x.top < x.spec.ny || m.panels.some((q) => q[3] !== 'intact')) { this.scars.set(this.idOf(x), m); scars.add(x); } }
     while (this.scars.size > this.maxScars) this.scars.delete(this.scars.keys().next().value!);
     const down = s.structures.filter((x) => x.top === 0); if (down.length) { let f = this.fallen.get(s.key); if (!f) this.fallen.set(s.key, (f = new Set())); for (const x of down) f.add((x as unknown as { home: [string, number] }).home[1]); }
-    const mine = new Set(s.structures); for (const x of s.structures) g.destruct.release(x, scars.has(x) ? this.idOf(x) : undefined); g.city.structures = g.city.structures.filter((x) => !mine.has(x)); g.ground.take(s.ground); for (const p of s.props) if (!p.gone && !p.held) g.props.remove(p, true);
+    const mine = new Set(s.structures); for (const x of s.structures) this.whole.delete(x); for (const x of s.structures) g.destruct.release(x, scars.has(x) ? this.idOf(x) : undefined); g.city.structures = g.city.structures.filter((x) => !mine.has(x)); g.ground.take(s.ground); for (const p of s.props) if (!p.gone && !p.held) g.props.remove(p, true);
     g.render.scene.remove(s.mesh); s.mesh.geometry.dispose(); this.free.push(s.chunk); this.sectors.delete(s.key); this.skyline(s.key, true);
   }
   private touched(s: Sector) { return s.structures.some((x) => x.active && !x.spec.skeleton); }
@@ -184,10 +185,10 @@ export class WorldStream {
     for (const [k, d] of this.ready) { const put = (a: number, b: number, h: Float32Array) => { if (!hasTile(a, b)) putTile(a, b, h); }, [job, q] = k.split(':'); if (job === 'rise') { const [a, b] = q.split(',').map(Number); put(a, b, d as Float32Array); } if (job === 'node') { const [, a, b] = q.split(',').map(Number); (d as NodeData).tiles?.forEach((h, i) => put(a * 2 + (i & 1), b * 2 + (i >> 1), h)); } } // heights first: everything else stands on them
     this.t += 0.01; this.eye.value.copy(this.g.player.pos); this.patches(true); this.g.terrain.solid(this.g.player.pos, 170, 99); this.g.ground.solid(this.g.player.pos, 170, 999); this.flush(); this.blocks(true); this.country(true); this.nearby(true); this.trip = null; this.ready.clear();
   }
-  private turn = 0; private whole = new WeakSet<Structure>();
+  private turn = 0; readonly whole = new Map<Structure, Block>();
   /** A house is closed until somebody breaks into it: then the backs of its walls can be seen, in the very same picture. Called before every picture. */
-  seal() { const { g } = this; QuadMesh.sun.copy(SUN); for (const s of g.destruct.active) if (this.whole.delete(s)) g.chunks[s.chunk].seal(s.quad0, s.quad1 - s.quad0, false); }
-  private shut(l: Structure[]) { for (const s of l) if (s.spec.kind === 'building' && !s.spec.skeleton && s.spec.roof !== 'deck' && !s.active && s.top > 0 && this.g.chunks[s.chunk]?.geo) { this.whole.add(s); this.g.chunks[s.chunk].seal(s.quad0, s.quad1 - s.quad0, true); } }
+  seal(eye: { x: number; y: number; z: number }, all: boolean) { const { g } = this; QuadMesh.sun.copy(SUN); for (const s of g.destruct.active) if (this.whole.delete(s)) g.chunks[s.chunk]?.seal(s.quad0, s.quad1 - s.quad0, false); if (all) horizon.clear(); else horizon.look(eye, this.whole.values()); }
+  private shut(l: Structure[]) { for (const s of l) if (s.spec.kind === 'building' && !s.spec.skeleton && s.spec.roof !== 'deck' && !s.active && s.top > 0 && this.g.chunks[s.chunk]?.geo) { this.whole.set(s, { x: s.spec.x, z: s.spec.z, w: s.w, d: s.d, top: s.spec.y + s.top * s.spec.fh }); this.g.chunks[s.chunk].seal(s.quad0, s.quad1 - s.quad0, true); } }
   /** Which small parts are drawn follows the player, one neighbourhood a frame. */
   private nearby(all = false) { const { x, y, z } = this.g.player.eye, l = this.g.chunks; for (let i = 0; i < l.length; i++) { const q = l[(this.turn = (this.turn + 1) % l.length)]; if (q.geo && q.lod(x, y, z) && !all) return; } }
   flush() { for (const f of [...this.soon.splice(0), ...this.steps.splice(0)]) f(); }

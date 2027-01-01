@@ -1,5 +1,6 @@
 import { BufferAttribute, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, Sphere } from 'three';
 import { uPass } from '../render/Film';
+import { horizon } from '../render/Horizon';
 import type { Game } from '../core/Game';
 import { UP, V, clamp, type Mat } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
@@ -196,7 +197,7 @@ export class PropSystem {
     }
     if (!mesh) { mesh = new InstancedMesh(p.type.geo.clone(), this.mat, 1); mesh.castShadow = mesh.receiveShadow = true; mesh.boundingSphere = new Sphere(); p.type.geo.computeBoundingSphere(); }
     mesh.userData.lost = 0; mesh.setColorAt(0, p.color); mesh.instanceColor!.needsUpdate = true;
-    this.unshow(p); p.unique = mesh; this.group.add(mesh); this.uniques.push(p); this.sync(p);
+    mesh.onBeforeRender = () => { if (!uPass[0] && mesh.userData.seen === false) mesh.count = 0; }; mesh.onAfterRender = () => { mesh.count = 1; }; this.unshow(p); p.unique = mesh; this.group.add(mesh); this.uniques.push(p); this.sync(p);
   }
   private flatten(u: InstancedMesh) { const g = u.geometry; g.scale(1.05, 0.55, 1.04); g.computeVertexNormals(); for (const k of ['position', 'normal']) { const a = g.attributes[k] as BufferAttribute; a.addUpdateRange(0, a.array.length); } }
   /** Gives up a prop's own bodywork. keep: the mesh goes straight to another prop. */
@@ -367,6 +368,7 @@ export class PropSystem {
    */
   face(eye: Vector3, gaze: Vector3, half: number) {
     const k = half > 1.5 ? -2 : Math.cos(half);
+    for (const p of this.uniques) p.unique!.userData.seen = this.ahead(p, eye, gaze, k);
     for (const n in this.meshes) {
       const e = this.meshes[n], L = e.list; let i = 0, j = L.length - 1; if (j < 0) { e.seen = 0; continue; }
       while (i <= j) { if (this.ahead(L[i], eye, gaze, k)) i++; else if (!this.ahead(L[j], eye, gaze, k)) j--; else this.swap(e, i++, j--); } e.seen = i;
@@ -374,6 +376,7 @@ export class PropSystem {
   }
   private ahead(p: Prop, eye: Vector3, gaze: Vector3, k: number) {
     const g = p.type.geo; if (!g.boundingSphere) g.computeBoundingSphere(); const s = g.boundingSphere!, r = (s.radius + s.center.length()) * (p.size ?? 1) + Math.abs(p.type.cy), x = p.pos.x - eye.x, y = p.pos.y - eye.y, z = p.pos.z - eye.z;
+    if (k > -2 && !horizon.box(p.pos.x - r, p.pos.z - r, p.pos.x + r, p.pos.z + r, p.pos.y + r)) return false; // behind a house
     return x * gaze.x + y * gaze.y + z * gaze.z > Math.sqrt(x * x + y * y + z * z) * k - r;
   }
   private swap(e: Drawn, i: number, j: number) {

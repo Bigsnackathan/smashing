@@ -11,22 +11,24 @@ const nothing = () => {};
  * play earlier gets the rest at once, while the page is still up. Nothing is left for the middle of a fight.
  */
 export class WarmUp {
-  private list: Object3D[] | null = null; private asked = false; private able = false; total = 1;
+  private list: Object3D[] | null = null; private asked = 0; private ready = 0; private done = 0; private since = 0;
   constructor(private r: RenderSystem) {}
-  get left() { return this.list ? this.list.length : this.total; }
+  /** How many kinds of things there are, and how many have been drawn. */
+  get state(): [number, number] { return [this.list?.length ?? 1, this.done]; }
   /** One of each kind: what the program depends on is the material and how the thing moves and is lit. */
   private find() {
     const seen = new Set<string>(), l: Object3D[] = []; this.r.scene.traverse((o) => {
       if (o instanceof Light) { o.layers.enable(ALONE); return; } const m = o as InstancedMesh, mat = m.material as Material | Material[] | undefined; if (!mat || !m.geometry) return;
       const k = [[mat].flat().map((x) => x.uuid), m.isInstancedMesh, !!m.instanceColor, (o as { isSkinnedMesh?: boolean }).isSkinnedMesh, m.castShadow, m.receiveShadow, m.customDepthMaterial?.uuid, Object.keys(m.geometry.attributes), Object.keys(m.geometry.morphAttributes)].join(); if (!seen.has(k)) { seen.add(k); l.push(o); }
-    }); this.total = l.length; return l;
+    }); return l;
   }
   /** Draws the next one. True when there is nothing left. The picture that stood on the canvas has to be drawn again afterwards. */
   step(): boolean {
-    const { renderer, scene, camera } = this.r; if (!this.asked) { this.asked = true; const shown: Object3D[] = []; scene.traverse((o) => { if (!o.visible) { shown.push(o); o.visible = true; } }); const go = () => { this.able = true; }; renderer.compileAsync(scene, camera).then(go, go); setTimeout(go, 8000); for (const o of shown) o.visible = false; return false; } // the driver may work on several at once, and the page stays alive
-    if (!this.able) return false; this.list ??= this.find(); const o = this.list.pop(); if (o) this.draw(o); return !this.list.length;
+    const { renderer, scene, camera } = this.r, l = (this.list ??= this.find());
+    if (this.asked < l.length) { const o = l[this.asked++], go = () => { this.ready++; }; renderer.compileAsync(o, camera, scene).then(go, go); this.since = performance.now(); return false; } // first all are handed to the driver, which may work on several at once
+    if (this.ready < l.length && this.done === 0 && performance.now() - this.since < 6000) return false; const o = l[this.done++]; if (o) this.draw(o); return this.done >= l.length;
   }
-  finish() { this.asked = this.able = true; while (!this.step()); }
+  finish() { this.list ??= this.find(); this.asked = this.ready = this.list.length; while (!this.step()); }
   private draw(o: Object3D) {
     const { r } = this, m = o as InstancedMesh, { camera, renderer } = r, g = m.geometry, { start, count } = g.drawRange, many = g as unknown as { instanceCount?: number }, n = many.instanceCount, mask = camera.layers.mask, up: [Object3D, boolean][] = [], was = [m.frustumCulled, m.onBeforeRender, m.onBeforeShadow, m.count] as const;
     for (let p: Object3D | null = o; p; p = p.parent) { up.push([p, p.visible]); p.visible = true; } o.layers.enable(ALONE); m.frustumCulled = false; m.onBeforeRender = m.onBeforeShadow = nothing; if (m.isInstancedMesh) m.count = 1; if (n === 0) many.instanceCount = 1; g.setDrawRange(0, 3); // one triangle is enough

@@ -1,3 +1,4 @@
+import { horizon } from '../render/Horizon';
 import { AdditiveBlending, BufferGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { 
@@ -368,7 +369,7 @@ poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
     for (const t of this.tracers) { t.t -= dt; this.linePts.push(...t.a.toArray(), ...t.b.toArray()); } this.tracers = this.tracers.filter((t) => t.t > 0);
     const at = this.lines.geometry.attributes.position; const n = Math.min(this.linePts.length, 240); (at.array as Float32Array).set(this.linePts.slice(0, n)); at.needsUpdate = true; this.lines.geometry.setDrawRange(0, n / 3); this.lines.visible = n > 0;
     this.crowd.begin(); this.order.length = 0;
-    const f = p.gaze; for (const q of this.npcs) { const dx = q.pos.x - p.eye.x, dz = q.pos.z - p.eye.z; if (dx * f.x + dz * f.z < -8 && !p.thirdPerson) continue; this.order.push([Math.hypot(dx, dz), q]); }
+    const f = p.gaze; for (const q of this.npcs) { const dx = q.pos.x - p.eye.x, dz = q.pos.z - p.eye.z; if (dx * f.x + dz * f.z < -8 && !p.thirdPerson) continue; const r = 1.5 * q.scale; if (!horizon.box(q.pos.x - r, q.pos.z - r, q.pos.x + r, q.pos.z + r, q.pos.y + r * 2)) continue; this.order.push([Math.hypot(dx, dz), q]); }
     this.order.sort((a, b) => a[0] - b[0]); for (const [d, q] of this.order) this.crowd.push(q.pose, q.scale, q.look, d);
     this.crowd.end(); this.gear.update(dt, this.order);
   }

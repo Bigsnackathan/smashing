@@ -1,6 +1,6 @@
 import { InstancedMesh, Matrix4, PerspectiveCamera, Plane, Quaternion, Vector3, Vector4, type Material, type Mesh, type SkinnedMesh, type Scene, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget, LinearMipmapLinearFilter } from 'three';
 import { FILM, OCT, uMirror, uMirrorM, uPass, uProbe } from './Film';
-import { ROUND } from './ShardMesh';
+import { ROUND, around, type Block } from './Horizon';
 import { Blit, SEEN, SELF, light, pass } from './Pipeline';
 
 const FACES: [number, number, number, number, number, number][] = [[1, 0, 0, 0, 1, 0], [-1, 0, 0, 0, 1, 0], [0, 1, 0, 0, 0, 1], [0, -1, 0, 0, 0, -1], [0, 0, 1, 0, 1, 0], [0, 0, -1, 0, 1, 0]];
@@ -29,6 +29,8 @@ export class Reflect {
     FILM.tMirror.value = this.all[0].texture; // nothing may read the picture that is being drawn
     r.setRenderTarget(to); r.clear(); r.render(scene, cam); FILM.tMirror.value = this.flat.texture; r.xr.enabled = xr; r.toneMappingExposure = ex; r.shadowMap.needsUpdate = sh; uMirror[0] = on; uPass[0] = 0; uPass[2] = pr; r.setRenderTarget(was);
   }
+  /** The houses that hide what is behind them. */
+  blocks: () => Iterable<Block> = () => [];
   private f = new Vector3(); private u = new Vector3();
   private x = new Vector3(); private y = new Vector3(); private z = new Vector3(); private rays = Array.from({ length: 24 }, () => new Vector3());
   /** The world seen from under the surface, straight below the head. The picture is fitted around the directions in which the surface can
@@ -60,7 +62,7 @@ export class Reflect {
     uProbe[3] = Math.min(1, uProbe[3] + raw * 1.6); this.age += raw; if (this.sorted++ % 45 === 0) this.sort();
     if (this.level === null || !this.mirrorOn || eye.y < this.level + 0.05) uMirror[0] = 0;
     if (!free || this.turns++ % this.every) return; this.n++;
-    const mirror = this.level !== null && this.mirrorOn && eye.y > this.level + 0.05; if (this.side >= 6 && this.probeOn && uProbe[3] >= 1 && (this.age > 9 || mood !== this.mood || this.last.distanceToSquared(eye) > 150)) { this.side = 0; this.mood = mood; this.from.copy(eye); this.from.y += 0.6; }
+    const mirror = this.level !== null && this.mirrorOn && eye.y > this.level + 0.05; if (this.side >= 6 && this.probeOn && uProbe[3] >= 1 && (this.age > 9 || mood !== this.mood || this.last.distanceToSquared(eye) > 150)) { this.side = 0; this.mood = mood; this.from.copy(eye); this.from.y += 0.6; around.look(this.from, this.blocks()); }
     // Both at once would be a long frame, so they take turns
     if (this.side < 6 && !this.wait && (!mirror || this.n % 3 === 0)) this.turn(); else if (mirror) this.reflect(eye, head, this.level!, fov, aspect);
     if (!this.probeOn) uPass[2] = 0;

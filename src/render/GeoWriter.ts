@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Sphere, Vector3, type Camera, type Mesh } from 'three';
 import { inView } from './Sight';
+import { ROUND, around, horizon } from './Horizon';
 
 export type RGB = [number, number, number];
 /** How far away small parts are drawn, in metres. The shader has let them sink into the wall by then. */
@@ -35,7 +36,7 @@ export class QuadMesh {
   /** Small parts are left out of shadows and reflections. So is, each time, everything that lies outside the picture. */
   attach(m: Mesh, mirrored: () => boolean) {
     const g = this.geo, set = (from: number, quads: number) => g.setDrawRange(from, quads * 6), b = this.ball, in_ = (cam: Camera) => inView(cam, b[4] - 1, 2 * b[1] - b[8] - 1, b[5] - 1, b[6] + 1, b[8] + 1, b[7] + 1);
-    m.onBeforeRender = (_r, _s, cam) => { const e = cam.matrixWorld.elements; if (!in_(cam)) g.setDrawRange(1e9, 0); else if (mirrored()) set(0, this.coarse); else if (this.faced >= 0 && Math.hypot(e[12] - this.x, e[13] - this.y, e[14] - this.z) < this.slack) set(this.base, this.faced + this.shown); else set(0, this.coarse + this.shown); };
+    m.onBeforeRender = (_r, _s, cam) => { const e = cam.matrixWorld.elements; const m = mirrored(); if (!in_(cam) || ((!m || cam.name === ROUND) && !(m ? around : horizon).box(b[4], b[5], b[6], b[7], b[8]))) g.setDrawRange(1e9, 0); else if (this.faced >= 0 && Math.hypot(e[12] - this.x, e[13] - this.y, e[14] - this.z) < this.slack) set(this.base, this.faced + (m ? 0 : this.shown)); else if (m) set(0, this.coarse); else set(0, this.coarse + this.shown); };
     m.onBeforeShadow = (_r, _o, _c, cam) => { if (!in_(cam)) g.setDrawRange(1e9, 0); else if (this.sunny >= 0) set(this.base + (this.coarse + this.room) * 6, this.sunny); else set(0, this.coarse); }; return m;
   }
   /** Where the sun is, for all of them. */
