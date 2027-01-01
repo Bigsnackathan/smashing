@@ -15,6 +15,8 @@ export interface Piece {
 }
 interface Fall { p: Piece; body: Body; slot: number; range: Range; age: number; hit: boolean; byPlayer: boolean; water: boolean }
 
+export interface Lifted { p: Piece; body: Body; slot: number; range: Range }
+
 const FACE: [Vector3, Vector3, Vector3][] = [[V(0, 0, 1), V(1, 0, 0), V(0, 1, 0)], [V(1, 0, 0), V(0, 0, -1), V(0, 1, 0)], [V(0, 0, -1), V(-1, 0, 0), V(0, 1, 0)], [V(-1, 0, 0), V(0, 0, 1), V(0, 1, 0)], [V(0, 1, 0), V(1, 0, 0), V(0, 0, -1)], [V(0, -1, 0), V(1, 0, 0), V(0, 0, 1)]];
 const ROCK = 3;
 export const partQuads = (p: Part) => (p.rock ? 6 * ROCK * ROCK : 6);
@@ -91,6 +93,22 @@ export class LandmarkSystem {
     } else if (slot >= 0) sm.freeSlot(slot);
     for (const o of this.list) if (!o.gone && o.needs.includes(p.id) && !this.queue.some((q) => q.p === o)) this.queue.push({ p: o, t: 0.18 + Math.random() * 0.35, byPlayer });
   }
+  /** Takes a piece out of its place whole, so that it can be moved about by hand. Nobody can break it meanwhile. */
+  lift(p: Piece): Lifted | null {
+    if (p.gone) return null; const { g } = this, sm = g.shards, count = p.parts.reduce((a, b) => a + partQuads(b), 0) * 6, slot = sm.takeSlot(); if (slot < 0) return null; g.destruct.makeRoom(count); const range = sm.begin(count); if (!range) { sm.freeSlot(slot); return null; }
+    p.gone = true; g.chunks[p.mesh].toggle(p.quads[0], p.quads[1], false); if (p.col) { g.phys.removeCollider(p.col); p.col = null; }
+    const O = V(); for (const pt of p.parts) emitPart(pt, O, ID, p.c, (P, N, uv, l, c) => { for (const i of [0, 1, 2, 0, 2, 3]) sm.vert(P[i].x, P[i].y, P[i].z, N[i].x, N[i].y, N[i].z, uv[i * 2], uv[i * 2 + 1], l, c, 0, slot); });
+    const body = g.phys.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(p.c.x, p.c.y, p.c.z).setRotation(p.q)); g.phys.own(g.phys.world.createCollider(RAPIER.ColliderDesc.cuboid(p.h.x, p.h.y, p.h.z).setCollisionGroups(GROUPS.static).setFriction(0.9), body), { type: 'landmark', ref: p });
+    sm.setBody(slot, p.c, p.q); return { p, body, slot, range };
+  }
+  carry(l: Lifted, at: Vector3, q: Quaternion) { l.body.setNextKinematicTranslation(at); l.body.setNextKinematicRotation(q); this.g.shards.setBody(l.slot, at, q); }
+  private unlift(l: Lifted) { this.g.shards.free(l.range); this.g.shards.freeSlot(l.slot); this.g.phys.removeBody(l.body); this.restore(l.p); }
+  /** Back where it came from, as good as new. */
+  seat(l: Lifted) { this.unlift(l); }
+  /** Lets go of it where it is, and it falls. */
+  drop(l: Lifted, at: Vector3, q: Quaternion) { const { p } = l, c = p.c.clone(), r = p.q.clone(); this.unlift(l); p.c.copy(at); p.q.copy(q); this.release(p, false); p.c.copy(c); p.q.copy(r); }
+  /** Rebuilds a piece that has been broken. */
+  restore(p: Piece) { p.gone = false; p.hp = p.max; this.g.chunks[p.mesh].toggle(p.quads[0], p.quads[1], true); if (!p.col) p.col = this.g.phys.staticBox(p.c.x, p.c.y, p.c.z, p.h.x, p.h.y, p.h.z, { type: 'landmark', ref: p }, p.q); this.queue = this.queue.filter((q) => q.p !== p); }
   contact(c: Contact) {
     for (const [a, b] of [[c.a, c.b], [c.b, c.a]] as const) {
       if (a.type !== 'chunk') continue; const f = a.ref as Fall, v = this.g.phys.preVel.get(f.body.handle), sp = v?.length() ?? 0;

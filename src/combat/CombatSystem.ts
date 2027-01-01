@@ -219,6 +219,7 @@ export class CombatSystem {
   // ------------------------------------------------------------------ taking hits
   /** dv is the speed the hit would give an average adult. blow tells how a fist landed, and makes the body take it before it flies. */
   struck(n: Npc, dir: Vector3, dv: number, at: Vector3, byPlayer: boolean, blow?: Blow) {
+    if (n.spared && byPlayer) return;
     if (n.state === 'ko' && !n.ragdoll) return;
     if (n.ice > 0) { dv = dv * 1.6 + 5; blow = undefined; this.g.powers.ices.free(n, dir); } // what is frozen stiff cannot give
     // A riot shield turns a frontal blow aside until something heavy enough comes along

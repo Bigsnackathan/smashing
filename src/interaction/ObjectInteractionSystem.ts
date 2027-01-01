@@ -52,7 +52,7 @@ export class ObjectInteractionSystem {
     const from = this.g.vr.active ? h.world.clone() : p.eye.clone().addScaledVector(p.gaze, 1.1 * s.scale);
     let best: Held | null = null, bd = Infinity, wall: { c: Collider; o: any } | null = null;
     phys.overlapSphere(from, r, G.PROP | G.DEBRIS | G.RAGDOLL | G.NPC | G.STATIC, (o, c) => {
-      if (o.type === 'structure' || o.type === 'landmark') { wall ??= { c, o }; return; }
+      if (o.type === 'structure' || o.type === 'landmark') { if (!o.ref.gone) wall ??= { c, o }; return; } // not from a piece that is hanging loose itself
       const pr = c.projectPoint(from, true); const d = pr ? Math.hypot(pr.point.x - from.x, pr.point.y - from.y, pr.point.z - from.z) : r;
       const other = this.hold[1 - i];
       if (o.type === 'prop') {

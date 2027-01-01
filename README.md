@@ -25,7 +25,7 @@ A single-player WebXR superhuman destruction sandbox. An ordinary teenager, a ci
 
 The first hold takes you to stage 1 (about 2 ft taller), the second to stage 2 (about 4 ft taller), the third back to normal. Triggers must be released in between. Super abilities need stage 1 or 2. Your left wrist shows stage, health, rage and challenge progress.
 
-Coloured light columns start optional challenges: stand in one. Twenty orange shards are hidden on rooftops. Best results are kept in the browser. Stand at the plaza mirror as a normal kid for fresh clothes.
+Coloured light columns start optional challenges: stand in one. The white ones are rescues. **Falling**: people are trapped on a burning roof and lose their footing one by one; be there when they come down, and set your feet on the street to put them down. **Hold the bridge**: a footbridge breaks; stand under it, push up with both hands above your head (`E` on desktop) and keep it there while six people cross. **Runaway tram**: get in front of it with your hands against it (`E` on desktop) and push back; blows and powers slow it too. Twenty orange shards are hidden on rooftops. Best results are kept in the browser. Stand at the plaza mirror as a normal kid for fresh clothes.
 
 ## The heroes
 

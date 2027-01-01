@@ -71,6 +71,7 @@ export class DesktopInput {
     if (this.clapT >= 0 && (this.clapT += dt) > 0.62 + 0.9 / this.clapV) this.clapT = -1;
     this.slam = Math.max(0, this.slam - dt * 1.9);
 
+    if (this.pressed > 0) this.pressed--; else this.press = 0;
     this.stride += dt * (4 + Math.min(10, this.pace) * 0.9); this.head.set(0, eye, 0);
     this.e.set(this.pitch, 0, 0);
     for (let i = 0; i < 2; i++) {
@@ -95,8 +96,11 @@ export class DesktopInput {
       h.pos.lerp(this.t, fast ? damp(60, dt) : damp(14, dt));
       h.quat.setFromEuler(this.e).multiply(FIST); h.tracked = true;
       h.grip = this.grab[i] ? 1 : 0; h.trigger = s.bothTriggers ? 1 : p > 0 ? 0.6 : 0; h.cast = k(i ? 'KeyQ' : 'KeyZ') || (i === 1 && p > 0.45 && h.cast); h.aim.set(0, 0, -1).applyEuler(this.e);
-      if (h.cast && p <= 0) this.t.add(this.v.set(side * -0.04, 0.12, -0.3).applyEuler(this.e)); const far = s.reach[i]; if (far && p <= 0) { this.t.copy(far).multiplyScalar(0.56).applyAxisAngle(UP_Y, -this.yaw).add(this.head); this.t.x += side * 0.16; this.t.y -= 0.12; } if (s.bothTriggers) this.t.set(side * 0.2, 0.42, -0.24).add(this.head); if ((h.cast && p <= 0) || s.bothTriggers) h.pos.lerp(this.t, damp(22, dt));
+      if (h.cast && p <= 0) this.t.add(this.v.set(side * -0.04, 0.12, -0.3).applyEuler(this.e)); const far = s.reach[i]; if (far && p <= 0) { this.t.copy(far).multiplyScalar(0.56).applyAxisAngle(UP_Y, -this.yaw).add(this.head); this.t.x += side * 0.16; this.t.y -= 0.12; } if (this.press && this.grab[i]) { if (this.press > 1) this.t.set(side * 0.27, 0.5, -0.16); else this.t.set(side * 0.27, -0.1, -0.56).applyEuler(this.e); this.t.add(this.head); h.pos.lerp(this.t, damp(16, dt)); } if (s.bothTriggers) this.t.set(side * 0.2, 0.42, -0.24).add(this.head); if ((h.cast && p <= 0) || s.bothTriggers) h.pos.lerp(this.t, damp(22, dt));
     }
   }
+  /** His hands go up against something overhead (2) or out against something in front (1) for as long as this is called. */
+  lean(how: number) { this.press = how; this.pressed = 2; }
+  private press = 0; private pressed = 0;
   quat(out: Quaternion) { return out.setFromEuler(this.e.set(this.pitch, 0, 0)); }
 }

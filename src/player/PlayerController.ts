@@ -32,6 +32,8 @@ export class PlayerController {
   private headLocal = V(); private prevHead: Vector3 | null = null;
   thirdPerson = false;
   climbing = false;
+  /** Set while something far heavier than him pushes him along: his feet slide at its speed. */
+  shoved: Vector3 | null = null;
   health = 100; hurtFlash = 0; private lastHurt = 0; downed = 0;
   shake = 0; private wet = 0;
   private stepDist = 0;
@@ -125,6 +127,7 @@ export class PlayerController {
         const was = Math.hypot(this.vel.x, this.vel.z); this.vel.x += this.wish.x * 32 * dt; this.vel.z += this.wish.z * 32 * dt; const over = was / Math.hypot(this.vel.x, this.vel.z); if (over < 1) { this.vel.x *= over; this.vel.z *= over; }
       }
     }
+    if (this.shoved) { this.vel.x = this.shoved.x; this.vel.z = this.shoved.z; }
     const vy0 = this.vel.y; if (this.climbing) this.vel.set(0, 0, 0); else if (!own) this.vel.y = Math.max(-190, this.vel.y - this.g.jump.gravity * dt);
 
     // Collide and slide

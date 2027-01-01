@@ -62,7 +62,7 @@ export class CitySystem {
     this.g.bus.emit('toast', { text: 'ROBBERY NEARBY', sub: 'Follow the beacon if you want to step in' }); this.g.hud.ping(s, 25);
   }
   /** A bus with no brakes heads down the road you are closest to. */
-  runaway() {
+  runaway() { if (this.g.challenges?.active) return;
     const p = this.g.player.pos, c = plateAt(p.x, p.z); if (!c) return; const e = cityRect(c, -8), z = Math.max(e.z0 + 8, Math.min(e.z1 - 8, Math.round((p.z + HALF) / 60) * 60 - HALF)), x = Math.max(e.x0, Math.min(e.x1, p.x + 95)), bus = this.g.props.spawn('bus', x, 0, z + 2.4, Math.PI / 2, 9);
     const b = this.g.props.loosen(bus); b.setLinvel({ x: -23, y: 0, z: 0 }, true); b.collider(0).setFriction(0.02); bus.thrownByPlayer = false;
     this.g.bus.emit('toast', { text: 'RUNAWAY BUS', sub: 'Stop it with your hands. Or do not.' }); this.g.hud.ping(bus.pos, 14);

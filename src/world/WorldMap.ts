@@ -13,6 +13,10 @@ export interface Pad { x: number; y0: number; y1: number; z: number; hx: number;
 interface Ctx { out: CityLayout; add: (s: StructureSpec) => Structure; prop: (t: string, x: number, z: number, ry?: number, tint?: number, y?: number) => void; chunkAt: (x: number, z: number) => number }
 const RED: RGB = [1.25, 0.42, 0.25], TAN: RGB = [1.08, 1, 0.86], UP = V(0, 1, 0);
 export const BRIDGE = { z0: -372, z1: -988, towers: [-560, -830], half: 9, top: 104 };
+/** Middle of the footbridge over the avenue west of the plaza, and the height of its walkway. */
+export const FOOTBRIDGE = { x: -60, z: -30, y: 4.6 };
+/** The tram runs from north to south down the middle of this avenue, as far as end to either side. */
+export const TRAM = { x: 60, end: 345 };
 /** Road height on the bridge. */
 export const deckY = (z: number) => HEAD_Y * smooth(-366, -520, z) + 3.2 * Math.max(0, 1 - ((z + 695) / 135) ** 2);
 
@@ -97,6 +101,19 @@ export function extendWorld({ out, add, prop, chunkAt }: Ctx) {
     if (i > 3 && i < n - 2 && r.chance(0.62)) { const s = r.pick([-1, 1]), k = r.pick(['sedan', 'suv', 'pickup', 'van', 'sedan', 'truck', 'bus']); prop(k, s * 4.4, zc, s > 0 ? 0 : Math.PI, r.int(0, 11), deckY(zc) + 0.12); }
   } void prev;
   ribbon(0, B.z1 - 1, 0, -1032, 16, L.ROAD, 0.1);
+
+  // ---- A footbridge over the avenue, and the tram line ---------------------------------------
+  {
+    const { x, z } = FOOTBRIDGE, TEAL: RGB = [0.13, 0.42, 0.42], PALE: RGB = [0.95, 0.94, 0.9], m = chunkAt(x + 1, z), y = FOOTBRIDGE.y, ends: number[] = []; out.props = out.props.filter((p) => !(Math.abs(Math.abs(p.x - x) - 9.2) < 3 && Math.abs(p.z - z) < 4.5)); const rails = (hx: number, hz: number): Part[] => [-1, 1].flatMap((k) => [{ c: V(0, 1.1, k * (hz - 0.06)), h: V(hx, 0.05, 0.05), layer: L.PLASTER, tint: TEAL }, { c: V(0, 0.62, k * (hz - 0.06)), h: V(hx, 0.34, 0.025), layer: L.PLASTER, tint: PALE }, { c: V(0, -0.55, k * (hz - 0.18)), h: V(hx, 0.3, 0.16), layer: L.PLASTER, tint: TEAL }, ...Array.from({ length: Math.round(hx / 1.2) + 1 }, (_, i, n = Math.round(hx / 1.2)) => ({ c: V(-hx + 0.06 + (i / n) * (hx * 2 - 0.12), 0.68, k * (hz - 0.06)), h: V(0.06, 0.46, 0.06), layer: L.PLASTER, tint: TEAL }))]);
+    for (const s of [-1, 1]) {
+      const tx = x + s * 9.2, steps: Part[] = []; const rise = y - 0.3, run = 5.04, tilt = new Quaternion().setFromAxisAngle(X, -Math.atan2(rise, run)); for (let i = 0; i < 12; i++) steps.push({ c: V(0, -y / 2 + 0.35 + ((i + 0.5) * rise) / 12, -1.7 - (11 - i) * 0.42), h: V(1.1, 0.12, 0.24), layer: L.CONCRETE, tint: PALE });
+      for (const k of [-1, 1]) for (const up of [0, 1.1]) steps.push({ c: V(k * 1.12, up + 0.05, -1.5 - run / 2), h: V(0.05, up ? 0.04 : 0.24, Math.hypot(rise, run) / 2), q: tilt, layer: L.PLASTER, tint: TEAL });
+      const t = piece(m, 'footbridge', V(tx, y / 2 - 0.35, z), V(1.2, y / 2 - 0.35, 1.5), ID.clone(), [{ c: V(), h: V(1.2, y / 2 - 0.35, 1.5), layer: L.CONCRETE, tint: PALE }, { c: V(0, y / 2 - 1.2, 0), h: V(1.26, 0.28, 1.56), layer: L.PLASTER, tint: TEAL }, ...steps], 9e5, 'concrete', []);
+      ends.push(piece(m, 'footbridge', V(x + s * 7.9, y - 0.35, z), V(2.6, 0.35, 1.9), ID.clone(), [{ c: V(), h: V(2.6, 0.35, 1.9), layer: L.CONCRETE, tint: PALE }, ...rails(2.6, 1.9), { c: V(s * 2.56, 0.85, 0), h: V(0.05, 0.5, 1.8), layer: L.PLASTER, tint: TEAL }], 5e5, 'concrete', [t]));
+    }
+    piece(m, 'footbridge', V(x, y - 0.35, z), V(5.28, 0.35, 1.9), ID.clone(), [{ c: V(), h: V(5.28, 0.35, 1.9), layer: L.CONCRETE, tint: PALE }, ...rails(5.28, 1.9)], 5e5, 'concrete', ends);
+    for (let a = -TRAM.end; a < TRAM.end; a += 15) { const c = out.chunks[chunkAt(TRAM.x, a + 7.5)]; c.box(TRAM.x, -0.1, a + 7.5, 1.95, 0.122, 15, L.CONCRETE, [0.5, 0.5, 0.5]); for (const k of [-1, 1]) c.box(TRAM.x + k * 0.72, -0.1, a + 7.5, 0.075, 0.15, 15, L.STEEL, [1.25, 1.25, 1.3]); }
+  }
 
   // ---- The headland: redwoods and a cabin ----------------------------------------------------
   for (let i = 0, k = 0; k < 250 && i < 2400; i++) {

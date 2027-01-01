@@ -1,4 +1,4 @@
-import { AdditiveBlending, CanvasTexture, CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, ShaderMaterial, Vector3 } from 'three';
+import { AdditiveBlending, CanvasTexture, Color, CylinderGeometry, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, ShaderMaterial, Vector3 } from 'three';
 import { OVERLAY } from '../render/Pipeline';
 import type { Game } from '../core/Game';
 import { UP, V, clamp, damp } from '../core/util';
@@ -30,6 +30,9 @@ export class Hud {
   private ahead: [string, number][] = [];
   /** Light column that marks something worth walking to. */
   ping(p: Vector3, secs: number) { this.pings.push({ m: this.beacon(0xff7a3a), t: secs, p }); }
+  /** All the standing columns, drawn in one go. */
+  beacons(at: [Vector3, number][]) { const one = this.beacon(0xffffff), old = one.material as ShaderMaterial; this.g.render.scene.remove(one); const m = new InstancedMesh(one.geometry, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, vertexShader: 'varying vec3 c; ' + old.vertexShader.replace('h = uv.y;', 'h = uv.y; c = instanceColor;').replace('modelMatrix*vec4(0.0,30.0', 'modelMatrix*instanceMatrix*vec4(0.0,30.0').replace('modelViewMatrix*vec4', 'modelViewMatrix*instanceMatrix*vec4'), fragmentShader: old.fragmentShader.replace('uniform vec3 c', 'varying vec3 c') }), at.length); old.dispose();
+    at.forEach(([p, col], i) => { m.setMatrixAt(i, new Matrix4().makeTranslation(p.x, p.y, p.z)); m.setColorAt(i, new Color().setRGB((col >> 16) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255)); }); m.frustumCulled = false; this.g.render.scene.add(m); return m; }
   beacon(col: number) { const m = new Mesh(new CylinderGeometry(1.1, 1.1, 60, 20, 1, true), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { c: { value: [(col >> 16) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255] } }, vertexShader: 'varying float h, e; void main(){ h = uv.y; vec3 q = normalize((modelMatrix*vec4(0.0,30.0,0.0,1.0)).xyz*vec3(1.0,0.0,1.0) - cameraPosition*vec3(1.0,0.0,1.0)); e = abs(dot(normalize(normal*vec3(1.0,0.0,1.0)), q)); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying float h, e; uniform vec3 c; void main(){ gl_FragColor = vec4(HDR ? c * c * 0.35 : c, (0.2*e*e*e + 0.05*pow(e,24.0))*pow(1.0-h,2.5)*(1.0+2.0*smoothstep(0.02,0.0,h))); }' })); m.geometry.translate(0, 30, 0); this.g.render.scene.add(m); return m; }
 
   private get theme() { return THEME[this.g.powers.type]; }

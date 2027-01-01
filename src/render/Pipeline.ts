@@ -14,11 +14,11 @@ export const pass = (fragmentShader: string, uniforms: ShaderMaterialParameters[
 export class Blit {
   private quad = new Mesh(new PlaneGeometry(2, 2)); private scene = new Scene(); private cam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   constructor(readonly r: WebGLRenderer) { this.quad.frustumCulled = false; this.scene.add(this.quad); this.scene.matrixWorldAutoUpdate = false; }
-  /** area: the part of the target to fill, in pixels. */
+  /** area: the only part of the target to draw, in pixels. The picture as a whole keeps its place. */
   run(m: ShaderMaterial, to: WebGLRenderTarget | null, area?: Vector4, layer = 0) {
     const { r } = this, was = r.getRenderTarget(), xr = r.xr.enabled, clear = r.autoClear, sh = r.shadowMap.needsUpdate; r.xr.enabled = false; r.autoClear = false; r.shadowMap.needsUpdate = false; this.quad.material = m;
-    if (to && area) { to.viewport.copy(area); to.scissor.copy(area); to.scissorTest = true; }
-    r.setRenderTarget(to, layer); r.render(this.scene, this.cam); if (to && area) { to.viewport.set(0, 0, to.width, to.height); to.scissor.copy(to.viewport); to.scissorTest = false; }
+    if (to && area) { to.scissor.copy(area); to.scissorTest = true; }
+    r.setRenderTarget(to, layer); r.render(this.scene, this.cam); if (to && area) { to.scissor.copy(to.viewport); to.scissorTest = false; }
     r.xr.enabled = xr; r.autoClear = clear; r.shadowMap.needsUpdate = sh; if (was !== to) r.setRenderTarget(was);
   }
 }
