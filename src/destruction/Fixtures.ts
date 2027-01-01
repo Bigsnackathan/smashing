@@ -37,6 +37,7 @@ export class Fixtures {
       for (let i = q; i < q + n; i++) { const c = m.corners(i); if (c.layer === L.SIGN) o.sign = true; for (let k = 0; k < 12; k += 3) { P.set(c.p[k], c.p[k + 1], c.p[k + 2]).sub(p.o); const x = P.dot(p.u), y = P.dot(p.v), d = P.dot(p.n); o.x0 = Math.min(o.x0, x); o.x1 = Math.max(o.x1, x); o.y0 = Math.min(o.y0, y); o.y1 = Math.max(o.y1, y); o.d0 = Math.min(o.d0, d); o.d1 = Math.max(o.d1, d); } }
       const a = Math.max(0.03, Math.min(p.w - 0.1, o.x0)), b = Math.min(p.w - 0.03, Math.max(0.1, o.x1)), c = Math.max(0.03, Math.min(p.h - 0.1, o.y0)), d = Math.min(p.h - 0.03, Math.max(0.1, o.y1));
       for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const x = a + ((i + 0.5) / 4) * (b - a), y = c + ((j + 0.5) / 3) * (d - c), w = wins.findIndex((w) => x > w[0] * p.w && x < w[2] * p.w && y > w[1] * p.h && y < w[3] * p.h); if (w >= 0) { o.pane = w; continue; } o.of++; const s = this.at(p, x, y); if (s) o.on.push(s); }
+      if ((p.layer === L.SHOP_A || p.layer === L.SHOP_B || p.layer === L.SHOP_C) && o.y0 > p.h * 0.6 && o.x1 - o.x0 > p.w * 0.6 && o.y1 - o.y0 > 0.3) o.sign = true; // without lettering, but it covers the painted one all the same
       out.push(o);
     };
     if (f !== undefined) { const [q0, n] = m.run(f); let from = q0; for (let i = q0 + 1; i <= q0 + n; i++) if (i === q0 + n || m.starts(i)) { add(from, i - from, ''); from = i; } }

@@ -330,7 +330,7 @@ export class DestructionSystem {
   private furnish(p: Panel) {
     if (p.kind !== 'wall' || p.s.spec.skeleton || p.s.spec.kind === 'highway' || p.s.furnished.size > 10) return;
     const key = p.floor * 100 + p.side * 20 + p.bay;
-    if (p.bay % 2 || p.s.furnished.has(key)) return;
+    const shop = p.layer === L.SHOP_A || p.layer === L.SHOP_B || p.layer === L.SHOP_C; if ((shop ? (Math.floor(p.rnd * 255) & 7) >= 5 : p.bay % 2) || p.s.furnished.has(key)) return; // behind shop glass the same shelf could be seen all along, see CityMaterial
     p.s.furnished.add(key);
     const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.n, -2.1), ry = Math.atan2(p.n.x, p.n.z), y = p.s.spec.y + p.floor * p.s.spec.fh + 0.05;
     const kinds = p.s.spec.name === 'house' ? ['sofa', 'table'] : p.s.spec.name === 'warehouse' ? ['crate', 'barrel'] : p.floor === 0 ? ['shelf', 'table'] : ['desk', 'officechair'];
