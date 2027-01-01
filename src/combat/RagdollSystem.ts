@@ -62,7 +62,8 @@ export class RagdollSystem {
    * over and over, and never lie still; so he brings a piece of ground along, laid at the height and the slope that is drawn there.
    */
   private footed(r: Ragdoll) {
-    const p = r.bodies[0].translation(), v = r.vel, lead = 0.15, G0 = this.g.ground, low = G0.cut(p.x, p.z), o = r.plate?.translation(); if (!(p.y > -6) || p.y - low > 4 - Math.min(0, v.y) * lead) return;
+    const P = this.g.player.pos, b = r.bodies[0].translation(); if (Math.hypot(b.x - P.x, b.z - P.z) < 120) { if (r.plate) { this.g.phys.removeCollider(r.plate); r.plate = null; } return; } // the streets themselves are solid here
+    const p = b, v = r.vel, lead = 0.15, G0 = this.g.ground, low = G0.cut(p.x, p.z), o = r.plate?.translation(); if (!(p.y > -6) || p.y - low > 4 - Math.min(0, v.y) * lead) return;
     if (o ? Math.hypot(p.x - o.x, p.z - o.z) < 4 : r.floorY > low - 2) return;
     const x = p.x + v.x * lead, z = p.z + v.z * lead, y = G0.cut(x, z), d = 2, up = new Vector3(G0.cut(x - d, z) - G0.cut(x + d, z), 2 * d, G0.cut(x, z - d) - G0.cut(x, z + d)).normalize(), q = new Quaternion().setFromUnitVectors(UP, up), at = { x: x - up.x, y: y - up.y, z: z - up.z };
     if (r.plate) { r.plate.setTranslation(at); r.plate.setRotation(q); } else r.plate = this.g.phys.staticBox(at.x, at.y, at.z, 9, 1, 9, { type: 'ground', ref: null }, q);
