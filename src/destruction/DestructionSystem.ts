@@ -17,6 +17,8 @@ interface Blow { p: Vector3; dir: Vector3; R: number; byPlayer: boolean; /** Giv
 interface Loosening { q: Panel; s: Shard; r: Range; t: number; v: Vector3; w?: Vector3; /** At the edge of the hole, only just holding on. */ hang: boolean; ease: number; /** Seconds it is to hang in the air afterwards. */ lift: number; fresh: boolean }
 /** The share of a hole's radius that goes at the moment of contact. */
 const CORE = 0.35;
+/** Rubble closer to the player than this is never cleared away. */
+const NEAR = 25;
 const GRID = 40, ID = new Quaternion(), UP = V(0, 1, 0);
 
 /**
@@ -350,7 +352,7 @@ export class DestructionSystem {
     const count = prismVerts(s.pts.length / 2);
     this.makeRoom(count);
     const range = this.g.shards.begin(count);
-    if (!range) { this.g.shards.freeSlot(slot); return null; }
+    if (!range) { this.g.shards.freeSlot(slot); this.g.fx.chips(c, vel, 4, 0.16, mat); return null; }
     this.writePrism(p, s, slot, c, glass ? 1 : 0);
     const n = s.pts.length / 2, pts = new Float32Array(n * 6);
     for (let i = 0; i < n; i++) for (let b = 0; b < 2; b++) {
@@ -375,7 +377,7 @@ export class DestructionSystem {
   /** Debris beyond what the solver can carry: flies, lands and piles up all the same. */
   private fling(p: Panel, s: Shard, c: Vector3, vel: Vector3, glass: boolean, turn?: Vector3) {
     const { g } = this, sm = g.shards, mat = p.s.spec.material as Mat; if (this.flung++ >= (g.perf.tier ? 260 : 90)) { if (this.waiting.length < 6000) this.waiting.push([p, s, c, vel, glass, turn]); else g.fx.chips(c, vel, 4, 0.14, mat); return; }
-    const count = prismVerts(s.pts.length / 2), slot = sm.slotsLeft > 200 ? sm.takeSlot() : 0; this.makeRoom(count); const range = sm.begin(count); if (!range) { sm.freeSlot(slot); return; }
+    const count = prismVerts(s.pts.length / 2), slot = sm.slotsLeft > 200 ? sm.takeSlot() : 0; this.makeRoom(count); const range = sm.begin(count); if (!range) { sm.freeSlot(slot); g.fx.chips(c, vel, 4, 0.16, mat); return; }
     this.writePrism(p, s, slot, c, glass ? 1 : 0); const r = this.rng, j = turn ? 0.3 : 0.8, o = this.loose.add(c, vel.clone().add(V(r.range(-j, j), r.range(-0.3, 0.5), r.range(-j, j))), turn ?? (this.spin(p, vel, s.area) as Vector3), p.n, p.t / 2, s.area, { range, slot });
     if (slot) { sm.setBody(slot, c, ID); return; }
     this.loose.pieces.pop(); if (this.loose.drop(o)) this.rest(o); else sm.free(range);
@@ -445,12 +447,13 @@ export class DestructionSystem {
   }
   addRubble(r: Range | null, x: number, z: number, heap?: Rubble['heap']) { if (!r) return; if (heap) heap.n++; this.rubble.push({ r, x, y: 0, z, on: null, area: 1e3, half: 0, heap }); }
   private forgetRubble(u: Rubble) { this.g.shards.free(u.r); if (!u.heap) this.loose.clear(u, Math.sqrt(u.area)); const h = u.heap; if (h && --h.n < h.of * 0.35 && h.mound) { this.g.ground.flatten(h.mound); h.mound = null; } } // no invisible hills
-  /** Keeps the vertex pool below its limit by forgetting the rubble that is furthest away, never what lies around the player. */
+  /** Keeps the vertex pool below its limit by forgetting rubble a little at a time: the furthest of a handful picked at random, and never any that lies around the player. What then finds no room has to do without. */
   makeRoom(count: number) {
-    const a = this.g.shards.alloc;
-    if (a.used + count <= a.capacity * 0.95 && a.fits(count)) return;
-    const c = this.g.player.pos, far = (u: Rubble) => (u.x - c.x) ** 2 + (u.z - c.z) ** 2; this.rubble.sort((p, q) => far(p) - far(q));
-    let left = a.capacity * 0.05; while ((left > 0 || a.used + count > a.capacity * 0.95 || !a.fits(count)) && this.rubble.length) { const u = this.rubble.pop()!; left -= u.r.count; this.forgetRubble(u); }
+    const a = this.g.shards.alloc, L = this.rubble, c = this.g.player.pos; let tries = 160;
+    while ((a.used + count > a.capacity * 0.95 || !a.fits(count)) && L.length && tries-- > 0) {
+      let best = -1, far = NEAR * NEAR; for (let k = 0; k < 10; k++) { const i = Math.floor(this.rng.next() * L.length), u = L[i], d = (u.x - c.x) ** 2 + (u.z - c.z) ** 2; if (d > far) { far = d; best = i; } }
+      if (best < 0) continue; const u = L[best]; L[best] = L[L.length - 1]; L.pop(); this.forgetRubble(u);
+    }
   }
 
   // ------------------------------------------------------------------ impacts
@@ -604,6 +607,13 @@ export class DestructionSystem {
   /** Cracks race ahead of the break that follows them. */
   private runs: { q: Panel; k: number; t: number }[] = [];
   private crackOn(dt: number) { const A = this.runs; let n = this.g.perf.tier ? 60 : 24; for (let i = A.length - 1; i >= 0; i--) { const o = A[i]; if ((o.t -= dt) > 0 || n-- <= 0) continue; A[i] = A[A.length - 1]; A.pop(); this.mark(o.q, o.k); } }
+  /** Something huge has come down next door: the walls that face it crack, and some of their windows go. Opening up a building costs a few milliseconds, so at most one new one a time. */
+  jar(p: Vector3, r: number, k: number) {
+    let fresh = 1, room = this.g.perf.tier ? 30 : 12; for (const s of this.near(p, r)) {
+      const S = s.spec; if (S.kind === 'highway' || S.skeleton || (Math.abs(p.x - S.x) < s.w / 2 && Math.abs(p.z - S.z) < s.d / 2) || (!s.active && fresh-- <= 0)) continue; this.activate(s);
+      for (let f = 0; f < s.top && room > 0; f++) for (let side = 0; side < 4; side++) { const n = SIDES[side].n; if ((p.x - S.x) * n.x + (p.z - S.z) * n.z < s.reach(side)) continue; for (const q of s.walls[f][side]) { const d = panelDist(q, p); if (d < r && room > 0 && (q.wound & 3) < 2 && this.rng.chance(k * (1 - d / r))) { room--; this.runs.push({ q, k: this.rng.chance(0.3) ? 2 : 1, t: d / 120 }); } } }
+    }
+  }
   /** Fire blackens the walls it licks. */
   scorch(s: Structure, p: Vector3, r: number) { if (s.active) for (const f of s.walls) for (const row of f) for (const q of row) if (q.state !== 'gone' && Math.abs(q.o.y - p.y) < r + 5) { const c = q.o.clone().addScaledVector(q.u, q.w / 2).addScaledVector(q.v, q.h / 2), up = p.y < c.y ? 0.6 : 1.2, d = Math.hypot(c.x - p.x, (c.y - p.y) * up, c.z - p.z); if (d < r) this.mark(q, 0, ((q.wound >> 2) & 3) + 1); } }
   /** The power goes: every window in the building turns dark. */

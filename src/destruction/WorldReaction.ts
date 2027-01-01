@@ -61,9 +61,15 @@ export class WorldReaction {
     bus.on('jump', (e) => { if (e.power > 0.25 && this.low(e.p)) { const y = this.g.ground.heightAt(e.p.x, e.p.z), at = e.p.clone().setY(y), m = this.g.scaling.mass, k = Math.min(1, e.power / 2); this.pave(at, 0.5 * m * (12 + e.power * 26) ** 2, k > 0.3 ? 0.42 : 0); this.g.fx.roll(at, 0.8, 8 + k * 8, 5 + k * 13, 0.9 + k * 1.5, this.matAt(at)); this.gust(at, 5 + k * 9, V(), 5 + k * 9); } });
     bus.on('shock', (e) => { this.shake(e.p, e.r * 1.5 + 5, e.power); this.rock(e.p, e.r * (e.kind === 'land' ? 2 : 1.6) + 4, e.power * 0.3, e.kind === 'land' ? e.r : 0); this.gust(e.p, e.r + 4, V(), 2 + e.power * 1.6); });
     bus.on('collapse', (e) => { this.shake(e.p, e.size * 1.2 + 14, 2.4); this.rock(e.p, e.size + 14, 0.9); });
-    bus.on('floorCrush', (e) => { this.shake(e.p, e.size * 1.3 + 14, 1.2 + e.speed * 0.08); this.rock(e.p, e.size * 1.2 + 12, 0.5 + e.speed * 0.05); this.gust(e.p, e.size * 1.3 + 6, V(), 6); });
+    bus.on('floorCrush', (e) => { this.shake(e.p, e.size * 1.3 + 14, 1.2 + e.speed * 0.08); this.rock(e.p, e.size * 1.2 + 12, 0.5 + e.speed * 0.05); this.gust(e.p, e.size * 1.3 + 6, V(), 6); this.beside(e.p, e.size, e.speed); });
     bus.on('explosion', (e) => { this.shake(e.p, e.r * 3 + 6, 2 + e.r * 0.3); this.rock(e.p, e.r * 2.6 + 4, 1.4, e.r * 1.5); this.gust(e.p, e.r * 2.5 + 4, V(), 9); });
     bus.on('snap', (e) => this.snapped(e.p, e.name, e.dir, e.energy));
+  }
+  private calm = 0;
+  /** What stands next to a falling building feels it: the air it squeezes out and the blow through the ground throw light things, push cars and break what is not firmly rooted; the walls across the street crack. */
+  private beside(p: Vector3, size: number, speed: number) {
+    if (speed < 3 || this.calm > 0) return; this.calm = 0.16; const { g } = this, k = clamp(speed / 16, 0.2, 1.3), low = p.y - g.ground.heightAt(p.x, p.z) < 8;
+    if (low) g.props.blast(p, size * 0.55 + 7, 2.2 + 5 * k, false); g.destruct.jar(p, size * 0.5 + 9, 0.35 + 0.4 * k); g.destruct.shatterGlass(p, size * 0.5 + 8, g.perf.tier ? 6 : 3);
   }
   private low(p: Vector3) { return Math.abs(p.y - this.g.ground.heightAt(p.x, p.z)) < 0.7; }
   private matAt(p: Vector3): Mat { return SOFT[this.g.ground.layerAt(p.x, p.z)] ?? 'asphalt'; }
@@ -156,7 +162,7 @@ export class WorldReaction {
   }
 
   // ------------------------------------------------------------------ frame
-  update(dt: number) {
+  update(dt: number) { this.calm -= dt;
     const { g } = this, p = g.player; this.shaken = Math.max(0, this.shaken - dt * 8);
     for (const [q, s] of this.sways) {
       if (q.gone || !q.anchored || q.held) { this.sways.delete(q); continue; }

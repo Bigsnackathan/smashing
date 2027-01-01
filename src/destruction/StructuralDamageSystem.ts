@@ -14,7 +14,7 @@ import { SIDES, Structure, type Extra, type Panel } from './Structure';
 interface Block { body: Body; slot: number; /** The roof and what stands on it. */ range: Range; s: Structure; w: number; h: number; d: number; hp: number; age: number; byPlayer: boolean; broken: boolean;
   /** Storeys by number, from the bottom of the section up. lo is the one being crushed, hi is one past the highest. */
   floors: Storey[]; lo: number; hi: number; col: Collider | null; /** The speed it arrived with, when the body itself has struck something. */ hit: Vector3 | null; next: number; /** Its velocity a frame ago. */ was: Vector3; still: number; /** On its side: every storey lands at once. */ flat: boolean; crushed: number; top: Extra['box'][];
-  /** The storey under load: drawn anew every frame. */ zone: Range | null; pressed: number; /** How far open each side of it still is, as a share of its height. */ open: number[]; /** What it stands on. */ under: any; /** Height of the rubble it has made so far. */ pile: number; /** Share of its strength left: falls while it only just stands. */ tired: number; /** Tonnes counted as each storey goes. */ tonnes: number; gable: boolean;
+  /** The storey under load: drawn anew every frame. */ zone: Range | null; /** The bays that have a place in it. */ held: Set<Bay>; pressed: number; /** How far open each side of it still is, as a share of its height. */ open: number[]; /** What it stands on. */ under: any; /** Height of the rubble it has made so far. */ pile: number; /** Share of its strength left: falls while it only just stands. */ tired: number; /** Tonnes counted as each storey goes. */ tonnes: number; gable: boolean;
   /** Set when only part of a floor tore off: its panels, relative to the body's starting point. */ parts?: Part[] }
 /** One wall bay of a storey in a falling section, in the space of the section. limit: how far the storey closes before this bay bursts. */
 interface Bay { p: Panel; o: Vector3; side: number; limit: number; out: number; gone: boolean }
@@ -298,11 +298,14 @@ export class StructuralDamageSystem {
     if (b.pressed !== b.lo) { // it has just become the lowest: what was torn lets go, the rest starts to carry
       b.pressed = b.lo; sm.free(st.range); st.range = null; sm.free(b.zone); const vel = V(lv.x, lv.y * 0.9, lv.z);
       for (const y of st.bays) if (y.p.shards) { y.gone = true; const f: Panel = { ...y.p, o: y.o.clone().applyQuaternion(this.bq).add(this.bc), u: y.p.u.clone().applyQuaternion(this.bq), v: y.p.v.clone().applyQuaternion(this.bq), n: y.p.n.clone().applyQuaternion(this.bq), state: 'fractured' }; for (const q of y.p.shards) g.destruct.spawnDebris(f, q, vel.clone().addScaledVector(f.n, 0.3 + Math.random() * 1.2)); }
-      const n = st.bays.reduce((a, y) => a + (y.gone ? 0 : 48), 12); g.destruct.makeRoom(n); b.zone = sm.begin(n); if (!b.zone) for (const y of st.bays) if (!y.gone) this.burst(b, y, lv); if (!b.zone) return;
-    } else if (!b.zone) return; else sm.reopen(b.zone.start, b.zone.count);
+      const n = st.bays.reduce((a, y) => a + (y.gone ? 0 : 48), 12); g.destruct.makeRoom(n); b.zone = sm.begin(n); if (b.zone) b.held = new Set(st.bays.filter((y) => !y.gone)); else for (const y of st.bays) if (!y.gone) this.burst(b, y, lv);
+    }
+    const of = (y: Bay) => { const { p } = y; return [this.gap(b, y.o.x, y.o.z), this.gap(b, y.o.x + p.u.x * p.w, y.o.z + p.u.z * p.w)]; };
+    for (const y of st.bays) if (!y.gone) { const [k0, k1] = of(y); if ((k0 + k1) / 2 < y.limit || b.tired < 0.25) this.burst(b, y, lv); } // first, because what flies off is drawn into the same store
+    if (!b.zone) return; sm.reopen(b.zone.start, b.zone.count);
     for (const y of st.bays) {
-      if (y.p.shards) continue; const { p } = y, X0 = y.o.x, Z0 = y.o.z, X1 = X0 + p.u.x * p.w, Z1 = Z0 + p.u.z * p.w, k0 = this.gap(b, X0, Z0), k1 = this.gap(b, X1, Z1), k = (k0 + k1) / 2;
-      if (!y.gone && (k < y.limit || b.tired < 0.25)) { this.burst(b, y, lv); } if (y.gone) { for (let i = 0; i < 48; i++) sm.vert(0, 0, 0, 0, 1, 0, 0, 0, p.layer, sp.tint, 0, b.slot); continue; }
+      if (!b.held.has(y)) continue; const { p } = y, X0 = y.o.x, Z0 = y.o.z, X1 = X0 + p.u.x * p.w, Z1 = Z0 + p.u.z * p.w, [k0, k1] = of(y), k = (k0 + k1) / 2;
+      if (y.gone) { for (let i = 0; i < 48; i++) sm.vert(0, 0, 0, 0, 1, 0, 0, 0, p.layer, sp.tint, 0, b.slot); continue; }
       const f0 = 0.5 * fh * Math.sqrt(1 - k0 * k0) * y.out, f1 = 0.5 * fh * Math.sqrt(1 - k1 * k1) * y.out, P = this.fold, w = b.slot | (Math.max(p.wound, k < 0.97 ? 3 : 2) << 11), N = p.n;
       for (let j = 0; j < 3; j++) { const t = j / 2, o0 = (j === 1 ? f0 : j === 0 ? f0 * 0.3 : 0), o1 = (j === 1 ? f1 : j === 0 ? f1 * 0.3 : 0); P[j].set(X0 + N.x * o0, head - fh * k0 * (1 - t), Z0 + N.z * o0); P[j + 3].set(X1 + N.x * o1, head - fh * k1 * (1 - t), Z1 + N.z * o1); }
       for (let j = 0; j < 2; j++) { // outside, inside and the two broken edges of each half
@@ -431,7 +434,7 @@ export class StructuralDamageSystem {
   }
 }
 const UP = V(0, 1, 0), DOWN = V(0, -1, 0);
-const CALM = { zone: null as Range | null, pressed: -1, under: null as any, pile: 0, tired: 1, tonnes: 0, gable: false };
+const CALM = { zone: null as Range | null, held: new Set<Bay>(), pressed: -1, under: null as any, pile: 0, tired: 1, tonnes: 0, gable: false };
 /** What a wall still carries when the storey has closed to k of its height, in multiples of the weight it was built for: firm at first, then it has folded. */
 const crushing = (k: number) => (k > 0.93 ? 1.9 : k > 0.72 ? 0.42 + ((k - 0.72) / 0.21) * 1.48 : k > 0.3 ? 0.42 : 0.42 + (0.3 - k) * 2);
 
