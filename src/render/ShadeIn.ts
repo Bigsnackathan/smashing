@@ -1,11 +1,11 @@
 import { MeshDepthMaterial, Vector3 } from 'three';
 
 const eye = { value: new Vector3() }, far = { value: 36 };
-/** Told once a frame where the player stands and from how far away a thing is drawn in its simple form, which throws no shadow. */
-export const shadeFrom = (p: Vector3, d: number) => { eye.value.copy(p); far.value = d; };
+/** Told once a frame where the player stands and from how far away a thing is drawn in its simple form, which throws no shadow. The point measured from trails behind him: near forms are handed out a few at a time and come late in fast flight, and their shadows have to begin from nothing then too. */
+export const shadeFrom = (p: Vector3, d: number) => { const e = eye.value; if (e.distanceToSquared(p) > 3600) e.copy(p); else e.lerp(p, 0.035); far.value = d; };
 /**
  * Shadows of trees and cars, which only their near form throws. A whole dark shape used to jump onto the ground when one of them came near.
- * Now it grows denser over the last quarter of the way: a fixed pattern of dots, as coarse as the shadow's own grid, which its soft edges blur into a half shade.
+ * Now it grows denser over the last quarter of the way: every second or fourth dot of the shadow's own grid, so fine a pattern that its soft edges blur it into a half shade.
  */
 export const shadeIn = new MeshDepthMaterial();
 shadeIn.onBeforeCompile = (s) => {
@@ -17,5 +17,5 @@ shadeIn.onBeforeCompile = (s) => {
       vIn = 1.0;
     #endif`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vIn;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-    if (vIn < 1.0) { ivec2 b = ivec2(gl_FragCoord.xy) & 3; int k = b.x ^ b.y; if (vIn < (float((k & 1) * 8 + (b.x & 1) * 4 + (k >> 1) * 2 + (b.x >> 1)) + 0.5) / 16.0) discard; }`);
+    if (vIn < 1.0) { ivec2 b = ivec2(gl_FragCoord.xy) & 1; if (vIn < (float((b.x ^ b.y) * 2 + b.x) + 0.5) / 4.0) discard; }`);
 };
