@@ -7,10 +7,10 @@ const local = ['/opt/pw-browsers/chromium-1243/chrome-linux64/chrome', '/usr/bin
 export const OUT = new URL('./out/', import.meta.url).pathname; mkdirSync(OUT, { recursive: true });
 
 /** Opens the game with its render loop stopped; frames advance only when a test asks. */
-export async function open({ query = '', vr = false, width = 960, height = 540, dev = null, guest = null } = {}) {
+export async function open({ query = '', vr = false, width = 960, height = 540, dev = null, guest = null, args = [] } = {}) {
   const server = dev ? null : await preview({ preview: { port: 4173 + Math.floor(Math.random() * 500), host: '127.0.0.1' }, logLevel: 'error' });
   const url = dev ?? server.resolvedUrls.local[0];
-  const browser = guest ?? await chromium.launch({ executablePath: process.env.CHROME ?? local, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+  const browser = guest ?? await chromium.launch({ executablePath: process.env.CHROME ?? local, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns', ...args] });
   const page = await browser.newPage({ viewport: { width, height } });
   const errors = []; page.on('pageerror', (e) => errors.push(String(e.stack ?? e))); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   if (vr) { await page.addInitScript(readFileSync(new URL('../../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8')); await page.addInitScript(() => { const X = window.IWER ?? globalThis.IWER; const d = new X.XRDevice(X.metaQuest3); d.installRuntime({ forceInstall: true }); window.xrDevice = d; }); }
