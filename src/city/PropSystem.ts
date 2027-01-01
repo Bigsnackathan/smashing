@@ -334,13 +334,13 @@ export class PropSystem {
   /** Grows a kind's bounds to hold p. They shrink again at the next refresh. */
   private bound(m: InstancedMesh, p: Prop) { const b = m.boundingSphere; if (!b) return; if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere!; b.radius = Math.max(b.radius, b.center.distanceTo(p.pos) + (s.radius + s.center.length()) * (p.size ?? 1) + Math.abs(p.type.cy)); }
   /** Shows a new colour. */
-  repaint(p: Prop) { const e = this.meshes[p.lod], m = p.unique ?? (e && e.list[p.slot] === p ? e.mesh : null); if (m) { m.setColorAt(p.unique ? 0 : p.slot, p.color); m.instanceColor!.needsUpdate = true; } }
+  repaint(p: Prop) { const e = this.meshes[p.lod], m = p.unique ?? (e && e.list[p.slot] === p ? e.mesh : null); if (m) { m.setColorAt(p.unique ? 0 : p.slot, p.color); touch(m.instanceColor!, p.unique ? 0 : p.slot); } }
   /** Pushes a prop's transform to its instance. */
   sync(p: Prop) {
     this.matrix(p, this.m);
     if (p.unique) { const u = p.unique, g = p.type.geo.boundingSphere!, b = u.boundingSphere!; u.setMatrixAt(0, this.m); u.instanceMatrix.needsUpdate = true; b.center.copy(p.pos); b.radius = (g.radius * 1.1 + g.center.length() + 0.7) * (p.size ?? 1) + Math.abs(p.type.cy); return; }
     const e = this.meshes[p.lod];
-    if (e && p.slot >= 0 && e.list[p.slot] === p) { e.mesh.setMatrixAt(p.slot, this.m); e.moved = true; this.bound(e.mesh, p); e.mesh.instanceMatrix.needsUpdate = true; }
+    if (e && p.slot >= 0 && e.list[p.slot] === p) { e.mesh.setMatrixAt(p.slot, this.m); e.moved = true; this.bound(e.mesh, p); touch(e.mesh.instanceMatrix, p.slot); }
   }
   /** Props that have appeared since the last frame. */
   private fresh: Prop[] = [];
@@ -351,7 +351,7 @@ export class PropSystem {
     const d2 = (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2, n = this.look(p, d2, lod); if (d2 < 48 * 48 && !p.body) this.wake(p);
     const was = this.meshes[p.lod], on = p.slot >= 0 && was?.list[p.slot] === p; if (on && (p.lod === n || !n)) return; // leaving is up to sweep()
     if (on) this.unshow(p); if (!n) return; let e = this.meshes[n]; const i = e ? e.list.length : 0; if (!e || i >= e.mesh.instanceMatrix.count) e = this.grow(n, p.type, n === p.name);
-    p.lod = n; p.slot = i; e.list.push(p); e.mesh.count = i + 1; e.moved = true; e.mesh.setColorAt(i, p.color); e.mesh.instanceColor!.needsUpdate = true; this.sync(p);
+    p.lod = n; p.slot = i; e.list.push(p); e.mesh.count = i + 1; e.moved = true; e.mesh.setColorAt(i, p.color); touch(e.mesh.instanceColor!, i); this.sync(p);
   }
   /** Room for more of one kind. In a headset knee-high things get a contact patch instead of a shadow (Contact). */
   private grow(n: string, t: PropType, near: boolean) {
@@ -378,12 +378,12 @@ export class PropSystem {
   }
   private swap(e: Drawn, i: number, j: number) {
     const p = e.list[i], q = e.list[j]; e.list[i] = q; q.slot = i; e.list[j] = p; p.slot = j;
-    for (const [a, n] of [[e.mesh.instanceMatrix, 16], [e.mesh.instanceColor!, 3]] as const) { const v = a.array; for (let c = 0; c < n; c++) { const t = v[i * n + c]; v[i * n + c] = v[j * n + c]; v[j * n + c] = t; } a.needsUpdate = true; }
+    for (const [a, n] of [[e.mesh.instanceMatrix, 16], [e.mesh.instanceColor!, 3]] as const) { const v = a.array; for (let c = 0; c < n; c++) { const t = v[i * n + c]; v[i * n + c] = v[j * n + c]; v[j * n + c] = t; } touch(a, i); touch(a, j); }
   }
   /** Takes one prop out of what is drawn: the last one of its kind moves into its place. */
   private unshow(p: Prop) {
     const e = this.meshes[p.lod], i = p.slot; p.slot = -1; if (!e || i < 0 || e.list[i] !== p) return; const q = e.list.pop()!, { instanceMatrix: m, instanceColor: k } = e.mesh, j = e.list.length; e.mesh.count = j; if (q === p) return;
-    e.list[i] = q; q.slot = i; m.array.copyWithin(i * 16, j * 16, j * 16 + 16); m.needsUpdate = true; k!.array.copyWithin(i * 3, j * 3, j * 3 + 3); k!.needsUpdate = true;
+    e.list[i] = q; q.slot = i; m.array.copyWithin(i * 16, j * 16, j * 16 + 16); touch(m, i); k!.array.copyWithin(i * 3, j * 3, j * 3 + 3); touch(k!, i);
   }
   /** The walk round the neighbourhood: where it was started from, and the square of cells it has got to. */
   private from = V(); private spot = 0; private kind = 0; private kinds: string[] = [];
@@ -444,6 +444,11 @@ export class PropSystem {
   }
 }
 const DOWN = { x: 0, y: -1, z: 0 };
+/** Notes that entry i has changed, so that only it is sent and not the whole kind. Many scattered ones are joined: a hundred small transfers cost more than one. */
+export function touch(a: BufferAttribute, i: number) {
+  const R = a.updateRanges, n = a.itemSize, from = i * n; a.needsUpdate = true; for (const q of R) if (from >= q.start && from + n <= q.start + q.count) return;
+  if (R.length > 15) { let lo = from, hi = from + n; for (const q of R) { lo = Math.min(lo, q.start); hi = Math.max(hi, q.start + q.count); } a.clearUpdateRanges(); a.addUpdateRange(lo, hi - lo); } else a.addUpdateRange(from, n);
+}
 /** More rounds for the solver wherever something heavy lies in the heap. With the usual three, a pile of cars that lands makes speed out of nothing: a car could jump up at 13 m/s. */
 const HEAVY = 5;
 /** Stands for being flattened by something enormous. */

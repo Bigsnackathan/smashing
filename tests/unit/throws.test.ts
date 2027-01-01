@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { clapPower, clapThrow } from '../../src/abilities/ThunderClap';
 import { heft } from '../../src/interaction/ObjectInteractionSystem';
+import { InstancedBufferAttribute } from 'three';
+import { touch } from '../../src/city/PropSystem';
 import { Rise } from '../../src/player/Walk';
 
 describe('what a thing weighs counts', () => {
@@ -13,4 +15,7 @@ describe('what a thing weighs counts', () => {
 });
 describe('the view in the headset', () => {
   it('follows a forced lift slowly and gets there', () => { const r = new Rise(), dt = 1 / 72; let was = r.update(0.5, 1, 1, dt), top = 0; expect(was).toBeLessThan(-0.48); for (let i = 0; i < 72 * 4; i++) { const o = r.update(0, 1, 1, dt); top = Math.max(top, (o - was) / dt); was = o; } expect(top).toBeLessThan(1.15); expect(was).toBeCloseTo(0, 2); });
+});
+describe('what is sent to the graphics card', () => {
+  it('is only what changed, in few pieces', () => { const a = new InstancedBufferAttribute(new Float32Array(16 * 1000), 16); touch(a, 5); touch(a, 5); touch(a, 900); expect(a.updateRanges).toEqual([{ start: 80, count: 16 }, { start: 14400, count: 16 }]); for (let i = 100; i < 300; i += 3) touch(a, i); expect(a.updateRanges.length).toBeLessThanOrEqual(16); for (const i of [5, 900, 100, 298]) expect(a.updateRanges.some((r) => r.start <= i * 16 && r.start + r.count >= i * 16 + 16)).toBe(true); });
 });
