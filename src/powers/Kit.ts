@@ -7,6 +7,10 @@ export interface Kit {
   readonly ownsSprint?: boolean;
   /** Lands lightly: no crater and no hole in the roof from an ordinary fall. */
   readonly soft?: boolean;
+  /** Runs past cars instead of into them. */
+  readonly through?: boolean;
+  /** Does not break through walls by running at them. */
+  readonly climbs?: boolean;
   /** Put on, or taken off for someone else. */
   become(on: boolean): void;
   /** Movement. True when it has set the velocity itself. */

@@ -10,6 +10,7 @@ import { KINDS } from '../combat/Npc';
 import { POWERS } from './Powers';
 import type { Kit } from './Kit';
 import { LineSystem } from './LineSystem';
+import { RushSystem } from './RushSystem';
 
 interface Shot { kind: 'fire' | 'seeker' | 'pulse' | 'missile'; p: Vector3; v: Vector3; age: number; k: number; mark: Npc | Prop | null; phase: number; goal?: Vector3 }
 export interface Carried { kind: 'prop' | 'shard' | 'npc'; ref: any; body: Body; mass: number; off: Vector3 }
@@ -27,10 +28,10 @@ export class PowerSystem {
   /** Loudness of the looping sounds, read by the audio system. */
   readonly loud = { flame: 0, arc: 0, hum: 0, jet: 0 };
   /** Heroes whose moves live in files of their own. */
-  readonly lines: LineSystem; private kits: Partial<Record<PowerType, Kit>>; get kit() { return this.kits[this.type]; }
+  readonly lines: LineSystem; readonly rushing: RushSystem; private kits: Partial<Record<PowerType, Kit>>; get kit() { return this.kits[this.type]; }
   haymaker = [0, 0]; private glide = V();
   constructor(private g: Game) {
-    this.fire = new FireSystem(g); this.lines = new LineSystem(g); this.kits = { amber: this.lines }; const u = () => ({ a: { value: 0 }, t: { value: 0 }, f: { value: 0 } });
+    this.fire = new FireSystem(g); this.lines = new LineSystem(g); this.rushing = new RushSystem(g); this.kits = { amber: this.lines, pink: this.rushing }; const u = () => ({ a: { value: 0 }, t: { value: 0 }, f: { value: 0 } });
     this.disc = new Mesh(new CircleGeometry(1, 40), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: u(), vertexShader: 'varying vec2 p; void main(){ p = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: `uniform float a,t,f; varying vec2 p; ${HEX} void main(){ float r = length(p), e = smoothstep(0.42,0.5,hex(p)), rim = smoothstep(0.86,0.97,r), w = 0.5+0.5*sin(r*18.0-t*7.0), an = atan(p.y,p.x), ring = smoothstep(0.03,0.0,abs(r-0.66))*step(0.0,sin(an*9.0+t*2.0)); float k = (0.035+e*(0.12+0.16*w)+rim*0.42+ring*0.3+f*0.6)*a; gl_FragColor = HDR ? vec4(mix(vec3(0.3,0.06,1.0),vec3(0.85,0.55,1.0),clamp(rim+f,0.0,1.0))*(k*0.6+k*k*5.0), 1.0) : vec4(mix(vec3(0.55,0.25,1.0),vec3(0.95,0.8,1.0),clamp(rim+f,0.0,1.0))*k, k); }` }));
     this.dome = new Mesh(new IcosahedronGeometry(1, 4), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: u(), vertexShader: 'varying vec3 n,e,q; void main(){ q = position; vec4 w = modelMatrix*vec4(position,1.0); n = normalize(position); e = normalize(cameraPosition-w.xyz); gl_Position = projectionMatrix*viewMatrix*w; }', fragmentShader: `uniform float a,t; varying vec3 n,e,q; ${HEX} void main(){ float rim = pow(1.0-abs(dot(n,e)),2.0), h = smoothstep(0.42,0.5,hex(vec2(atan(q.z,q.x)*1.4,q.y*1.8))); float k = (rim*0.8+h*0.35)*a; gl_FragColor = HDR ? vec4(vec3(0.42,0.14,1.0)*(k*0.5+k*k*3.0), 1.0) : vec4(vec3(0.72,0.45,1.0)*k,k); }` }));
     for (const m of [this.disc, this.dome]) { m.visible = false; m.frustumCulled = false; m.renderOrder = 6; g.render.scene.add(m); }

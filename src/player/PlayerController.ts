@@ -129,7 +129,7 @@ export class PlayerController {
     this.g.speed.smashThrough(dt);
     const f = this.follow; this.lean.ask(step.x, step.z, vr ? s.radius * 0.45 : 0, Math.hypot(this.vel.x, this.vel.z) > 0.3, raw, f);
     const want = V(this.vel.x * dt + f.x, (this.climbing ? 0 : vy0 + this.vel.y) * 0.5 * dt, this.vel.z * dt + f.z).add(this.g.interact.climbDelta); // half way between old and new speed, so a leap is as high at 72 frames as at 120
-    const all = G.STATIC | G.BLOCK | (s.power < 1.5 ? G.PROP : 0), solid = this.jam < 1 ? all : all & ~G.PROP;
+    const all = G.STATIC | G.BLOCK | (s.power < 1.5 && !this.g.powers.kit?.through ? G.PROP : 0), solid = this.jam < 1 ? all : all & ~G.PROP;
     this.kcc.computeColliderMovement(this.col, want, undefined, query(solid), (c) => !this.g.interact.isHeld(c));
     const got = V().copy(this.kcc.computedMovement() as Vector3), was = this.grounded, vy = this.vel.y;
     this.grounded = this.kcc.computedGrounded() && this.vel.y <= 0.5;

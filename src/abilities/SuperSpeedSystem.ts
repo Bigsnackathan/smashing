@@ -37,6 +37,7 @@ export class SuperSpeedSystem {
     const d = p.vel.clone().divideScalar(v), c = p.pos.clone().setY(p.pos.y + s.height * 0.55), r = s.radius * 1.1;
     const h = phys.sweep(c, d, r, v * dt + 0.8, G.STATIC | G.PROP);
     if (!h || !h.owner) return;
+    if (this.g.powers.kit?.climbs && h.owner.type !== 'prop') return;
     if (h.owner.type === 'structure') {
       if (Math.abs(h.n.y) > 0.7 && !(d.y > 0.5)) return; // floors and roofs are the landing system's job
       const st = h.owner.ref as Structure, e = 0.5 * s.mass * v * v * (1 + s.power * 2);
