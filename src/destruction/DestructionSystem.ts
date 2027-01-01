@@ -384,7 +384,12 @@ export class DestructionSystem {
   }
   /** Breaks panes that nobody sees until the browser has compiled the breaking: the first punch must not pay for that. */
   warm() { const r = new Rng(3), w = Object.values(WINDOWS)[0]; for (let i = 0; i < 40; i++) for (const s of fracture(4, 3, i % 2 && w ? w : NONE, 2, 1.5, 0.9, r, 0.75)) breakPoly(s, r, 2); }
+  /** Pieces that have come down on a heap while it is still growing ride up with it, so it never swallows them. */
+  private riding: { o: LoosePiece<LooseRef>; up: number }[] = [];
+  private ride() { for (let i = this.riding.length - 1; i >= 0; i--) { const { o, up } = this.riding[i]; o.p.y = Math.max(o.p.y, this.g.ground.heightAt(o.p.x, o.p.z) + up); this.g.shards.setBody(o.ref.slot, o.p, o.q); if (!this.grows(o.p)) { this.riding.splice(i, 1); this.rest(o); } } }
+  private grows(p: { x: number; y: number; z: number }) { return this.g.ground.rising.some((m) => Math.hypot(m.x - p.x, m.z - p.z) < m.r * 1.15 && p.y < m.y + m.h + 1); }
   private rest(o: LoosePiece<LooseRef>) {
+    if (o.ref.slot && this.grows(o.p)) { this.riding.push({ o, up: Math.max(o.half * 0.5, o.p.y - this.g.ground.heightAt(o.p.x, o.p.z)) }); return; }
     const own = o.on?.type, low = this.g.ground.heightAt(o.p.x, o.p.z);
     if (own !== 'structure' && own !== 'landmark' && o.p.y < low + o.half * 0.4 && low - o.p.y < 7) o.p.y = low + o.half * 0.5; // never under the street
     else if (o.ref.slot && o.p.y > low + 1.2) { // what it was about to land on may have gone while it fell
@@ -694,7 +699,7 @@ export class DestructionSystem {
   }
 
   update(dt: number) {
-    this.born = this.flung = this.burst = 0; this.pelts = this.g.perf.tier ? 6 : 3; this.hitBudget = this.g.perf.tier ? 5 : 2; if (dt > 0) { this.crackOn(dt); this.spreadOut(dt); this.advance(dt); this.popGlass(dt); } for (const s of this.edges) { this.edges.delete(s); if (s.active) this.trimEdges(s); if (!this.g.perf.tier) break; }
+    this.born = this.flung = this.burst = 0; this.pelts = this.g.perf.tier ? 6 : 3; this.hitBudget = this.g.perf.tier ? 5 : 2; if (this.riding.length) this.ride(); if (dt > 0) { this.crackOn(dt); this.spreadOut(dt); this.advance(dt); this.popGlass(dt); } for (const s of this.edges) { this.edges.delete(s); if (s.active) this.trimEdges(s); if (!this.g.perf.tier) break; }
     for (const w of this.waiting.splice(0, this.g.perf.tier ? 200 : 70)) this.fling(...w); if (dt > 0) { this.loose.step(dt, this.g.phys.gravity); for (const o of this.loose.pieces) this.g.shards.setBody(o.ref.slot, o.p, o.q); } { let n = this.g.perf.tier ? 5 : 2; for (const d of this.toSplit) { if (n-- <= 0) break; this.toSplit.delete(d); this.splitDebris(d); } if (this.toSplit.size > 30) this.toSplit.clear(); }
     for (let i = this.lifted.length - 1; i >= 0; i--) { const q = this.lifted[i]; q.t -= dt; const on = this.debris.includes(q.d); if (on && Math.random() < dt * 6) { const t = q.d.body.translation(); this.g.glow.mote(V(t.x, t.y, t.z), V(0, 0.4, 0), 0.5, 0.05, 0.4, 0xe2c2ff, 0x5a1fc0, 0, 0); } if (q.t <= 0 || !on) { if (on) q.d.body.setGravityScale(1, true); this.lifted.splice(i, 1); } }
     { const d = this.debris[(this.watch = (this.watch + 1) % (this.debris.length || 1))]; if (d && !d.held && this.g.phys.hangs(d.body, d.size * 0.6 + 0.35)) d.body.wakeUp(); }

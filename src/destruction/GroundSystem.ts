@@ -295,7 +295,7 @@ export class GroundSystem {
   private unbury(m: Mound) {
     for (const n of this.g.combat.npcs) { if (n.ragdoll || n.down) continue; const x = n.pos.x - m.x, z = n.pos.z - m.z, l = Math.hypot(x, z); if (l > m.r || Math.abs(n.pos.y - m.y) > m.h) continue; const out = l > 0.1 ? 3 / l : 0; this.g.combat.knock(n, V(x * out, 2.5, z * out)); }
   }
-  private rising: Mound[] = [];
+  readonly rising: Mound[] = [];
   /** Heaps come up at walking pace and slow down at the end, so that nothing on top of them hops. */
   private rise(dt: number) {
     const { phys } = this.g; if (dt > 1e-5) for (let i = this.rising.length - 1; i >= 0; i--) {
