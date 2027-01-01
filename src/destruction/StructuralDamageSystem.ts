@@ -312,7 +312,7 @@ export class StructuralDamageSystem {
       for (let j = 0; j < 3; j++) { const t = j / 2, o0 = (j === 1 ? f0 : j === 0 ? f0 * 0.3 : 0), o1 = (j === 1 ? f1 : j === 0 ? f1 * 0.3 : 0); P[j].set(X0 + N.x * o0, head - fh * k0 * (1 - t), Z0 + N.z * o0); P[j + 3].set(X1 + N.x * o1, head - fh * k1 * (1 - t), Z1 + N.z * o1); }
       for (let j = 0; j < 2; j++) { // outside, inside and the two broken edges of each half
         const A = P[j], B = P[j + 3], C = P[j + 1], U = this.e0.subVectors(B, A), H = this.e1.subVectors(C, A), M = this.e2.crossVectors(U, H).normalize(), T = this.e3.copy(M).multiplyScalar(-p.t), v0 = (j * p.uvh) / 2;
-        sm.quad(A, U, H, M, [0, v0, p.uvw, v0 + p.uvh / 2], p.layer, sp.tint, p.rnd, w, 0); const I = this.e4.copy(A).add(T), nn = this.e5.copy(M).negate(); sm.quad(I, H, U, nn, [0, 0, p.h / 8, p.w / 4], p.inner, [0.8, 0.8, 0.8], 0, b.slot);
+        sm.quad(A, U, H, M, [0, v0, p.uvw, v0 + p.uvh / 2], p.layer, sp.tint, p.rnd, w, p.state === 'intact' && k > 0.97 ? 1 : 0); const I = this.e4.copy(A).add(T), nn = this.e5.copy(M).negate(); sm.quad(I, H, U, nn, [0, 0, p.h / 8, p.w / 4], p.inner, [0.8, 0.8, 0.8], 0, b.slot);
         const un = this.e6.copy(U).normalize().negate(); sm.quad(I, this.e7.copy(T).negate(), H, un, [0, 0, 0.1, 0.7], L.RUBBLE, [0.9, 0.9, 0.9], 0, b.slot); sm.quad(this.e8.copy(B), T, this.e9.subVectors(P[j + 4], B), un.negate(), [0, 0, 0.1, 0.7], L.RUBBLE, [0.9, 0.9, 0.9], 0, b.slot);
       }
     }
