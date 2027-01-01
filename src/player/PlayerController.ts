@@ -150,7 +150,8 @@ export class PlayerController {
         const y = this.g.ground.heightAt(this.pos.x + got.x, this.pos.z + got.z) + 0.03; if (this.pos.y + got.y < y && this.pos.y > y - 1) got.y = y - this.pos.y;
       }
     }
-    const y0 = this.pos.y, w0 = this.warps; this.pos.x += got.x; this.pos.y += got.y; this.pos.z += got.z; const y1 = this.pos.y;
+    const y0 = this.pos.y, w0 = this.warps; // Over broken ground the controller climbs more than a metre in one frame. He goes up first, a bit each frame, and forward once he is high enough
+    const most = 0.22 + 0.035 * S + Math.hypot(got.x, got.z) * 1.2, climb = was && this.grounded && !own && got.y > most; if (climb) this.pos.y += most; else { this.pos.x += got.x; this.pos.y += got.y; this.pos.z += got.z; } const y1 = this.pos.y;
     this.free(all, raw, (wl > 0.4 * raw || this.wish.lengthSq() > 0.09) && Math.hypot(got.x, got.z) < Math.max(wl * 0.1, 1e-4)); // held still, his speed never builds up, so what counts is that he wants to walk
     let lifted = this.pos.y - y1; const back = this.lean.settle(f.x, f.z, want.x - got.x, want.z - got.z, s.radius * 0.8), fx = f.x * (1 - back), fz = f.z * (1 - back);
     if (dt > 0 && !this.climbing) { // what stopped the stick slows you down, what stopped your own step does not
@@ -190,7 +191,7 @@ export class PlayerController {
     // Rig: the head stays above the capsule, scale grows from the feet
     rig.scale.setScalar(S); rig.quaternion.copy(this.yq);
     this.tmp.set(this.headLocal.x, 0, this.headLocal.z).multiplyScalar(S).applyQuaternion(this.yq);
-    if (was && this.grounded && !own) lifted += Math.max(0, got.y - 0.3 * S - Math.hypot(got.x, got.z) * 1.2); // a step up broken ground, higher than knees can take and steeper than any slope he runs up
+    if (climb) lifted += most; // higher than knees can take
     const same = this.warps === w0, knee = vr ? this.knees.update(this.pos.y - y0 - lifted, was && this.grounded && !own && same, 0.3 * S, raw) + this.rise.update(same ? lifted : 0, s.height * 0.5, S, raw) : 0;
     rig.position.set(this.pos.x + this.lean.x - this.tmp.x, this.pos.y + s.lift * S + knee, this.pos.z + this.lean.z - this.tmp.z);
     if (!vr) {
@@ -260,7 +261,7 @@ export class PlayerController {
       this.away.x += n.x * d; this.away.y += n.y * d; this.away.z += n.z * d;
     }
     this.jam = wedged && blocked ? this.jam + raw : this.jam >= 1 && wedged ? this.jam : 0; // pinned under a wreck: after a second he works his way out from under it
-    const l = this.away.length(); if (l < 0.03) return; this.away.multiplyScalar(Math.min(l, 0.05 + 7 * raw) / l); this.pos.add(this.away); // quick, but seen as a shove and not as a jump
+    const l = this.away.length(); if (l < 0.03) return; this.away.multiplyScalar(Math.min(l, 0.05 + 7 * raw, 0.25) / l); this.pos.add(this.away); // quick, but seen as a shove and not as a jump
   }
   /** The ground can rise under him or a tile can come late. Whatever happened, he comes back up at once. */
   private surface(raw: number) {
