@@ -67,12 +67,12 @@ export class Coop {
     const { g } = this; this.deaf = true;
     if (m.t === 'hello') {
       if (m.v !== PROTOCOL) { this.link.close(); return; } this.met = true; this.apart = false; g.bus.emit('toast', { text: 'YOUR FRIEND IS HERE', sub: 'You share one city now' }); this.skyT = 0;
-      this.deaf = false; this.ruins.all(); this.things.all(); this.link.say({ t: 'holes', l: g.ground.craters.slice(-260).map((c) => [r2(c.x), r2(c.z), r2(c.r), r2(c.d)]) }); this.link.say({ t: 'fallen', l: g.landmarks.list.flatMap((p, i) => (p.gone && p.hp <= 0 ? [i] : [])) }); this.onState(); return;
+      this.deaf = false; this.ruins.all(); this.things.all(); { const P = g.player.pos, l = [...g.ground.craters].sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)); for (let i = 0; i < l.length; i += 250) this.link.say({ t: 'holes', l: l.slice(i, i + 250).map((c) => [r2(c.x), r2(c.z), r2(c.r), r2(c.d)]) }); } this.link.say({ t: 'fallen', l: g.landmarks.list.flatMap((p, i) => (p.gone && p.hp <= 0 ? [i] : [])) }); this.onState(); return;
     } if (!this.met) return;
     if (m.t === 'ruin') { if (m.old) this.todo.push(() => this.ruins.hear(m as Ruin)); else this.ruins.hear(m as Ruin); }
     else if (m.t === 'fall') this.ruins.fall(m.id, m.f, V(...(m.l as [number, number, number])));
     else if (m.t === 'hole') g.ground.crater(V(...(m.p as [number, number, number])), m.r, m.d, m.a);
-    else if (m.t === 'holes') for (const [x, z, r, d] of m.l) this.todo.push(() => { const p = V(x, 0, z); p.y = g.ground.heightAt(x, z); if (!g.ground.craters.some((c) => Math.hypot(c.x - x, c.z - z) < 0.6)) g.ground.crater(p, r, d, true); });
+    else if (m.t === 'holes') for (const [x, z, r, d] of m.l) this.todo.push(() => g.ground.share(x, z, r, d));
     else if (m.t === 'fallen') for (const i of m.l) this.todo.push(() => { const p = g.landmarks.list[i]; if (p && !p.gone) { p.hp = 0; g.landmarks.release(p, false, V(), true); } });
     else if (m.t === 'piece') { const p = g.landmarks.list[m.i]; if (p && !p.gone) { p.hp = 0; g.landmarks.release(p, false, V(...(m.d as [number, number, number]))); } }
     else if (m.t === 'hurt') { this.deaf = false; g.player.hurt(m.a, V(...(m.d as [number, number, number]))); }

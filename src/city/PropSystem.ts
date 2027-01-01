@@ -1,11 +1,12 @@
 import { BufferAttribute, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, Sphere } from 'three';
 import { uPass } from '../render/Film';
 import type { Game } from '../core/Game';
-import { UP, V, clamp } from '../core/util';
+import { UP, V, clamp, type Mat } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
 import { L } from '../render/TextureLab';
 import type { PropSpawn } from './CityGenerator';
 import { nameTag } from '../net/Things';
+import { MATERIALS } from 'physx-1';
 import { PAINTS, dent, makePropTypes, propMaterial, type Dent, type PropType, type WheelSpot } from './PropModels';
 
 export interface Prop {
@@ -22,6 +23,8 @@ export interface Prop {
   lost: number; alarm: number;
   /** In a game with a friend: its number on both sides, whether the friend's side moves it (1, or 2 when somebody drives it), and whether it has ever been moved. */
   net: number; ghost: number; stirred: boolean;
+  /** A part that has just come off: what it came off, and until when the two do not hurt each other. */
+  off?: Prop; offTill?: number;
 }
 /** Everything of one kind that is drawn. moved: its bounds may be too wide by now. */
 interface Drawn { mesh: InstancedMesh; list: Prop[]; moved: boolean; /** How many at the front of the list the eyes can see. */ seen: number }
@@ -87,7 +90,7 @@ export class PropSystem {
   wake(p: Prop): Body {
     if (p.body) return p.body;
     const { phys } = this.g, t = p.type;
-    const d = p.anchored ? RAPIER.RigidBodyDesc.fixed() : p.driven ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.08).setAngularDamping(0.5).setCcdEnabled(t.mass < 9000);
+    const d = p.anchored ? RAPIER.RigidBodyDesc.fixed() : p.driven ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.08).setAngularDamping(0.5).setCcdEnabled(t.mass < 9000).setAdditionalSolverIterations(t.mass > 300 ? HEAVY : 0);
     const b = phys.world.createRigidBody(d.setTranslation(p.pos.x, p.pos.y, p.pos.z).setRotation(p.quat));
     const [x, y, z] = t.half;
     // half and cy describe the bodywork of a car: its box has to reach down to where the tyres stand, or the wheels sink into the road
@@ -133,7 +136,7 @@ export class PropSystem {
     const drove = p.driven && p.ghost !== 1 && !!t.far && p.armor <= 0; const b = this.loosen(p, dir, energy); if (drove && energy > 4000) this.bail(p);
     this.g.bus.emit(t.vehicle ? 'vehicleHit' : 'impact', { p: at.clone(), energy, material: t.mat, byPlayer } as any);
     if (push && !p.held) {
-      const dv = Math.min(42, Math.sqrt((2 * energy) / t.mass) * 0.8), j = dir.clone().multiplyScalar(dv * t.mass); j.y += dv * t.mass * 0.22;
+      const dv = Math.min(42, Math.sqrt((2 * energy) / t.mass) * 0.82), j = dir.clone(); j.y += 0.22; j.setLength(dv * t.mass); // the lift is part of the blow, not on top of it
       b.applyImpulseAtPoint(j, at.clone().lerp(p.pos, 0.55), true);
       if (byPlayer) { p.thrownByPlayer = true; if (!p.thrownAt) p.thrownAt = p.pos.clone(); }
     }
@@ -152,12 +155,13 @@ export class PropSystem {
   private wear(p: Prop, at: Vector3, dir: Vector3, energy: number) {
     const spots = p.type.geo.userData.wheels as WheelSpot[] | undefined; if (!spots || energy < 9000) return; const off = V(0, -p.type.cy, 0), out = (l: Vector3) => l.add(off).applyQuaternion(p.quat).add(p.pos), hard = energy / p.type.mass;
     if (!(p.lost & 16)) { p.lost |= 16; this.g.fx.glass(p.pos.clone().setY(p.pos.y + p.type.half[1] * 0.5), V(1, 0, 0), UP, dir, 1.6, 0.6); }
-    const throwOff = (name: string, l: Vector3, k: number) => { const w = out(l), q = this.spawn(name, w.x, w.y, w.z); this.scrap(q); q.color.copy(p.color); q.quat.copy(p.quat); const b = this.wake(q); b.wakeUp(); const v = w.clone().sub(p.pos).setY(0).normalize().multiplyScalar(3 + k).addScaledVector(dir, 3 + Math.min(9, hard * 0.05)); b.setLinvel({ x: v.x, y: 3 + Math.random() * 4, z: v.z }, true); b.setAngvel({ x: Math.random() * 12 - 6, y: Math.random() * 12 - 6, z: Math.random() * 12 - 6 }, true); };
+    const cv = p.body?.linvel(), cw = p.body?.angvel(), spin = cw ? V(cw.x, cw.y, cw.z) : V(), run = cv ? V(cv.x, cv.y, cv.z) : V();
+    const throwOff = (name: string, l: Vector3, k: number) => { const w = out(l), q = this.spawn(name, w.x, w.y, w.z); this.scrap(q); q.off = p; q.offTill = this.time + 0.6; q.color.copy(p.color); q.quat.copy(p.quat); const b = this.wake(q); b.wakeUp(); const v = w.clone().sub(p.pos).setY(0).normalize().multiplyScalar(3 + k).addScaledVector(dir, 3 + Math.min(9, hard * 0.05)); v.add(run).add(spin.clone().cross(w.clone().sub(p.pos))).clampLength(0, 60); b.setLinvel({ x: v.x, y: v.y + 3 + Math.random() * 4, z: v.z }, true); b.setAngvel({ x: Math.random() * 12 - 6, y: Math.random() * 12 - 6, z: Math.random() * 12 - 6 }, true); };
     const [hx, hy, hz] = p.type.half, side = V(1, 0, 0).applyQuaternion(p.quat).dot(at.clone().sub(p.pos)) > 0 ? 1 : -1;
-    if (hard > 22 && !(p.lost & 32) && hz < 3) { p.lost |= 32; throwOff('cardoor', V(side * (hx + 0.3), hy, 0), 2); }
-    if (hard > 60 && !(p.lost & 64) && hz < 3) { p.lost |= 64; throwOff('bonnet', V(0, p.type.cy + hy * 0.4, -hz * 0.7), 1); this.g.fx.dust(out(V(0, p.type.cy, -hz * 0.8)), 3, 1, V(0, 2, 0), 'metal', 0xe8e8e8, 0.5); }
+    if (hard > 22 && !(p.lost & 32) && hz < 3) { p.lost |= 32; throwOff('cardoor', V(side * (hx + 0.62), hy, 0), 2); }
+    if (hard > 60 && !(p.lost & 64) && hz < 3) { p.lost |= 64; throwOff('bonnet', V(0, p.type.cy + hy + 0.12, -hz * 0.7), 1); this.g.fx.dust(out(V(0, p.type.cy, -hz * 0.8)), 3, 1, V(0, 2, 0), 'metal', 0xe8e8e8, 0.5); }
     let n = hard > 320 ? 2 : hard > 90 ? 1 : 0;
-    for (const i of [0, 1, 2, 3].sort((a, b) => out(V(spots[a].x, spots[a].y, spots[a].z)).distanceToSquared(at) - out(V(spots[b].x, spots[b].y, spots[b].z)).distanceToSquared(at))) { if (n <= 0) break; if (p.lost & (1 << i)) continue; n--; p.lost |= 1 << i; const w = spots[i]; throwOff('tyre', V(w.x * 1.35, w.y, w.z), 4); }
+    for (const i of [0, 1, 2, 3].sort((a, b) => out(V(spots[a].x, spots[a].y, spots[a].z)).distanceToSquared(at) - out(V(spots[b].x, spots[b].y, spots[b].z)).distanceToSquared(at))) { if (n <= 0) break; if (p.lost & (1 << i)) continue; n--; p.lost |= 1 << i; const w = spots[i]; throwOff('tyre', V(Math.sign(w.x) * (hx + 0.38), w.y, w.z), 4); }
   }
   private inv = new Quaternion();
   /** Notes a dent. The bodywork is beaten out in update(), a few cars a frame: a clap can hit forty of them in one. */
@@ -232,6 +236,12 @@ export class PropSystem {
     this.g.combat.blast(at, r * 1.5, r * 1.6);
     const d = this.g.player.pos.distanceTo(at); if (d < r * 1.4) this.g.player.hurt((1 - d / (r * 1.4)) * 60, this.g.player.pos.clone().sub(at).normalize());
   }
+  /** Pushes a thing off at dv metres per second along dir, a little to one side of its middle so that it tumbles. What it weighs is the caller's business. */
+  shove(p: Prop, dir: Vector3, dv: number) {
+    if (p.gone || p.held || p.anchored || p.driven || (p.ghost && this.g.coop.things.rigid(p))) return; const b = this.loosen(p), m = p.type.mass, h = p.type.half;
+    b.applyImpulseAtPoint(dir.clone().multiplyScalar(dv * m), V((Math.random() - 0.5) * h[0] * 0.5, (Math.random() - 0.2) * h[1] * 0.6, (Math.random() - 0.5) * h[2] * 0.3).applyQuaternion(p.quat).add(p.pos), true);
+    p.thrownByPlayer = true; if (!p.thrownAt) p.thrownAt = p.pos.clone();
+  }
   /** Radial shove. Strong ones also break light objects off their footing. */
   blast(c: Vector3, r: number, dv: number, damage: boolean, skip?: Prop) {
     for (const p of this.near(c, r)) {
@@ -256,21 +266,25 @@ export class PropSystem {
     else if (p.type.mass < 700) { this.g.fx.chips(p.pos, V(0, 2, 0), 8, 0.12, p.type.mat); this.remove(p); }
   }
 
-  /** Collision events from the physics step. Energy comes from the velocity before the solver removed it. */
+  /**
+   * Collision events from the physics step. Physx-1 has measured how fast the two closed in on each other and how much energy
+   * was in that, from the masses that really took part: a crate does not hit a tank with the weight of the tank, and sliding along is no blow.
+   */
   contact(c: Contact) {
-    for (const [a, b, cb] of [[c.a, c.b, c.cb], [c.b, c.a, c.ca]] as const) {
+    if (c.a.type === 'prop' && c.b.type === 'prop') { this.clash(c, c.a.ref, c.b.ref); return; }
+    for (const [a, b] of [[c.a, c.b], [c.b, c.a]] as const) {
       if (a.type !== 'prop') continue;
       const p = a.ref as Prop;
-      if (p.gone || !p.body || (p.driven && b.type !== 'prop')) continue;
+      if (p.gone || !p.body || p.driven) continue;
       const v = this.g.phys.preVel.get(p.body.handle); if (!v) continue;
-      const ob = cb.parent(), ov = ob ? this.g.phys.preVel.get(ob.handle) : undefined, rel = ov ? v.clone().sub(ov) : v.clone(), sp = rel.length();
-      if (sp < (p.held ? 6 : 2.2)) continue; // a carried car is also a club
-      const e = 0.5 * p.type.mass * sp * sp, dir = rel.clone().divideScalar(sp);
-      const at = p.pos.clone().addScaledVector(dir, Math.min(p.type.half[0], p.type.half[2]) + 0.1);
+      const ob = (a === c.a ? c.cb : c.ca).parent(), ov = ob ? this.g.phys.preVel.get(ob.handle) : undefined, rel = ov ? v.clone().sub(ov) : v.clone(), run = rel.length(), sp = Math.min(c.speed, run * 1.5);
+      if (run < 0.5 || sp < (p.held ? 6 : 2.2)) continue; // a carried car is also a club
+      const e = 0.5 * p.type.mass * sp * sp, dir = rel.divideScalar(run); // what it hits does not give way, so all of it goes into the blow
+      const at = p.pos.clone().addScaledVector(dir, this.reach(p, dir) + 0.1);
       if (b.type === 'structure' || b.type === 'landmark') {
         if (e > 9000 && sp > 4 && Math.abs(dir.y) < 0.92) {
           const n = this.g.destruct.strike(at, dir, e * 1.6, p.thrownByPlayer, 0);
-          if (n && !p.held) p.body.setLinvel({ x: v.x * 0.45, y: v.y * 0.5, z: v.z * 0.45 }, true); // it went through
+          if (n && !p.held && !p.gone && p.body) { const k = this.through(p.type.mass, run, e * 1.6, (b.type === 'structure' ? b.ref.spec.material : b.ref.mat) as Mat); p.body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); } // it went through
         }
         if (this.time - p.lastHit > 0.15) { p.lastHit = this.time; this.hit(p, at, dir.clone().negate(), e * 0.35, p.thrownByPlayer, false); }
       } else if (b.type === 'ground') {
@@ -280,11 +294,32 @@ export class PropSystem {
           if (e > 300000 && p.pos.y - this.g.ground.heightAt(p.pos.x, p.pos.z) < 3) this.g.ground.crater(p.pos.clone(), 1.6, 0.2);
         }
         if (p.thrownAt && p.thrownByPlayer) { const d = Math.hypot(p.pos.x - p.thrownAt.x, p.pos.z - p.thrownAt.z); if (p.type.vehicle && d > 4) this.g.bus.emit('carTossed', { distance: d }); p.thrownAt = null; }
-      } else if (b.type === 'prop') {
-        const o = b.ref as Prop; if (o.type.limb && o.driven && !p.thrownByPlayer) continue; // what it kicks aside or sheds does not hurt it
-        if (e > 1500 && this.time - o.lastHit > 0.15) { o.lastHit = this.time; this.hit(o, at, dir, e * 0.5, p.thrownByPlayer, o.anchored || o.driven); this.hit(p, at, dir.clone().negate(), e * 0.25, p.thrownByPlayer, false); }
-      } else if (b.type === 'npc' && !(p.held && p.type.mass < 25)) this.g.combat.struck(b.ref, dir, clamp(sp * Math.min(1.6, p.type.mass / 60), 0, 30), at, p.thrownByPlayer);
+      } else if (b.type === 'npc' && !(p.held && p.type.mass < 25)) {
+        const up = !b.ref.down; this.g.combat.struck(b.ref, dir, clamp(run * Math.min(1.6, p.type.mass / 60), 0, 30), at, p.thrownByPlayer);
+        // Standing he was as firm as a rock to the solver. Knocked off his feet he only weighs what a person weighs
+        if (up && b.ref.down && !p.held && !p.gone && p.body) { const k = p.type.mass / (p.type.mass + 80 * b.ref.scale ** 3); p.body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); }
+      }
     }
+  }
+  /** Is the ground itself loaded here? A house may be, without the street it stands on. */
+  private grounded(x: number, y: number, z: number) { let on = false; this.g.phys.overlapSphere({ x, y, z }, 0.5, G.STATIC, (o) => { if (o.type === 'ground') on = true; }); return on; }
+  /** From the middle of a thing to its skin in this direction. A lorry that comes nose first strikes four metres ahead of its middle. */
+  private reach(p: Prop, dir: Vector3) { const d = dir.clone().applyQuaternion(this.inv.copy(p.quat).invert()), h = p.type.half; return Math.min(h[0] / Math.max(1e-3, Math.abs(d.x)), h[1] / Math.max(1e-3, Math.abs(d.y)), h[2] / Math.max(1e-3, Math.abs(d.z)), Math.hypot(h[0], h[1], h[2])); }
+  /** What is left of a thing's speed once it has gone through a wall: it paid for the breaking, and it had to shove the pieces out of its way. */
+  private through(mass: number, v: number, energy: number, mat: Mat) { const m = MATERIALS[mat] ?? MATERIALS.concrete, r = this.g.destruct.radiusFor(energy, mat), wall = Math.PI * r * r * 0.5 * 0.3 * m.density; return Math.sqrt(Math.max(0, 1 - (wall * m.toughness) / (0.5 * mass * v * v))) * (mass / (mass + wall * 0.12)); }
+  /** Two things meet. Both take the energy that was in the blow; what it does to them is up to how heavy and how tough each is. */
+  private clash(c: Contact, p: Prop, o: Prop) {
+    if (p.gone || o.gone || !p.body || !o.body || c.speed < (p.held || o.held ? 6 : 2.2)) return;
+    if ((p.off === o && this.time < p.offTill!) || (o.off === p && this.time < o.offTill!)) return; // a door flying off its own car
+    const a = this.g.phys.preVel.get(p.body.handle), b = this.g.phys.preVel.get(o.body.handle), rel = V(); if (a) rel.copy(a); if (b) rel.sub(b); const run = rel.length(); if (run < 0.5) return;
+    const dir = rel.divideScalar(run), e = c.energy * 1.2; if (e < 1500) return;
+    const fast = p.anchored ? o : o.anchored ? p : null, post = fast === p ? o : p, v = fast && !fast.anchored && !fast.driven && !fast.held ? (fast === p ? a : b)?.clone() : null;
+    for (const [q, by, d] of [[o, p, dir], [p, o, dir.clone().negate()]] as const) { // q is hurt by by, which comes from behind d
+      if (q.gone || (q.type.limb && q.driven && !by.thrownByPlayer) || this.time - q.lastHit <= 0.15) continue; q.lastHit = this.time; // what a machine kicks aside or sheds does not hurt it
+      this.hit(q, q.pos.clone().addScaledVector(d, -Math.min(q.type.half[0], q.type.half[2])), d, e, by.thrownByPlayer || q.thrownByPlayer, q.anchored || q.driven);
+    }
+    // To the solver a lamp post was part of the earth. It has come off, so it only cost him the speed it took along
+    if (v && !fast!.gone && fast!.body && (post.gone || !post.anchored)) { const k = fast!.type.mass / (fast!.type.mass + post.type.mass); fast!.body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); }
   }
 
   // ------------------------------------------------------------------ frame
@@ -297,13 +332,13 @@ export class PropSystem {
     p.type = { ...t, half: [t.half[0] * k, t.half[1] * k, t.half[2] * k], cy: t.cy * k, mass: Math.max(0.4, t.mass * k ** 3), hp: t.hp * k * k, anchor: 0 }; p.pos.y += up; const b = this.wake(p); b.setLinvel(was, true); b.wakeUp(); this.relocate(p); this.sync(p); if (held) { p.held = false; this.g.interact.forget(p); } this.g.coop?.things.sized(p);
   }
   /** Grows a kind's bounds to hold p. They shrink again at the next refresh. */
-  private bound(m: InstancedMesh, p: Prop) { const b = m.boundingSphere; if (!b) return; if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere!; b.radius = Math.max(b.radius, b.center.distanceTo(p.pos) + s.radius + s.center.length() + Math.abs(p.type.cy)); }
+  private bound(m: InstancedMesh, p: Prop) { const b = m.boundingSphere; if (!b) return; if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere!; b.radius = Math.max(b.radius, b.center.distanceTo(p.pos) + (s.radius + s.center.length()) * (p.size ?? 1) + Math.abs(p.type.cy)); }
   /** Shows a new colour. */
   repaint(p: Prop) { const e = this.meshes[p.lod], m = p.unique ?? (e && e.list[p.slot] === p ? e.mesh : null); if (m) { m.setColorAt(p.unique ? 0 : p.slot, p.color); m.instanceColor!.needsUpdate = true; } }
   /** Pushes a prop's transform to its instance. */
   sync(p: Prop) {
     this.matrix(p, this.m);
-    if (p.unique) { const u = p.unique, g = p.type.geo.boundingSphere!, b = u.boundingSphere!; u.setMatrixAt(0, this.m); u.instanceMatrix.needsUpdate = true; b.center.copy(p.pos); b.radius = g.radius * 1.1 + g.center.length() + Math.abs(p.type.cy) + 0.7; return; }
+    if (p.unique) { const u = p.unique, g = p.type.geo.boundingSphere!, b = u.boundingSphere!; u.setMatrixAt(0, this.m); u.instanceMatrix.needsUpdate = true; b.center.copy(p.pos); b.radius = (g.radius * 1.1 + g.center.length() + 0.7) * (p.size ?? 1) + Math.abs(p.type.cy); return; }
     const e = this.meshes[p.lod];
     if (e && p.slot >= 0 && e.list[p.slot] === p) { e.mesh.setMatrixAt(p.slot, this.m); e.moved = true; this.bound(e.mesh, p); e.mesh.instanceMatrix.needsUpdate = true; }
   }
@@ -338,7 +373,7 @@ export class PropSystem {
     }
   }
   private ahead(p: Prop, eye: Vector3, gaze: Vector3, k: number) {
-    const g = p.type.geo; if (!g.boundingSphere) g.computeBoundingSphere(); const s = g.boundingSphere!, r = s.radius + s.center.length() + Math.abs(p.type.cy), x = p.pos.x - eye.x, y = p.pos.y - eye.y, z = p.pos.z - eye.z;
+    const g = p.type.geo; if (!g.boundingSphere) g.computeBoundingSphere(); const s = g.boundingSphere!, r = (s.radius + s.center.length()) * (p.size ?? 1) + Math.abs(p.type.cy), x = p.pos.x - eye.x, y = p.pos.y - eye.y, z = p.pos.z - eye.z;
     return x * gaze.x + y * gaze.y + z * gaze.z > Math.sqrt(x * x + y * y + z * z) * k - r;
   }
   private swap(e: Drawn, i: number, j: number) {
@@ -402,12 +437,14 @@ export class PropSystem {
       if (p.alarm > 0) { const was = p.alarm; p.alarm -= dt; if (Math.floor(was * 2) !== Math.floor(p.alarm * 2)) { this.g.bus.emit('power', { kind: 'alarm', p: p.pos, k: 1 }); for (const k of [-1, 1]) for (const e of [-1, 1]) this.g.glow.mote(V(k * p.type.half[0] * 0.75, 0, e * p.type.half[2]).applyQuaternion(p.quat).add(p.pos), V(), 0.3, 0.12, 0.22, 0xffc04a, 0xff7a10, 0, 0); } }
       if (p.anchored || p.driven || (b.isSleeping() && !p.held)) continue;
       const t = b.translation(), r = b.rotation();
-      if (!(t.y > -8)) { this.remove(p); continue; } // fallen into the deep, or no longer a number
-      { const y = this.g.ground.cut(t.x, t.z); if (y > -4 && t.y < y - 0.6 && !p.held) { b.setTranslation({ x: t.x, y: y + p.type.cy, z: t.z }, false); b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } } // it flew past the ground that is loaded
+      if (!(t.y > -8) || !Number.isFinite(t.x + t.y + t.z + r.x + r.y + r.z + r.w)) { this.remove(p); continue; } // fallen into the deep, or no longer a number
+      { const y = this.g.ground.cut(t.x, t.z); if (y > -4 && t.y < y - 0.6 && !p.held) { if (!this.grounded(t.x, y, t.z)) { p.pos.set(t.x, t.y, t.z); this.putDown(p); continue; } b.setTranslation({ x: t.x, y: y + p.type.cy, z: t.z }, false); b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } } // it slipped through the ground; where none is loaded, nothing would hold it, so it is put down for good
       p.pos.set(t.x, t.y, t.z); p.quat.set(r.x, r.y, r.z, r.w); this.place(p); this.sync(p);
     }
   }
 }
 const DOWN = { x: 0, y: -1, z: 0 };
+/** More rounds for the solver wherever something heavy lies in the heap. With the usual three, a pile of cars that lands makes speed out of nothing: a car could jump up at 13 m/s. */
+const HEAVY = 5;
 /** Stands for being flattened by something enormous. */
 const FLAT: Dent = { p: V(), dir: V(), r: -1, depth: 0 };

@@ -11,7 +11,7 @@ function stand(): PoseLike {
 }
 async function world(floor = true) { const w = new World<any>(); await w.start(-9.81, 3); if (floor) w.own(w.world.createCollider(RAPIER.ColliderDesc.cuboid(50, 1, 50).setTranslation(0, -1, 0).setFriction(0.9).setCollisionGroups(groups(FLOOR, 0xffff))), 'floor'); return w; }
 const doll = (w: World, scale = 1, up = 0) => { const pose = stand(); for (const p of pose.p) { p.x *= scale; p.y = p.y * scale + up; p.z *= scale; } return new Ragdoll(w, humanoid(PIV), pose, { groups: groups(BODY, FLOOR), floor: FLOOR, owner: () => 'doll', scale }); };
-const run = (w: World, r: Ragdoll, t: number, each?: (t: number) => void) => { for (let i = 0; i < t / DT; i++) { r.update(DT); w.step(DT); each?.(i * DT); } };
+const run = (w: World, r: Ragdoll, t: number, each?: (t: number) => void) => { for (let i = 0; i < t / DT; i++) { r.update(DT); w.step(DT); r.settle(); each?.(i * DT); } };
 const apart = (r: Ragdoll) => { let worst = 0; const pl = r.plan; for (const j of pl.joints) { const a = r.bodies[j.parent], c = r.bodies[j.child].translation(), t = a.translation(), q = a.rotation(), P = pl.parts[j.parent].pivot, C = pl.parts[j.child].pivot, o = [(C.x - P.x) * r.scale, (C.y - P.y) * r.scale, (C.z - P.z) * r.scale], ux = 2 * (q.y * o[2] - q.z * o[1]), uy = 2 * (q.z * o[0] - q.x * o[2]), uz = 2 * (q.x * o[1] - q.y * o[0]); worst = Math.max(worst, Math.hypot(t.x + o[0] + q.w * ux + q.y * uz - q.z * uy - c.x, t.y + o[1] + q.w * uy + q.z * ux - q.x * uz - c.y, t.z + o[2] + q.w * uz + q.x * uy - q.y * ux - c.z)); } return worst / r.scale; };
 
 describe('impacts', () => {
@@ -19,6 +19,10 @@ describe('impacts', () => {
     const w = await world(), b = w.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 2.5, 0)); w.own(w.world.createCollider(RAPIER.ColliderDesc.cuboid(0.5, 0.5, 0.5).setDensity(100), b), 'box'); w.track(b);
     let e = 0, s = 0; for (let i = 0; i < 90; i++) { w.step(DT); for (const c of w.contacts) if (c.energy > e) { e = c.energy; s = c.speed; } }
     expect(s).toBeGreaterThan(5.8); expect(s).toBeLessThan(6.7); expect(e / (0.5 * 100 * s * s)).toBeCloseTo(1, 1);
+  });
+  it('moves what is led by hand at its own speed when the world is held', async () => {
+    const w = await world(), b = w.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 3, 0)), took = 1 / 72, dt = took * 0.1; w.own(w.world.createCollider(RAPIER.ColliderDesc.ball(0.2), b), 'hand'); let x = 0, top = 0;
+    for (let i = 0; i < 10; i++) { x += 6 * took; b.setNextKinematicTranslation({ x, y: 3, z: 0 }); w.pace(b, dt, took); w.step(dt); top = Math.max(top, b.linvel().x); expect(b.translation().x).toBeCloseTo(x, 4); } expect(top).toBeGreaterThan(5.9); expect(top).toBeLessThan(6.1);
   });
   it('does not let fast things through thin walls', async () => {
     const w = await world(); w.own(w.world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, 5, 5).setTranslation(5, 5, 0)), 'wall');
@@ -78,6 +82,32 @@ describe('ragdoll', () => {
   });
   it('throws its arms toward the ground when it falls', async () => {
     const w = await world(), r = doll(w); let brace = false; r.hit({ x: 0, y: 0.5, z: -6.8 }, { x: 0, y: 1.3, z: 0.1 }, 0.02); let lowest = 9; run(w, r, 1, () => { if (r.reflex === 'brace') { brace = true; lowest = Math.min(lowest, r.bodies[4].translation().y - r.bodies[1].translation().y); } }); expect(brace).toBe(true); expect(lowest).toBeLessThan(0.05);
+  });
+  /** Struck ten times in two seconds, from every side. */
+  const beat = async (each: (r: Ragdoll) => void, dv = 18) => { for (let n = 0; n < 3; n++) { const w = await world(), r = new Ragdoll(w, humanoid(PIV), stand(), { groups: groups(BODY, FLOOR | BODY), floor: FLOOR, owner: () => 'doll' }); r.will = n % 2 ? 0.9 : 0; for (let i = 0; i < 10; i++) { const a = i * 2.4 + n, p = r.bodies[[2, 1, 8, 4][i % 4]].translation(), d = { x: Math.cos(a), y: 0.25, z: Math.sin(a) }; r.hit({ x: d.x * dv, y: d.y * dv, z: d.z * dv }, { x: p.x - d.x * 0.1, y: p.y, z: p.z - d.z * 0.1 }); for (let k = 0; k < 14; k++) { r.update(DT); w.step(DT); r.settle(); each(r); } } w.world.free(); } };
+  const rel = (r: Ragdoll, j: { parent: number; child: number }) => { const p = r.bodies[j.parent].rotation(), c = r.bodies[j.child].rotation(); return { x: p.w * c.x - p.x * c.w - p.y * c.z + p.z * c.y, y: p.w * c.y + p.x * c.z - p.y * c.w - p.z * c.x, z: p.w * c.z - p.x * c.y + p.y * c.x - p.z * c.w, w: p.w * c.w + p.x * c.x + p.y * c.y + p.z * c.z }; };
+  it('stays in one piece under blow after blow', async () => { let worst = 0; await beat((r) => { worst = Math.max(worst, apart(r)); }); expect(worst).toBeLessThan(0.03); });
+  it('a beating bends no neck, spine, shoulder or knee further than a little past its range', async () => {
+    let worst = 0; await beat((r) => { for (const j of r.plan.joints) { const q = rel(r, j); if (j.kind === 'hinge') { let a = 2 * Math.atan2(q.x, q.w); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; worst = Math.max(worst, a - j.max!, j.min! - a); continue; }
+      const e = r.plan.parts[j.child].end, l = Math.hypot(e.x, e.y, e.z), a = { x: e.x / l, y: e.y / l, z: e.z / l }, tx = 2 * (q.y * a.z - q.z * a.y), ty = 2 * (q.z * a.x - q.x * a.z), tz = 2 * (q.x * a.y - q.y * a.x), c = j.centre!; worst = Math.max(worst, Math.acos(Math.max(-1, Math.min(1, (a.x + q.w * tx + q.y * tz - q.z * ty) * c.x + (a.y + q.w * ty + q.z * tx - q.x * tz) * c.y + (a.z + q.w * tz + q.x * ty - q.y * tx) * c.z))) - j.swing!); } }); expect(worst).toBeLessThan(0.45);
+  });
+  it('lands at high speed without coming apart or going through the ground', async () => {
+    for (let n = 0; n < 6; n++) { const w = await world(), r = doll(w, 1, 2); for (const b of r.bodies) { b.setLinvel({ x: n * 4, y: -25 - n * 6, z: 3 }, true); b.setAngvel({ x: n, y: 2, z: -n }, true); } let worst = 0; for (let i = 0; i < 90; i++) { r.update(DT); w.step(DT); r.settle(); worst = Math.max(worst, apart(r)); } expect(worst).toBeLessThan(0.05); for (const b of r.bodies) expect(b.worldCom().y).toBeGreaterThan(-0.02); w.world.free(); }
+  });
+  it('is stopped by a thin wall as a whole', async () => {
+    for (const v of [15, 30, 45, 60]) { const w = await world(); w.own(w.world.createCollider(RAPIER.ColliderDesc.cuboid(0.06, 6, 20).setTranslation(3, 6, 0).setCollisionGroups(groups(FLOOR, 0xffff))), 'wall'); const r = doll(w, 1, 0.5); for (const b of r.bodies) b.setLinvel({ x: v, y: 1, z: 0 }, true); let worst = 0; for (let i = 0; i < 80; i++) { r.update(DT); w.step(DT); r.settle(); worst = Math.max(worst, apart(r)); } for (const b of r.bodies) expect(b.worldCom().x).toBeLessThan(3); expect(worst).toBeLessThan(0.05); w.world.free(); }
+  });
+  it('carries the weight of each bone in the middle of that bone', async () => {
+    const w = await world(), r = doll(w); w.step(1e-5); r.bodies.forEach((b, i) => { const e = r.plan.parts[i].end, c = b.localCom(); expect(Math.hypot(c.x - e.x / 2, c.y - e.y / 2, c.z - e.z / 2)).toBeLessThan(0.001); });
+  });
+  it('a car comes to lie on top of a body, not inside it', async () => {
+    const w = await world(), pose = stand(), r = new Ragdoll(w, humanoid(PIV), pose, { groups: groups(BODY, 0xffff), floor: FLOOR, grab: 4, owner: () => 'doll' }); r.will = 0; r.hit({ x: 0, y: 1, z: 5 }, { x: 0, y: 1.3, z: 0 }); const go = (t: number, each?: () => void) => { for (let i = 0; i < t / DT; i++) { r.update(DT); w.step(DT); r.settle(); each?.(); } }; go(2);
+    const h = r.bodies[0].translation(), car = w.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(h.x, 1.6, h.z)); w.own(w.world.createCollider(RAPIER.ColliderDesc.cuboid(0.9, 0.65, 2.2).setMass(1300).setCollisionGroups(groups(4, 0xffff)), car), 'car'); w.track(car, 0.5); go(2);
+    let deep = 0; go(1, () => { for (const b of r.bodies) w.world.contactPairsWith(b.collider(0), (o) => w.world.contactPair(b.collider(0), o, (m) => { if (w.owners.get(o.handle) === 'car') for (let k = 0; k < m.numContacts(); k++) deep = Math.max(deep, -m.contactDist(k)); })); });
+    expect(deep).toBeLessThan(0.015); expect(r.pinned).toBe(true); w.removeBody(car); go(0.5); expect(r.pinned).toBe(false);
+  });
+  it('draws a whole skeleton even if the solver has left it open', async () => {
+    const w = await world(), r = doll(w), P = stand(); r.bodies[4].setTranslation({ x: -2, y: 1, z: 0 }, true); r.write(P); expect(Math.hypot(P.p[4].x - P.p[3].x, P.p[4].y - P.p[3].y, P.p[4].z - P.p[3].z)).toBeCloseTo(0.26, 3);
   });
   it('works for giants too', async () => { const w = await world(), r = doll(w, 1.6); r.hit({ x: 6, y: 5, z: 0 }, { x: 0, y: 2, z: 0 }); let worst = 0; run(w, r, 5, () => (worst = Math.max(worst, apart(r)))); expect(worst).toBeLessThan(0.17); });
 });

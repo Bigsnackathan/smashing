@@ -30,7 +30,7 @@ function crowns(): BufferGeometry[] {
 export class WorldStream {
   private worker: Worker | null = null; private waiting = new Map<number, (r: never) => void>(); private next = 1; private steps: (() => void)[] = []; /** Ground close by goes before everything else. */ private soon: (() => void)[] = [];
   private nodes = new Map<string, Node>(); private sectors = new Map<string, Sector | null>(); private tiles = new Map<string, Prop[] | null>(); private woods = new Map<string, InstancedMesh[] | null>();
-  private far: Far[] = []; private roads: { q: QuadMesh; at: Float32Array }[] = []; private free: number[] = [];
+  private far: Far[] = []; private free: number[] = [];
   /** Buildings you brought down stay down, even after you have been to the other end of the map. */
   private fallen = new Map<string, Set<number>>();
   /** The holes, cracks and missing floors of buildings that still stand, oldest first. Key: sector#index. */
@@ -89,9 +89,9 @@ export class WorldStream {
   init() {
     const { g } = this, { scene } = g.render, add = (q: QuadMesh, mat = this.city) => { const m = new Mesh(q.geo, mat); m.matrixAutoUpdate = false; m.receiveShadow = true; scene.add(m); return m; };
     for (const c of CITIES) if (c.id) for (let a = 0; a * 8 < c.i1 - c.i0; a++) for (let b = 0; b * 8 < c.j1 - c.j0; b++) this.ask<FarData>('far', [c.id, a, b], (d) => { const q = QuadMesh.from(d.mesh); q.geo.boundingSphere!.radius += 1; const f: Far = { q, mesh: add(q), parts: new Map(d.parts.map(([k, s, n]) => [k, [s, n]])) }; this.far.push(f); for (const k of f.parts.keys()) if (this.sectors.get(k)) this.skyline(k, false); });
-    this.ask('verges', [], (d: SectorData['mesh']) => add(QuadMesh.from(d)));
+    this.ask('verges', [], (d: SectorData['mesh']) => { const q = QuadMesh.from(d); add(q); g.ground.pave(q); });
     const rm = this.city.clone() as MeshStandardMaterial; rm.onBeforeCompile = this.city.onBeforeCompile; rm.customProgramCacheKey = this.city.customProgramCacheKey; rm.polygonOffset = true; rm.polygonOffsetFactor = -2; rm.polygonOffsetUnits = -4;
-    ROADS.forEach((_, i) => this.ask<RoadData>('road', [i], (d) => { const q = QuadMesh.from(d.mesh); this.roads.push({ q, at: d.at }); add(q, rm); }));
+    ROADS.forEach((_, i) => this.ask<RoadData>('road', [i], (d) => { const q = QuadMesh.from(d.mesh); add(q, rm); g.ground.pave(q); }));
     // The first city is always loaded; from far away it is drawn as a skyline too
     const q = new QuadMesh(); q.quad(V(-367, -0.12, 367), V(1, 0, 0), V(0, 0, -1), UP, 734, 734, [0, 0, 100, 100], 16, [1, 1, 1]); for (const s of g.city.structures) if (Math.abs(s.spec.x) < PLATE && Math.abs(s.spec.z) < PLATE) farBox(q, s);
     q.build(); const far = add(q); far.visible = false; this.bay = { full: g.cityView.meshes, far };
@@ -174,9 +174,6 @@ export class WorldStream {
   private grow(key: string, d: TreeData) {
     const out: InstancedMesh[] = [], m = new Matrix4(), q = new Quaternion(), s = V(), c = new Color(); for (const kind of [0, 1]) { const at: number[] = []; for (let i = 0; i < d.at.length; i += 4) if (d.at[i + 3] === kind) at.push(i); if (!at.length) continue; const im = new InstancedMesh(this.shapes[kind], this.leaves, at.length); at.forEach((i, k) => { const r = Math.abs(Math.sin(d.at[i] * 12.9 + d.at[i + 2] * 7.3)); q.setFromAxisAngle(UP, r * 6); im.setMatrixAt(k, m.compose(V(d.at[i], d.at[i + 1], d.at[i + 2]), q, s.setScalar(0.85 + r * 0.4))); im.setColorAt(k, kind ? c.setRGB(0.05 + r * 0.02, 0.1 + r * 0.05, 0.045) : c.setRGB(0.09 + r * 0.05, 0.16 + r * 0.06, 0.05)); }); im.computeBoundingSphere(); im.matrixAutoUpdate = false; this.g.render.scene.add(im); out.push(im); } this.woods.set(key, out);
   }
-
-  /** A crater swallows the piece of road it opens under. */
-  dig(x: number, z: number, r: number) { for (const w of this.roads) for (let i = 0; i < w.at.length / 2; i++) if (Math.abs(w.at[i * 2] - x) < r + 7 && Math.abs(w.at[i * 2 + 1] - z) < r + 3 && Math.hypot(w.at[i * 2] - x, w.at[i * 2 + 1] - z) < r + 5) w.q.hide(i); }
 
   /** Everything needed to stand at the player's position, at once. */
   arrive() {
