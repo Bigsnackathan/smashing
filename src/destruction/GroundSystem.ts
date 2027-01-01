@@ -208,6 +208,12 @@ export class GroundSystem {
     }
     return done;
   }
+  /** Dug ground is a sheet with nothing under it, where flat ground is a slab four metres thick: a heavy floor plate that lands hard, or is pressed by the heap on top, can get its middle through the sheet, and from there it falls out of the world. Loose pieces are looked at every third frame and put back on top while they are still just under it. */
+  private turn = 0;
+  catch() {
+    const A = this.g.destruct.debris; this.turn = (this.turn + 1) % 3;
+    for (let i = this.turn; i < A.length; i += 3) { const d = A[i], b = d.body; if (d.held || b.isSleeping()) continue; const t = b.translation(); if (t.y > 12) continue; const e = this.cut(t.x, t.z) - t.y; if (e < 0.2 || e > 2) continue; const v = b.linvel(); b.setTranslation({ x: t.x, y: t.y + e + 0.06, z: t.z }, true); if (v.y < 0) b.setLinvel({ x: v.x * 0.7, y: 0, z: v.z * 0.7 }, true); }
+  }
   /** The ground here has just changed shape. What lies where the rim of a hole came up is taken along: left below the new surface it would fall out of the world. */
   raise(x0: number, z0: number, x1: number, z1: number) {
     const { phys } = this.g, c = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 }, y = this.cut(c.x, c.z), up: [Body, number][] = [];
@@ -252,7 +258,7 @@ export class GroundSystem {
   }
   private later: { p: Vector3; r: number; d: number }[] = []; private skip = false;
   /** Cracks run outwards over several frames: it looks right and it spreads the cost. */
-  update(dt: number) { this.crack(); this.redraw(); this.streets.flush(); this.g.terrain.update(); this.rise(dt); }
+  update(dt: number) { this.crack(); this.redraw(); this.streets.flush(); this.g.terrain.update(); this.rise(dt); this.catch(); }
   private crack() {
     if (!this.g.perf.tier && (this.skip = !this.skip)) return;
     const c = this.later.shift(); if (c) { this.crater(c.p, c.r, c.d); this.g.fx.dust(c.p, 1, 0.8, V(0, 1.4, 0), 'asphalt'); }
