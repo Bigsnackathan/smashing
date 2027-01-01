@@ -128,7 +128,7 @@ export class Game {
   }
   /** The place itself wherever it is free, otherwise the nearest one that is. */
   private aside(p: Vector3) {
-    if (!this.walled(p)) return p; for (let r = 1.5; r < 16; r += 1.5) for (let k = 0; k < 8; k++) { const a = k * 0.7854 + r, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, q = V(x, plateAt(x, z) ? p.y : this.ground.heightAt(x, z), z); if (Math.abs(q.y - p.y) < 2 && !this.walled(q)) return q; } return p;
+    if (!this.walled(p)) return p; for (let r = 1.5; r < 30; r += 1.5) for (let k = 0; k < 8; k++) { const a = k * 0.7854 + r, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, q = V(x, plateAt(x, z) ? p.y : this.ground.heightAt(x, z), z); if (Math.abs(q.y - p.y) < 2 && !this.walled(q)) return q; } return p;
   }
   /** Closest free point on a pavement in a city, the ground itself in the country, and the nearest land out at sea. */
   streetSpot(x: number, z: number): Vector3 { return this.aside(this.pavement(x, z)); }

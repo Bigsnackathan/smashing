@@ -280,7 +280,7 @@ export class PropSystem {
       const ob = (a === c.a ? c.cb : c.ca).parent(), ov = ob ? this.g.phys.preVel.get(ob.handle) : undefined, rel = ov ? v.clone().sub(ov) : v.clone(), run = rel.length(), sp = Math.min(c.speed, run * 1.5);
       if (run < 0.5 || sp < (p.held ? 6 : 2.2)) continue; // a carried car is also a club
       const e = 0.5 * p.type.mass * sp * sp, dir = rel.divideScalar(run); // what it hits does not give way, so all of it goes into the blow
-      const at = p.pos.clone().addScaledVector(dir, Math.min(p.type.half[0], p.type.half[2]) + 0.1);
+      const at = p.pos.clone().addScaledVector(dir, this.reach(p, dir) + 0.1);
       if (b.type === 'structure' || b.type === 'landmark') {
         if (e > 9000 && sp > 4 && Math.abs(dir.y) < 0.92) {
           const n = this.g.destruct.strike(at, dir, e * 1.6, p.thrownByPlayer, 0);
@@ -294,9 +294,17 @@ export class PropSystem {
           if (e > 300000 && p.pos.y - this.g.ground.heightAt(p.pos.x, p.pos.z) < 3) this.g.ground.crater(p.pos.clone(), 1.6, 0.2);
         }
         if (p.thrownAt && p.thrownByPlayer) { const d = Math.hypot(p.pos.x - p.thrownAt.x, p.pos.z - p.thrownAt.z); if (p.type.vehicle && d > 4) this.g.bus.emit('carTossed', { distance: d }); p.thrownAt = null; }
-      } else if (b.type === 'npc' && !(p.held && p.type.mass < 25)) this.g.combat.struck(b.ref, dir, clamp(run * Math.min(1.6, p.type.mass / 60), 0, 30), at, p.thrownByPlayer);
+      } else if (b.type === 'npc' && !(p.held && p.type.mass < 25)) {
+        const up = !b.ref.down; this.g.combat.struck(b.ref, dir, clamp(run * Math.min(1.6, p.type.mass / 60), 0, 30), at, p.thrownByPlayer);
+        // Standing he was as firm as a rock to the solver. Knocked off his feet he only weighs what a person weighs
+        if (up && b.ref.down && !p.held && !p.gone && p.body) { const k = p.type.mass / (p.type.mass + 80 * b.ref.scale ** 3); p.body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); }
+      }
     }
   }
+  /** Is the ground itself loaded here? A house may be, without the street it stands on. */
+  private grounded(x: number, y: number, z: number) { let on = false; this.g.phys.overlapSphere({ x, y, z }, 0.5, G.STATIC, (o) => { if (o.type === 'ground') on = true; }); return on; }
+  /** From the middle of a thing to its skin in this direction. A lorry that comes nose first strikes four metres ahead of its middle. */
+  private reach(p: Prop, dir: Vector3) { const d = dir.clone().applyQuaternion(this.inv.copy(p.quat).invert()), h = p.type.half; return Math.min(h[0] / Math.max(1e-3, Math.abs(d.x)), h[1] / Math.max(1e-3, Math.abs(d.y)), h[2] / Math.max(1e-3, Math.abs(d.z)), Math.hypot(h[0], h[1], h[2])); }
   /** What is left of a thing's speed once it has gone through a wall: it paid for the breaking, and it had to shove the pieces out of its way. */
   private through(mass: number, v: number, energy: number, mat: Mat) { const m = MATERIALS[mat] ?? MATERIALS.concrete, r = this.g.destruct.radiusFor(energy, mat), wall = Math.PI * r * r * 0.5 * 0.3 * m.density; return Math.sqrt(Math.max(0, 1 - (wall * m.toughness) / (0.5 * mass * v * v))) * (mass / (mass + wall * 0.12)); }
   /** Two things meet. Both take the energy that was in the blow; what it does to them is up to how heavy and how tough each is. */
@@ -305,10 +313,13 @@ export class PropSystem {
     if ((p.off === o && this.time < p.offTill!) || (o.off === p && this.time < o.offTill!)) return; // a door flying off its own car
     const a = this.g.phys.preVel.get(p.body.handle), b = this.g.phys.preVel.get(o.body.handle), rel = V(); if (a) rel.copy(a); if (b) rel.sub(b); const run = rel.length(); if (run < 0.5) return;
     const dir = rel.divideScalar(run), e = c.energy * 1.2; if (e < 1500) return;
+    const fast = p.anchored ? o : o.anchored ? p : null, post = fast === p ? o : p, v = fast && !fast.anchored && !fast.driven && !fast.held ? (fast === p ? a : b)?.clone() : null;
     for (const [q, by, d] of [[o, p, dir], [p, o, dir.clone().negate()]] as const) { // q is hurt by by, which comes from behind d
       if (q.gone || (q.type.limb && q.driven && !by.thrownByPlayer) || this.time - q.lastHit <= 0.15) continue; q.lastHit = this.time; // what a machine kicks aside or sheds does not hurt it
       this.hit(q, q.pos.clone().addScaledVector(d, -Math.min(q.type.half[0], q.type.half[2])), d, e, by.thrownByPlayer || q.thrownByPlayer, q.anchored || q.driven);
     }
+    // To the solver a lamp post was part of the earth. It has come off, so it only cost him the speed it took along
+    if (v && !fast!.gone && fast!.body && (post.gone || !post.anchored)) { const k = fast!.type.mass / (fast!.type.mass + post.type.mass); fast!.body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); }
   }
 
   // ------------------------------------------------------------------ frame
@@ -427,7 +438,7 @@ export class PropSystem {
       if (p.anchored || p.driven || (b.isSleeping() && !p.held)) continue;
       const t = b.translation(), r = b.rotation();
       if (!(t.y > -8) || !Number.isFinite(t.x + t.y + t.z + r.x + r.y + r.z + r.w)) { this.remove(p); continue; } // fallen into the deep, or no longer a number
-      { const y = this.g.ground.cut(t.x, t.z); if (y > -4 && t.y < y - 0.6 && !p.held) { if (!this.g.phys.ray({ x: t.x, y: y + 4, z: t.z }, DOWN, 9, G.STATIC)) { p.pos.set(t.x, t.y, t.z); this.putDown(p); continue; } b.setTranslation({ x: t.x, y: y + p.type.cy, z: t.z }, false); b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } } // it slipped through the ground; where none is loaded, nothing would hold it, so it is put down for good
+      { const y = this.g.ground.cut(t.x, t.z); if (y > -4 && t.y < y - 0.6 && !p.held) { if (!this.grounded(t.x, y, t.z)) { p.pos.set(t.x, t.y, t.z); this.putDown(p); continue; } b.setTranslation({ x: t.x, y: y + p.type.cy, z: t.z }, false); b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.sleep(); } } // it slipped through the ground; where none is loaded, nothing would hold it, so it is put down for good
       p.pos.set(t.x, t.y, t.z); p.quat.set(r.x, r.y, r.z, r.w); this.place(p); this.sync(p);
     }
   }
