@@ -121,8 +121,18 @@ export class Game {
   }
 
   blockCenter(i: number, j: number) { return V(roadAt(i) + PITCH / 2, 0, roadAt(j) + PITCH / 2); }
-  /** Closest point on a pavement in a city, the ground itself in the country, and the nearest land out at sea. */
-  streetSpot(x: number, z: number): Vector3 {
+  /** Is somebody standing here in a wall, a pier or a pillar, or all but touching one? */
+  private walled(p: Vector3) {
+    for (const s of this.destruct?.near(p, 0.8) ?? []) if (s.spec.kind !== 'highway' && s.contains(p.clone().setY(p.y + 1), 0.6)) return true; // a building that has only just been set down is not in the physics world yet
+    let hit = false; this.phys.overlapSphere({ x: p.x, y: p.y + 1.25, z: p.z }, 0.9, G.STATIC, (o) => { if (o.type !== 'ground') hit = true; }); return hit;
+  }
+  /** The place itself wherever it is free, otherwise the nearest one that is. */
+  private aside(p: Vector3) {
+    if (!this.walled(p)) return p; for (let r = 1.5; r < 16; r += 1.5) for (let k = 0; k < 8; k++) { const a = k * 0.7854 + r, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, q = V(x, plateAt(x, z) ? p.y : this.ground.heightAt(x, z), z); if (Math.abs(q.y - p.y) < 2 && !this.walled(q)) return q; } return p;
+  }
+  /** Closest free point on a pavement in a city, the ground itself in the country, and the nearest land out at sea. */
+  streetSpot(x: number, z: number): Vector3 { return this.aside(this.pavement(x, z)); }
+  private pavement(x: number, z: number): Vector3 {
     let c = plateAt(x, z); if (!c) { const h = this.ground.heightAt(x, z); if (h > -2) return V(x, h, z); const q = this.landNear(x, z); if (!q) return V(9, 0, 9); c = plateAt(q.x, q.z); if (!c) return q; x = q.x; z = q.z; }
     const e = cityRect(c), i = Math.floor((clamp(x, e.x0, e.x1 - 1) + HALF) / PITCH), j = Math.floor((clamp(z, e.z0, e.z1 - 1) + HALF) / PITCH), a = roadAt(i), b = roadAt(j), m = ROAD / 2 + 3.2, lx = clamp(x - a, m, PITCH - m), lz = clamp(z - b, m, PITCH - m);
     const dx = Math.min(lx - m, PITCH - m - lx), dz = Math.min(lz - m, PITCH - m - lz);
@@ -137,7 +147,7 @@ export class Game {
     q.yaw = yaw - turned; this.desktop.yaw = yaw; this.desktop.pitch = 0.05;
   }
   /** Fast travel: arrive standing, with nothing chasing you. */
-  travel(p: Vector3) { const q = this.streetSpot(p.x + 21, p.z); this.response.calm(); this.player.teleport(q.x, q.y + 0.3, q.z); this.world.arrive(); this.faceOpen(p); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
+  travel(p: Vector3) { const q = this.streetSpot(p.x + 21, p.z); this.response.calm(); this.player.teleport(q.x, q.y + 0.3, q.z); this.world.arrive(); const f = this.aside(q); if (f !== q) this.player.teleport(f.x, f.y + 0.3, f.z); this.faceOpen(p); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
   safeSpot(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.1); }
   /** Nearest place to climb out of the water. */
   shore(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.2); }
