@@ -27,7 +27,7 @@ The first hold takes you to stage 1 (about 2 ft taller), the second to stage 2 (
 
 Coloured light columns start optional challenges: stand in one. Twenty orange shards are hidden on rooftops. Best results are kept in the browser. Stand at the plaza mirror as a normal kid for fresh clothes.
 
-## Five heroes
+## The heroes
 
 Pick a power and a look on the start page, or in VR from the menu (Y). The choice is kept between visits.
 
@@ -38,6 +38,7 @@ Pick a power and a look on the start page, or in VR from the menu (Y). The choic
 | **Lightning** (blue) | Fly (A, then look and push the stick; click it to boost), chain lightning (hold a trigger), call down a storm |
 | **Arcane tech** (purple) | Lift and hurl from afar (point and grip), seeking bolts (right trigger), shield (left trigger), float, blink, singularity |
 | **Armor** | An ordinary teenager with no powers. Hold both triggers (T on a keyboard) and 38 plates fly in and lock on. Then: pulse shots (tap a trigger), beams (hold one), fourteen seeking missiles (fists above your head and both triggers, or H), flight and boost, plating that soaks up hits. Fists together and both triggers, on the ground, sends it away |
+| **Grapple** (gold) | Lines of hard light from both wrists: point up at a building and hold a trigger to swing, let go and use the other hand, press A to zip to the hold. On a car, a person or a wall the same line yanks it out, swings it round and throws it. Dive (right stick down), tie people up (clap), tear a whole street into one knot (fists above your head and both triggers) |
 
 **The storm hammer** lies in the first plaza. Only the lightning hero can lift it; for anyone else it will not move. Grip and swing it, let go to throw it through a building, squeeze an empty hand to call it back from anywhere, hold it up to charge it with lightning. On a keyboard: Y lifts, throws and calls. An original design, built in code (`src/powers/HammerSystem.ts`).
 
@@ -59,7 +60,7 @@ The drawing tools are in `src/ui/ink.ts` and `src/ui/art.ts` and are shared by t
 
 ## Fighting
 
-Blows landed in a row build a combo, and every fifth one sets off your hero's finisher: a ground-splitting shock (green), an explosion (red), a lightning strike that jumps through the crowd (blue) a field that throws everyone up (purple) or a sonic burst (armor). Fists also burn, spark or land twice, depending on the hero. Only a few enemies rush in at once. The rest circle, dodge a big swing, or shoot from behind cover, and weaker ones run when their strongest falls.
+Blows landed in a row build a combo, and every fifth one sets off your hero's finisher: a ground-splitting shock (green), an explosion (red), a lightning strike that jumps through the crowd (blue) a field that throws everyone up (purple) a sonic burst (armor) or a line that drags the whole gang together (gold). Fists also burn, spark or land twice, depending on the hero. Only a few enemies rush in at once. The rest circle, dodge a big swing, or shoot from behind cover, and weaker ones run when their strongest falls.
 
 Jet pack fighters leap at you from far off. Drones swarm and die in one hit. The walker is a seven metre machine whose arms can be torn off once their plating is broken; break a leg and it falls. A red ring on the ground shows where its hammer will land.
 
@@ -115,7 +116,7 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | PlayerController | `player/PlayerController.ts` | Capsule movement, view, hands, health |
 | VRController | `player/VRController.ts` | WebXR session and Touch controllers |
 | DesktopInput | `player/DesktopInput.ts` | Keyboard and mouse driving the same simulated hands |
-| PowerSystem, FireSystem, Glow | `powers/` | The five heroes, spreading fire, flames and lightning; SuitSystem calls and dismisses the armor |
+| PowerSystem, FireSystem, Glow | `powers/` | The heroes, spreading fire, flames and lightning; LineSystem swings, yanks and ties up; SuitSystem calls and dismisses the armor |
 | Response | `combat/Response.ts` | Who comes, how strong, and when they rest |
 | Menu, Settings | `ui/Menu.ts`, `core/Settings.ts` | In-VR panel and saved choices |
 | TransformationSystem | `player/TransformationSystem.ts` | Trigger logic, three timed sequences, clothing damage, rage |
@@ -157,7 +158,7 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | --- | --- |
 | Unit tests (Physx-1 ragdolls, stress, impacts and fracture; memory allocator, sequences, scaling, clap force, the world map) | Automated |
 | Desktop play: every ability, collapse, combat, army, travel to every place, a flight between cities, challenges | Automated in headless Chrome with software rendering |
-| Start page, all five heroes, day, night and storm, taught moves, music | Automated in headless Chrome |
+| Start page, all heroes, day, night and storm, taught moves, music | Automated in headless Chrome |
 | VR session: menu ray, stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
 | Sound: levels, clipping, direction, delay, voice limit, rendered offline from the real sound graph | Automated |
 | Frame rate, comfort, rumble feel and sound mix on a real Quest 3S | **Not tested yet, needs the headset** |

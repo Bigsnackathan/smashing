@@ -8,13 +8,15 @@ import type { Npc } from '../combat/Npc';
 import { FireSystem } from './FireSystem';
 import { KINDS } from '../combat/Npc';
 import { POWERS } from './Powers';
+import type { Kit } from './Kit';
+import { LineSystem } from './LineSystem';
 
 interface Shot { kind: 'fire' | 'seeker' | 'pulse' | 'missile'; p: Vector3; v: Vector3; age: number; k: number; mark: Npc | Prop | null; phase: number; goal?: Vector3 }
-interface Carried { kind: 'prop' | 'shard' | 'npc'; ref: any; body: Body; mass: number; off: Vector3 }
+export interface Carried { kind: 'prop' | 'shard' | 'npc'; ref: any; body: Body; mass: number; off: Vector3 }
 interface Pull { at: Vector3; list: Carried[]; dist: number; age: number }
 const HEX = `float hex(vec2 p){ p *= 7.0; vec2 r = vec2(1.0,1.732), h = r*0.5, a = mod(p,r)-h, b = mod(p-h,r)-h, g = dot(a,a) < dot(b,b) ? a : b; g = abs(g); return max(dot(g, normalize(r)), g.x); }`;
 
-/** The five heroes. What the hands, the feet and the sky do depends entirely on the one chosen at the start. */
+/** All heroes. What the hands, the feet and the sky do depends entirely on the one chosen at the start. */
 export class PowerSystem {
   type: PowerType = 'green'; energy = 1; readonly fire: FireSystem;
   flying = false; boost = false; private lastTap = -9; private tapWas = false; private time = 0; private fuel = 1; jetting = false;
@@ -24,9 +26,11 @@ export class PowerSystem {
   shield = 0; private flash = 0; private disc: Mesh; private dome: Mesh; private domeT = 1; private domeR = 1; private hum = 0;
   /** Loudness of the looping sounds, read by the audio system. */
   readonly loud = { flame: 0, arc: 0, hum: 0, jet: 0 };
+  /** Heroes whose moves live in files of their own. */
+  readonly lines: LineSystem; private kits: Partial<Record<PowerType, Kit>>; get kit() { return this.kits[this.type]; }
   haymaker = [0, 0]; private glide = V();
   constructor(private g: Game) {
-    this.fire = new FireSystem(g); const u = () => ({ a: { value: 0 }, t: { value: 0 }, f: { value: 0 } });
+    this.fire = new FireSystem(g); this.lines = new LineSystem(g); this.kits = { amber: this.lines }; const u = () => ({ a: { value: 0 }, t: { value: 0 }, f: { value: 0 } });
     this.disc = new Mesh(new CircleGeometry(1, 40), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: u(), vertexShader: 'varying vec2 p; void main(){ p = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: `uniform float a,t,f; varying vec2 p; ${HEX} void main(){ float r = length(p), e = smoothstep(0.42,0.5,hex(p)), rim = smoothstep(0.86,0.97,r), w = 0.5+0.5*sin(r*18.0-t*7.0), an = atan(p.y,p.x), ring = smoothstep(0.03,0.0,abs(r-0.66))*step(0.0,sin(an*9.0+t*2.0)); float k = (0.035+e*(0.12+0.16*w)+rim*0.42+ring*0.3+f*0.6)*a; gl_FragColor = HDR ? vec4(mix(vec3(0.3,0.06,1.0),vec3(0.85,0.55,1.0),clamp(rim+f,0.0,1.0))*(k*0.6+k*k*5.0), 1.0) : vec4(mix(vec3(0.55,0.25,1.0),vec3(0.95,0.8,1.0),clamp(rim+f,0.0,1.0))*k, k); }` }));
     this.dome = new Mesh(new IcosahedronGeometry(1, 4), new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: u(), vertexShader: 'varying vec3 n,e,q; void main(){ q = position; vec4 w = modelMatrix*vec4(position,1.0); n = normalize(position); e = normalize(cameraPosition-w.xyz); gl_Position = projectionMatrix*viewMatrix*w; }', fragmentShader: `uniform float a,t; varying vec3 n,e,q; ${HEX} void main(){ float rim = pow(1.0-abs(dot(n,e)),2.0), h = smoothstep(0.42,0.5,hex(vec2(atan(q.z,q.x)*1.4,q.y*1.8))); float k = (rim*0.8+h*0.35)*a; gl_FragColor = HDR ? vec4(vec3(0.42,0.14,1.0)*(k*0.5+k*k*3.0), 1.0) : vec4(vec3(0.72,0.45,1.0)*k,k); }` }));
     for (const m of [this.disc, this.dome]) { m.visible = false; m.frustumCulled = false; m.renderOrder = 6; g.render.scene.add(m); }
@@ -36,15 +40,17 @@ export class PowerSystem {
   }
   get def() { return POWERS[this.type]; }
   /** The left stick click means something else to this hero right now. */
-  get ownsSprint() { return this.type === 'purple' || ((this.type === 'blue' || this.g.suit.on) && this.flying); }
+  get ownsSprint() { return !!this.kit?.ownsSprint || this.type === 'purple' || ((this.type === 'blue' || this.g.suit.on) && this.flying); }
   get green() { return this.type === 'green'; }
   /** Puts the chosen hero on. Everyone but the strong one stays human-sized and is always at full power. */
   become(t: PowerType) {
-    this.type = t; this.flying = this.boost = this.jetting = false; this.shots.length = 0; this.energy = this.fuel = 1; this.drop(0); this.drop(1); const { scaling: s, transform: tr } = this.g;
+    this.kit?.become(false); this.type = t; this.kit?.become(true); this.flying = this.boost = this.jetting = false; this.shots.length = 0; this.energy = this.fuel = 1; this.drop(0); this.drop(1); const { scaling: s, transform: tr } = this.g;
     s.form = t; tr.stage = 1; tr.seq = null; s.power = 1; s.scale = t === 'green' ? 1.359 : 1.1; tr.shirtTear = t === 'green' ? 0.42 : 0; tr.pantsTear = t === 'green' ? 0.3 : 0; this.rush[0] = this.rush[1] = this.ult = 0; if (t === 'steel') this.g.suit.wear(false); else this.g.suit.clear();
   }
   /** Seconds a hand has kept its trigger down. */
   held(i: number) { return this.hold[i]; }
+  /** Takes the strength for a move, or says that there is not enough. */
+  pay(n: number) { return this.spend(n); }
   private spend(n: number) { if (this.energy < n * 0.5) return false; this.energy = Math.max(0, this.energy - n); return true; }
 
   // ------------------------------------------------------------------ aiming
@@ -64,6 +70,7 @@ export class PowerSystem {
   /** Flight, floating and jets. Returns true when it has set the velocity itself. */
   drive(dt: number, raw: number, wish: Vector3): boolean {
     const { input: inp, player: p, haptics, jump, bus } = this.g; if (this.green || this.g.suit.kid || p.downed > 0) { this.flying = false; return false; }
+    if (this.kit) { this.flying = false; return this.kit.drive(dt, raw, wish); }
     const tap = inp.jump && !this.tapWas; this.tapWas = inp.jump;
     if (this.type === 'red') {
       this.jetting = inp.jump && this.fuel > 0.02; if (p.grounded) this.fuel = Math.min(1, this.fuel + raw * 0.9); else this.fuel = Math.min(1, this.fuel + raw * 0.1);
@@ -108,7 +115,7 @@ export class PowerSystem {
     }
     if (!this.green) { if (both && !open && this.ultReady) { this.ult += raw / 0.9; this.ticks[0] -= raw; if (this.ticks[0] <= 0) { this.ticks[0] = 0.16 - Math.min(1, this.ult) * 0.11; haptics.pulse('both', 0.2 + this.ult * 0.75, 34); } this.gather(raw); if (this.ult >= 1) { this.ult = 0; this.ultReady = false; this.unleash(); } } else { this.ult = Math.max(0, this.ult - raw * 2); if (!both) this.ultReady = true; } }
     if (this.type === 'purple') this.telekinesis(dt, raw, open);
-    this.fly(dt); this.echo(dt); this.weather(dt); this.fire.update(dt); this.aura(raw); this.shieldArm(raw);
+    this.fly(dt); this.echo(dt); this.weather(dt); this.fire.update(dt); this.kit?.update(dt, raw); this.aura(raw); this.shieldArm(raw);
   }
   get charge() { return this.ult; }
   private ticks = [0, 0];
@@ -124,7 +131,7 @@ export class PowerSystem {
   readonly rush = [0, 0];
 
   private cast(i: number, on: boolean, held: number, dt: number, raw: number) {
-    const { g } = this, { bus, haptics, player: p } = g;
+    const { g } = this, { bus, haptics, player: p } = g; if (this.kit) { this.kit.cast(i, on, this.was[i], held, dt, raw); return; }
     if (this.type === 'red') {
       if (!on && this.was[i] && g.input.hands[i].tracked && this.hold[i] < 0.24 && this.cool[i] <= 0 && this.spend(0.1)) { const a = this.aimOf(i); this.cool[i] = 0.18; this.shots.push({ kind: 'fire', p: a.from, v: a.dir.multiplyScalar(62).add(p.vel.clone().multiplyScalar(0.4)), age: 0, k: 1, mark: null, phase: 0 }); g.glow.burst(a.from, 8, 5, 0.25, 0.3, 0xffe08a, 0xff3a0a); bus.emit('power', { kind: 'fireball', p: a.from.clone(), k: 1 }); haptics.pulse(i, 0.9, 90); }
       const hot = on && held > 0.24 && this.spend(raw * 0.12); this.rise(i, hot, raw, 1.5); if (hot) this.stream(i, dt, raw);
@@ -194,6 +201,7 @@ export class PowerSystem {
   private gather(raw: number) { const { player: p, glow } = this.g, d = this.def, at = p.hands[0].world.clone().add(p.hands[1].world).multiplyScalar(0.5).add(V(0, 0.25, 0)); for (let i = 0; i < 2; i++) if (Math.random() < raw * 60) { const o = V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(2.6); glow.mote(at.clone().add(o), o.multiplyScalar(-3), 0.16, 0.05, 0.4, d.hot, d.glow, 0, 0); } glow.mote(at, V(), 0.15 + this.ult * 0.6, 0.1, 0.07, d.hot, d.glow, 0, 0, 0.7); if (this.type === 'blue') glow.bolt(at, at.clone().add(V((Math.random() - 0.5) * 9, 26, (Math.random() - 0.5) * 9)), 0.05, 0x8ad0ff, 0.06, 0.1); }
   unleash() {
     const { g } = this, { player: p } = g; this.energy = Math.max(0, this.energy - 0.45); for (const i of [0, 1]) g.haptics.blow(i, 1.8, 'asphalt'); p.shake = 2; g.combat.awe(p.pos, 45, 0.85);
+    if (this.kit) { this.kit.unleash(); return; }
     if (this.type === 'red') this.nova(p.pos.clone().setY(p.pos.y + 1), 30); else if (this.type === 'steel') this.salvo();
     else { const a = p.gaze.clone(), h = g.phys.ray(p.eye.clone().addScaledVector(a, 1), a, 160, G.STATIC | G.PROP), at = p.eye.clone().addScaledVector(a, h ? h.t : 70); if (!h) at.y = Math.max(g.ground.heightAt(at.x, at.z), this.type === 'blue' ? -1e9 : at.y); if (this.type === 'blue') { for (let i = 0; i < 6; i++) this.storms.push({ p: at.clone().add(V((Math.random() - 0.5) * (i ? 34 : 0), 0, (Math.random() - 0.5) * (i ? 34 : 0))), t: 0.05 + i * 0.32 }); g.bus.emit('power', { kind: 'thunder', p: at, k: 1 }); } else { this.wells.push({ p: at.add(V(0, 6, 0)), t: 4.2 }); g.bus.emit('power', { kind: 'well', p: at.clone(), k: 1 }); } }
   }
@@ -224,7 +232,7 @@ export class PowerSystem {
 
   /** What a clap and a hard landing do besides moving air. */
   private clapped(at: Vector3, k: number) {
-    const { g } = this, d = g.player.gaze.clone(); if (this.green || g.suit.kid) return; const R = 10 + k * 22;
+    const { g } = this, d = g.player.gaze.clone(); if (this.green || g.suit.kid) return; const R = 10 + k * 22; if (this.kit) { this.kit.clapped(at, k, R); return; }
     if (this.type === 'steel') { g.fx.ring(at, R * 0.6, 0.35); g.destruct.shatterGlass(at.clone().addScaledVector(d, R * 0.5), R * 0.6, 8 + k * 12); for (const n of g.combat.npcs) { const v = n.pose.p[1].clone().sub(at), l = v.length(); if (n.hostile && l < R && v.dot(d) > l * 0.55) n.shocked = Math.max(n.shocked, 0.8 + k); } for (let i = 0; i < 18; i++) { const v = d.clone().add(V((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.9)).normalize().multiplyScalar(30 + Math.random() * 30 * k); g.glow.mote(at, v, 0.06, 0.02, 0.35, 0xffffff, this.def.glow, 0, 1.4); } for (const w of ['handL', 'handR', 'gauntlet']) g.suit.kick(w, 1); g.bus.emit('power', { kind: 'sonic', p: at.clone(), k }); return; }
     if (this.type === 'purple') { this.pulse(at, R * 0.8); g.combat.blast(at, R * 0.7, 9 + k * 8); for (const s of g.military.shells) if (!s.mine && s.p.distanceTo(at) < R) { s.mine = true; s.age = 0; s.v.multiplyScalar(-1.3); } g.bus.emit('power', { kind: 'field', p: at.clone(), k }); return; }
     const targets: Vector3[] = []; const inside = (q: Vector3) => { const v = q.clone().sub(at), l = v.length(); return l < R && v.dot(d) > l * 0.6; };
@@ -234,7 +242,7 @@ export class PowerSystem {
     else { while (targets.length < 5) targets.push(at.clone().addScaledVector(d.clone().applyAxisAngle(UP, (Math.random() - 0.5) * 1.6), R * (0.5 + Math.random() * 0.5))); for (const t of targets) g.glow.bolt(at, t, 0.09, 0x7ec8ff, 0.28, 0.14); g.bus.emit('power', { kind: 'bolt', p: at.clone(), k }); }
   }
   private stomped(at: Vector3, r: number, power: number) {
-    const { g } = this; if (this.green || g.suit.kid || power < 1.5) return; const n = 9;
+    const { g } = this; if (this.green || g.suit.kid || power < 1.5) return; if (this.kit) { this.kit.stomped(at, r, power); return; } const n = 9;
     if (this.type === 'red') for (let i = 0; i < n * 3; i++) { const a = (i / (n * 3)) * 6.283; g.glow.mote(at.clone().add(V(0, 0.3, 0)), V(Math.cos(a), 0.12, Math.sin(a)).multiplyScalar(r * 2.6), 0.5, 1.3, 0.6, 0xffc65a, 0xa01c04, 2.4, 2.6); if (i % 9 === 0 && power > 3) this.fire.light(at.clone().add(V(Math.cos(a) * r * 0.35, 0, Math.sin(a) * r * 0.35)), UP, 1); }
     else if (this.type === 'blue') { for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; g.glow.bolt(at.clone().add(V(0, 0.2, 0)), at.clone().add(V(Math.cos(a) * r * 0.8, 0.3, Math.sin(a) * r * 0.8)), 0.06, 0x7ec8ff, 0.25, 0.12); } for (const q of g.combat.npcs) if (q.pos.distanceTo(at) < r) this.jolt(q, UP, 2); }
     else if (this.type === 'steel') { for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283; g.glow.mote(at.clone().add(V(0, 0.15, 0)), V(Math.cos(a), 0.05, Math.sin(a)).multiplyScalar(r * 3), 0.09, 0.03, 0.4, 0xffffff, this.def.glow, 0, 2.4); } g.suit.kick('boot', 1); g.suit.kick('shin', 0.8); g.suit.kick('knee', 0.8); for (const q of g.combat.npcs) if (q.hostile && q.state !== 'ko' && q.pos.distanceTo(at) < r * 0.7) q.shocked = Math.max(q.shocked, 0.7); }
@@ -276,7 +284,8 @@ export class PowerSystem {
   }
 
   // ------------------------------------------------------------------ telekinesis
-  private take(o: any, off: Vector3): Carried | null {
+  /** Takes hold of a thing or a person from afar, or says that it cannot. */
+  take(o: any, off: Vector3): Carried | null {
     const { g } = this; if (o.type === 'prop') { const q = o.ref as Prop; if (q.gone || q.held || q.type.mass > 24000 || g.props.bolted(q)) return null; const b = g.props.loosen(q); q.held = true; q.thrownByPlayer = true; q.thrownAt = null; return { kind: 'prop', ref: q, body: b, mass: q.type.mass, off }; }
     if (o.type === 'shard') { if (o.ref.held) return null; o.ref.held = true; return { kind: 'shard', ref: o.ref, body: o.ref.body, mass: o.ref.mass, off }; }
     if ((o.type === 'npc' || o.type === 'ragdoll') && o.ref.kind !== 'civilian') { const b = g.combat.seize(o.ref); return b ? { kind: 'npc', ref: o.ref, body: b, mass: 85, off } : null; } return null;
@@ -305,15 +314,21 @@ export class PowerSystem {
     if (this.tick <= 0) { this.tick = 0.05; const t = P.list[0].body.translation(); g.glow.bolt(from, V(t.x, t.y, t.z), 0.03, 0xb070ff, 0.07, 0.05); } g.haptics.pulse(i, 0.12, 25);
   }
   /** A pulled thing may have burst, or a person got up and gone down again with a new body, since the last frame. */
-  private alive(c: Pull['list'][number]) { return c.kind === 'prop' ? !c.ref.gone && c.ref.body === c.body : c.kind === 'shard' ? this.g.destruct.debris.includes(c.ref) : !!c.ref.ragdoll?.bodies.includes(c.body); }
+  alive(c: Pull['list'][number]) { return c.kind === 'prop' ? !c.ref.gone && c.ref.body === c.body : c.kind === 'shard' ? this.g.destruct.debris.includes(c.ref) : !!c.ref.ragdoll?.bodies.includes(c.body); }
+  /** Lets go of things taken with take(), at this speed. */
+  toss(list: Carried[], v: Vector3) {
+    const { g } = this; list = list.filter((c) => this.alive(c));
+    for (const c of list) { if (c.kind === 'prop') { c.ref.held = false; if (c.ref.gone || c.ref.body !== c.body) continue; c.ref.thrownAt = c.ref.pos.clone(); } else if (c.kind === 'shard') { c.ref.held = false; if (!g.destruct.debris.includes(c.ref)) continue; c.body.collider(0).setCollisionGroups(GROUPS.debris); } c.body.setLinvel(v.clone().add(V((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3)), true); if (c.kind === 'npc') g.combat.thrown(c.ref, v); }
+  }
   private drop(i: number, fling = false) {
     const P = this.pulls[i]; this.pulls[i] = null; if (!P) return; P.list = P.list.filter((c) => this.alive(c)); const { g } = this, hand = g.vr.active ? i : 1, h = g.player.hands[hand], sp = h.relVel.length() / g.scaling.rigScale, go = fling && (!g.vr.active || sp > 1.3), aim = g.vr.active ? h.relVel.clone().normalize().lerp(h.aim, 0.55).normalize() : g.player.gaze.clone(), v = go ? aim.multiplyScalar(g.vr.active ? clamp(sp * 13, 24, 70) : 48).add(V(0, 2, 0)).add(g.player.vel) : g.player.vel.clone();
-    for (const c of P.list) { if (c.kind === 'prop') { c.ref.held = false; if (c.ref.gone || c.ref.body !== c.body) continue; c.ref.thrownAt = c.ref.pos.clone(); } else if (c.kind === 'shard') { c.ref.held = false; if (!g.destruct.debris.includes(c.ref)) continue; c.body.collider(0).setCollisionGroups(GROUPS.debris); } c.body.setLinvel(v.clone().add(V((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3)), true); if (c.kind === 'npc') g.combat.thrown(c.ref, v); }
+    this.toss(P.list, v);
     if (go) { g.bus.emit('throwObj', { p: P.at.clone(), mass: P.list[0].mass, speed: v.length() }); g.haptics.pulse(i, 1, 120); }
   }
   /** What a fist does besides hitting. Every fifth blow in a row sets off something bigger. */
   landed(n: Npc, at: Vector3, dir: Vector3, k: number, combo: number) {
     const { g } = this, big = combo > 0 && combo % 5 === 0;
+    if (this.kit) this.kit.landed(n, at, dir, k, big); else
     if (this.type === 'red') { this.fire.burn(n, 3); g.glow.burst(at, 9, 8, 0.09 * g.scaling.rigScale, 0.3, 0xffc870, 0xc02606, 2); }
     else if (this.type === 'blue') { let from = at.clone(), left = big ? 7 : 2; this.jolt(n, dir, 3); for (const q of g.combat.npcs) if (q !== n && q.hostile && q.state !== 'ko' && q.pose.p[1].distanceTo(at) < (big ? 16 : 7) && left-- > 0) { g.glow.bolt(from, q.pose.p[1], 0.06, 0x7ec8ff, 0.16, 0.15); this.jolt(q, q.pos.clone().sub(at).normalize(), big ? 6 : 2.5); from = q.pose.p[1].clone(); } }
     else if (this.type === 'steel') { if (g.suit.kid) return; n.shocked = Math.max(n.shocked, 0.25); g.glow.burst(at, 7, 7, 0.05 * g.scaling.rigScale, 0.2, 0xffffff, this.def.glow); for (const w of ['hand', 'cannon']) g.suit.kick(w, 0.8); }
@@ -323,7 +338,7 @@ export class PowerSystem {
     else if (this.type === 'red') { g.fx.explosion(at, 3); g.bus.emit('power', { kind: 'fwoosh', p: at.clone(), k: 1 }); this.fire.heat(at, 5, 4); g.combat.blast(at, 5.5, 10); g.props.blast(at, 5, 8, true); }
     else if (this.type === 'blue') { g.glow.bolt(at.clone().add(V(0, 60, 0)), at, 0.3, 0x7ec8ff, 0.25, 0.4); g.bus.emit('power', { kind: 'thunder', p: at.clone(), k: 1 }); }
     else if (this.type === 'steel') { g.bus.emit('power', { kind: 'sonic', p: at.clone(), k: 1 }); g.fx.ring(at, 7, 0.3); g.combat.blast(at, 6, 11); g.props.blast(at, 5.5, 8, true); g.destruct.shatterGlass(at, 9, 8); }
-    else { this.pulse(at, 8); g.bus.emit('power', { kind: 'field', p: at.clone(), k: 1 }); for (const q of g.combat.npcs) if (q.hostile && q.state !== 'ko' && q.pos.distanceTo(at) < 8) g.combat.knock(q, V(0, 9, 0)); }
+    else if (this.type === 'purple') { this.pulse(at, 8); g.bus.emit('power', { kind: 'field', p: at.clone(), k: 1 }); for (const q of g.combat.npcs) if (q.hostile && q.state !== 'ko' && q.pos.distanceTo(at) < 8) g.combat.knock(q, V(0, 9, 0)); }
   }
   private echoes: { n: Npc; d: Vector3; t: number; k: number }[] = [];
   private echo(dt: number) { for (let i = this.echoes.length - 1; i >= 0; i--) { const e = this.echoes[i]; if ((e.t -= dt) > 0) continue; this.echoes.splice(i, 1); if (e.n.gone) continue; const at = e.n.pose.p[1].clone(); this.g.glow.burst(at, 8, 5, 0.3, 0.3, 0xf3e2ff, 0x6a1fe0); this.g.fx.ring(at, 1.6, 0.2); this.g.combat.struck(e.n, e.d.setY(0.3).normalize(), 9 * e.k + 3, at, true, { zone: 'body', k: 0.9, side: 0, hold: 0.05 }); } }
@@ -348,7 +363,7 @@ export class PowerSystem {
   }
   private wq = new Quaternion();
   private aura(raw: number) {
-    const { g } = this, { player: p, glow, scaling: s, vr } = g; if (this.green || g.suit.kid) return; if (this.type === 'steel') { this.thrust(raw); return; } const d = this.def, seen = vr.active || !p.thirdPerson, k = raw * (g.perf.tier ? 1 : 0.6);
+    const { g } = this, { player: p, glow, scaling: s, vr } = g; if (this.green || g.suit.kid || this.kit) return; if (this.type === 'steel') { this.thrust(raw); return; } const d = this.def, seen = vr.active || !p.thirdPerson, k = raw * (g.perf.tier ? 1 : 0.6);
     const body = () => { const a = Math.random() * 6.28; return p.pos.clone().add(V(Math.cos(a) * 0.3, Math.random() * (seen ? 1.05 : 1.7) * s.scale, Math.sin(a) * 0.3)); };
     for (let i = 0; i < 2; i++) { const w = p.hands[i].world.clone().add(V((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12)); if (this.type === 'red' && Math.random() < k * 26) glow.mote(w, V(0, 0.5, 0).addScaledVector(p.vel, 0.7), 0.09, 0.02, 0.32, 0xffc65a, 0xc02606, 3); if (this.type === 'blue' && Math.random() < k * 9) glow.bolt(w, w.clone().add(V((Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4)), 0.006, 0x9ad8ff, 0.09, 0.3); if (this.type === 'purple' && Math.random() < k * 14) { const a = this.time * 5 + i * 3; glow.mote(p.hands[i].world.clone().add(V(Math.cos(a) * 0.14, Math.sin(a * 1.3) * 0.08, Math.sin(a) * 0.14)), V(), 0.045, 0.01, 0.4, 0xf3e2ff, 0x7a2cff, 0, 0); } }
     if (this.type === 'red') { if (Math.random() < k * 26) glow.flame(body(), 0.22, p.vel.clone().multiplyScalar(0.8)); if (this.jetting) { this.loud.jet = 1; for (let i = 0; i < 2; i++) for (const q of [p.hands[i].world, p.pos]) glow.mote(q.clone().add(V((Math.random() - 0.5) * 0.2, -0.1, (Math.random() - 0.5) * 0.2)), V((Math.random() - 0.5) * 2, -16, (Math.random() - 0.5) * 2).add(p.vel), 0.2, 0.5, 0.26, 0xfff0b8, 0xff4a0a, 0, 1); if (g.ground.heightAt(p.pos.x, p.pos.z) > p.pos.y - 6 && Math.random() < raw * 6) this.fire.heat(p.pos, 2.4, 2); } const v = Math.hypot(p.vel.x, p.vel.z); if (p.grounded && v > 15 && Math.random() < raw * 5) this.fire.light(p.pos.clone().addScaledVector(p.vel, -0.12), UP, 0.8); }

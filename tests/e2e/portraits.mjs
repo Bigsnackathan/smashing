@@ -1,9 +1,9 @@
 // Prints the heroes for the power panels with the game's own cover shader, into public/ui.
-// Run after npm run build: node tests/e2e/portraits.mjs [green|red|blue|purple|steel]
+// Run after npm run build: node tests/e2e/portraits.mjs [hero]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { open } from './harness.mjs';
 const dir = new URL('../../public/ui/', import.meta.url).pathname; mkdirSync(dir, { recursive: true });
-for (const p of process.argv[2] ? [process.argv[2]] : ['green', 'red', 'blue', 'purple', 'steel']) {
+for (const p of process.argv[2] ? [process.argv[2]] : ['green', 'red', 'blue', 'purple', 'steel', 'amber']) {
   const g = await open({ width: 640, height: 800, query: '&quality=high' });
   const url = await g.ev(async (p) => {
     document.getElementById('start').style.display = 'none'; game.settings.set('power', p); for (let i = 0; i < 40; i++) game.preview(0.04); game.render.renderer.shadowMap.needsUpdate = true;

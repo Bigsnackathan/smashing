@@ -37,6 +37,8 @@ export class InputState {
   resumed = false;
   /** Hands in tracking space (rig local, unscaled metres). */
   hands: [HandInput, HandInput] = [hand(-1), hand(1)];
+  /** Written back by the game, desktop only: which way an arm stretches, for example along a line it hangs from. */
+  reach: [Vector3 | null, Vector3 | null] = [null, null];
   /** Lets go of everything one side controls. */
   release(i: number) {
     const h = this.hands[i]; h.tracked = false; h.trigger = h.grip = 0; h.cast = false;

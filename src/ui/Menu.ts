@@ -14,8 +14,8 @@ interface Hit { x: number; y: number; w: number; h: number; act: () => void }
 const BEND = 1.55, PW = 1.5, PH = 1.05;
 const curved = () => { const g = new PlaneGeometry(PW, PH, 28, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i) / BEND; p.setX(i, Math.sin(a) * BEND); p.setZ(i, BEND - Math.cos(a) * BEND); } return g; };
 const W = 1200, H = 840, hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
-/** Widths of the chosen hero's card and of the four beside it: together they fill the panel. */
-const WIDE = 316, SLIM = 200;
+/** Widths of the chosen hero's card and of those beside it: together they fill the panel, however many heroes there are. */
+const COUNT = Object.keys(POWERS).length, WIDE = COUNT > 5 ? 290 : 316, SLIM = (1126 - WIDE - COUNT * 2) / (COUNT - 1);
 /** The panel that hangs in front of you in VR: hero, world and settings. Point with either hand and pull the trigger. */
 export class Menu {
   open = false; private tab = 'hero'; private mesh: Mesh; private cv = document.createElement('canvas'); private tex: CanvasTexture; private hits: Hit[] = []; private over = -1; private beam: Mesh; private dot: Mesh; private was = [true, true]; private armed = 0;

@@ -3,7 +3,7 @@ import { clamp, damp } from '../core/util';
 import type { InputState } from './Input';
 
 /** Turns a view-aligned hand into the WebXR grip pose: thumb up, knuckles forward. */
-const SIDE = new Vector3(1, 0, 0);
+const SIDE = new Vector3(1, 0, 0), UP_Y = new Vector3(0, 1, 0);
 const FIST = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
 
 /**
@@ -95,7 +95,7 @@ export class DesktopInput {
       h.pos.lerp(this.t, fast ? damp(60, dt) : damp(14, dt));
       h.quat.setFromEuler(this.e).multiply(FIST); h.tracked = true;
       h.grip = this.grab[i] ? 1 : 0; h.trigger = s.bothTriggers ? 1 : p > 0 ? 0.6 : 0; h.cast = k(i ? 'KeyQ' : 'KeyZ') || (i === 1 && p > 0.45 && h.cast); h.aim.set(0, 0, -1).applyEuler(this.e);
-      if (h.cast && p <= 0) this.t.add(this.v.set(side * -0.04, 0.12, -0.3).applyEuler(this.e)); if (s.bothTriggers) this.t.set(side * 0.2, 0.42, -0.24).add(this.head); if ((h.cast && p <= 0) || s.bothTriggers) h.pos.lerp(this.t, damp(22, dt));
+      if (h.cast && p <= 0) this.t.add(this.v.set(side * -0.04, 0.12, -0.3).applyEuler(this.e)); const far = s.reach[i]; if (far && p <= 0) { this.t.copy(far).multiplyScalar(0.56).applyAxisAngle(UP_Y, -this.yaw).add(this.head); this.t.x += side * 0.16; this.t.y -= 0.12; } if (s.bothTriggers) this.t.set(side * 0.2, 0.42, -0.24).add(this.head); if ((h.cast && p <= 0) || s.bothTriggers) h.pos.lerp(this.t, damp(22, dt));
     }
   }
   quat(out: Quaternion) { return out.setFromEuler(this.e.set(this.pitch, 0, 0)); }

@@ -1,7 +1,7 @@
 import type { PowerType } from '../core/Settings';
 
 export interface PowerDef { id: PowerType; name: string; line: string; skin: number[]; glow: number; hot: number; punch: number; run: number; walk: number; lift: number; armor: number; how: [string, string][] }
-/** Everything that sets the five heroes apart before a single ability is used. skin holds the three shades on offer. */
+/** Everything that sets the heroes apart before a single ability is used. skin holds the three shades on offer. */
 export const POWERS: Record<PowerType, PowerDef> = {
   green: { id: 'green', name: 'Strength', line: 'Leap across the bay, throw trucks, clap down a city block', skin: [0x5f9e3a, 0x3f7d2c, 0x2c5a26], glow: 0x9dff5a, hot: 0xe9ffc0, punch: 1, run: 24, walk: 5, lift: 2600, armor: 0.22,
     how: [['Grow', 'Hold both triggers (T)'], ['Leap', 'Hold and release A (Space)'], ['Haymaker', 'Hold one trigger, then swing (hold Q, click)'], ['Thunder clap', 'Slap your hands together (hold C)']] },
@@ -13,5 +13,7 @@ export const POWERS: Record<PowerType, PowerDef> = {
     how: [['Telekinesis', 'Point at something and hold grip, flick to throw (right mouse)'], ['Seeker bolts', 'Right trigger (Q)'], ['Shield', 'Hold left trigger (hold Z)'], ['Float', 'Press A, right stick up or down (Space, X)'], ['Blink', 'Click the left stick (Shift)'], ['Singularity', 'Both triggers with your fists above your head (T)']] },
   steel: { id: 'steel', name: 'Armor', line: 'An ordinary teenager, until the armor answers the call', skin: [0xdba883, 0xa9734f, 0x6b4632], glow: 0x35ffd0, hot: 0xd8fff4, punch: 0.7, run: 26, walk: 5.4, lift: 2400, armor: 0.16,
     how: [['Call the armor', 'Hold both triggers (hold T)'], ['Fly', 'Press A, then steer by looking (Space)'], ['Boost', 'Click the left stick (Shift)'], ['Pulse shot', 'Tap a trigger (Q)'], ['Cutting beam', 'Hold a trigger (hold Q)'], ['Missile swarm', 'Both triggers with your fists above your head (hold H)'], ['Send it away', 'Fists together, hold both triggers (hold T)']] },
+  amber: { id: 'amber', name: 'Grapple', line: 'Swing between towers, yank cars out of the street', skin: [0xd9a23a, 0xb67f22, 0x7d5614], glow: 0xffc02a, hot: 0xfff3c4, punch: 0.6, run: 30, walk: 6, lift: 1900, armor: 0.26,
+    how: [['Swing', 'Point up at a building and hold a trigger (hold Q or Z)'], ['Fly on', 'Let go at the end of the swing, then use the other hand'], ['Zip', 'Press A while you hang on a line (Space)'], ['Spring', 'Press A on the ground, and again in the air (Space)'], ['Yank', 'Hold a trigger on a car, a person or a wall and pull (hold Q)'], ['Throw', 'Swing it around and let go of the trigger (let go of Q)'], ['Dive', 'Right stick down in the air (X)'], ['Tie up', 'Clap (hold C)'], ['The knot', 'Both triggers with your fists above your head (T)']] },
 };
 export const HAIRS = [0x8a6f60, 0x2a211d, 0xd9b070, 0xa8452a, 0xe8e6e2, 0x4a4f8a], SHIRTS = [0x5a7fb8, 0xb8453a, 0x3a3d42, 0xd8d2c4, 0x4f8a5a, 0xd9a23a, 0x6f4a9a], PANTS = [0xffffff, 0x8a8f98, 0xb89a72, 0x5f7a5a];

@@ -60,6 +60,7 @@ export class SuperJumpSystem {
   }
   /** Returns the fall speed that is left after going through what was hit. */
   landed(speed: number): number {
+    if (this.g.powers.kit?.soft) speed *= 0.25;
     const { player: p, scaling: s, destruct, bus } = this.g;
     this.lastLanding = speed;
     if (this.from) { const far = Math.hypot(p.pos.x - this.from.x, p.pos.z - this.from.z), high = this.peak - this.from.y; if (far > 90 || high > 90) { const record = far > this.best + 1; this.best = Math.max(this.best, far); bus.emit('toast', { text: `${record ? 'LONGEST LEAP' : 'LEAP'} ${Math.round(far)} m, ${Math.round(high)} m HIGH` }); } this.from = null; }
