@@ -21,6 +21,8 @@ const S = SPAN * 60;
  * Keeps the part of the world around you in full detail and the rest as a cheap skyline. A worker builds the pieces;
  * they are put in place a few at a time so that no frame has to pay for a whole neighbourhood.
  */
+/** Houses go before finer ground that is up to this much nearer, in metres: ground is there in a coarse form, a street is not. */
+const SOON = 90;
 /** Far trees: a lumpy crown, and a conifer of three skirts. */
 function crowns(): BufferGeometry[] {
   const ball = new IcosahedronGeometry(2.3, 1), p = ball.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.86 + 0.34 * Math.abs(Math.sin(p.getX(i) * 1.7 + p.getY(i) * 2.3) * Math.cos(p.getZ(i) * 1.9 + 0.6)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.82 + 4.7, p.getZ(i) * k); } ball.computeVertexNormals();
@@ -70,6 +72,8 @@ export class WorldStream {
     }
   }
   get busy() { return this.owed + this.soon.length + this.steps.length; }
+  /** How many of these kinds wait for the worker. They share its time by distance, so a long list of one kind does not keep another from being asked for. */
+  private owes(...kinds: Job[]) { let n = 0; for (const q of this.queue) if (kinds.includes(q.job)) n++; return n; }
   private get owed() { return this.waiting.size + this.queue.length; }
 
   // ------------------------------------------------------------------ journeys
@@ -154,10 +158,10 @@ export class WorldStream {
     for (const c of CITIES) {
       if (!c.id) continue; const r = cityRect(c); if (p.x < r.x0 - R || p.x > r.x1 + R || p.z < r.z0 - R || p.z > r.z1 + R) continue;
       const lo = (v: number, o: number) => Math.max(0, Math.floor((v - R - o) / S)), ai = Math.min((c.i1 - c.i0) / SPAN - 1, Math.floor((p.x + R - r.x0) / S)), bi = Math.min((c.j1 - c.j0) / SPAN - 1, Math.floor((p.z + R - r.z0) / S));
-      for (let a = lo(p.x, r.x0); a <= ai; a++) for (let b = lo(p.z, r.z0); b <= bi; b++) { const key = `c${c.id}:${a}:${b}`, d = away(roadAt(c.i0 + a * SPAN) + S / 2, roadAt(c.j0 + b * SPAN) + S / 2, S / 2); if (d > R || (this.sectors.has(key) && (!now || this.sectors.get(key)))) continue; list.push([d, key, () => this.ask<SectorData>('sector', [c.id, a, b], (x) => this.open(key, x, now, d), now, [roadAt(c.i0 + a * SPAN) + S / 2, roadAt(c.j0 + b * SPAN) + S / 2, 0, S / 2]), 'sector', [c.id, a, b]]); }
+      for (let a = lo(p.x, r.x0); a <= ai; a++) for (let b = lo(p.z, r.z0); b <= bi; b++) { const key = `c${c.id}:${a}:${b}`, d = away(roadAt(c.i0 + a * SPAN) + S / 2, roadAt(c.j0 + b * SPAN) + S / 2, S / 2); if (d > R || (this.sectors.has(key) && (!now || this.sectors.get(key)))) continue; list.push([d, key, () => this.ask<SectorData>('sector', [c.id, a, b], (x) => this.open(key, x, now, d), now, [roadAt(c.i0 + a * SPAN) + S / 2, roadAt(c.j0 + b * SPAN) + S / 2, -SOON, S / 2]), 'sector', [c.id, a, b]]); }
     }
-    for (const s of SITES) { const key = `s${s.id}`, d = away(s.x, s.z, Math.max(s.hx, s.hz)); if (d > R + (now ? 0 : 150) || (this.sectors.has(key) && (!now || this.sectors.get(key)))) continue; list.push([d, key, () => this.ask<SectorData>('site', [s.id], (x) => this.open(key, x, now, d), now, [s.x, s.z, 0, Math.max(s.hx, s.hz)]), 'site', [s.id]]); }
-    list.sort((a, b) => a[0] - b[0]); if (this.list) { for (const q of list) this.note(q[3], q[4]); return; } for (const [, key, go] of list) { if (!now && this.owed > 10) break; this.sectors.set(key, null); go(); }
+    for (const s of SITES) { const key = `s${s.id}`, d = away(s.x, s.z, Math.max(s.hx, s.hz)); if (d > R + (now ? 0 : 150) || (this.sectors.has(key) && (!now || this.sectors.get(key)))) continue; list.push([d, key, () => this.ask<SectorData>('site', [s.id], (x) => this.open(key, x, now, d), now, [s.x, s.z, -SOON, Math.max(s.hx, s.hz)]), 'site', [s.id]]); }
+    list.sort((a, b) => a[0] - b[0]); if (this.list) { for (const q of list) this.note(q[3], q[4]); return; } let left = 10 - this.owes('sector', 'site'); for (const [, key, go] of list) { if (!now && left-- <= 0) break; this.sectors.set(key, null); go(); }
     // What you have damaged is kept for longer, but not for ever
     const old: [number, Sector][] = []; for (const s of this.sectors.values()) if (s) { const d = away(s.x, s.z, s.r); if (d > this.reach * 1.25 + (s.key[0] === 's' ? 160 : 0)) old.push([this.touched(s) ? d : d + 1e6, s]); }
     old.sort((a, b) => b[0] - a[0]); const plain = old.filter((o) => o[0] >= 1e6).length, keep = this.keep; old.slice(0, Math.max(plain, old.length - keep)).slice(0, 2).forEach((o) => this.close(o[1]));
@@ -165,7 +169,7 @@ export class WorldStream {
   private country(now: boolean) {
     const p = this.from ?? this.g.player.pos, R = this.wild, gap = (v: number, a: number, s: number) => Math.max(0, a * s - v, v - (a + 1) * s), list: [number, () => void, number, number][] = [];
     for (let a = Math.floor((p.x - R) / TILE); a <= Math.floor((p.x + R) / TILE); a++) for (let b = Math.floor((p.z - R) / TILE); b <= Math.floor((p.z + R) / TILE); b++) { const key = `${a},${b}`; if (this.tiles.has(key) && (!now || this.tiles.get(key))) continue; list.push([Math.hypot(gap(p.x, a, TILE), gap(p.z, b, TILE)), () => { this.tiles.set(key, null); this.ask<PropSpawn[]>('tile', [a, b], (d) => { if (this.tiles.get(key) !== null) return; const out: Prop[] = []; const put = () => { if (this.tiles.get(key) !== null) return; this.plant(d, out); this.tiles.set(key, out); }; now ? put() : this.steps.push(put); }, now, [(a + 0.5) * TILE, (b + 0.5) * TILE, 40, TILE / 2]); }, a, b]); }
-    list.sort((a, b) => a[0] - b[0]); if (this.list) { for (const q of list) this.note('tile', [q[2], q[3]]); return; } for (const [, f] of list) { if (!now && this.owed > 12) break; f(); }
+    list.sort((a, b) => a[0] - b[0]); if (this.list) { for (const q of list) this.note('tile', [q[2], q[3]]); return; } let left = 12 - this.owes('tile'); for (const [, f] of list) { if (!now && left-- <= 0) break; f(); }
     for (const [k, l] of this.tiles) if (l) { const [a, b] = k.split(',').map(Number); if (Math.hypot(gap(p.x, a, TILE), gap(p.z, b, TILE)) > R * 1.4) { this.tiles.delete(k); this.steps.push(() => { for (const q of l) if (!q.gone && !q.held) this.g.props.remove(q); }); } }
     const F = this.g.perf.tier ? 1900 : 1150; let n = 1; // distant woods
     for (let a = Math.floor((p.x - F) / WOOD); a <= Math.floor((p.x + F) / WOOD); a++) for (let b = Math.floor((p.z - F) / WOOD); b <= Math.floor((p.z + F) / WOOD); b++) { const key = `${a},${b}`; if (this.woods.has(key) || n <= 0 || this.owed > 8 || Math.hypot(gap(p.x, a, WOOD), gap(p.z, b, WOOD)) > F) continue; n--; this.woods.set(key, null); this.ask<TreeData>('wood', [a, b], (d) => this.steps.push(() => this.grow(key, d)), false, [(a + 0.5) * WOOD, (b + 0.5) * WOOD, 500, WOOD / 2]); }
