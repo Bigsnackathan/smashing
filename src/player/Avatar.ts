@@ -23,6 +23,9 @@ export class Avatar {
   cover: { hands: [Vector3, Vector3]; fists: [number, number]; hunch: number; twist: number; wide: number; bulk?: number } | null = null;
   /** How far the woven suit has spread, and whether the helmet is shut. Written by the suit system. */
   woven = 0; sealed = false; legs = true; shod = true; get suit() { return this.c.suit; } bone(n: string) { return this.b[n]; }
+  get meshes(): Mesh[] { return [...this.c.parts, ...this.c.heads]; }
+  /** Puts the finished suit on him without any ceremony. */
+  armed(on: boolean) { const { suit } = this.c; this.sealed = on; this.legs = this.shod = !on; suit.body.visible = suit.head.visible = on; if (on) for (const q of suit.pos) q.set(0, 0, 0, 0); }
   mirror: { plane: { z: number; x0: number; x1: number }; root: Group } | null = null;
   private inv = new Matrix4();
 

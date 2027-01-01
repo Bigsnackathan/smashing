@@ -35,6 +35,8 @@ export class Npc {
   phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
   target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
   /** How fast its body was flying a moment ago. */ readonly rush = V(); /** The last thing it flew into. */ met: unknown = null; leaving = false; /** The push of recent blows, still working its way through the body. */ readonly flinch = V(); /** Where to hide while the gun cools down. */ cover: Vector3 | null = null; vy = 0; /** Standing on something above the street. */ high = false; jink = 0; burst = 0; burn = 0; shocked = 0; /** Seconds left inside a block of ice. */ ice = 0; thrown = false; /** Somebody he has come to save: his own fists pass them by. */ spared = false; byPlayer = false; squad = -1; fear = 0; /** Pose numbers on springs, and how fast they move. */ readonly sm = new Float32Array(18); readonly smv = new Float32Array(18); fresh = true; readonly gait = new Gait(); path: Vector3[] = []; far = false; lean = 0; /** How far a trailing foot holds the hips down. */ sink = 0; blend = 1.15;
+  /** In a game with a friend: its number on both sides, whether the friend's side thinks for it, and whether it is in the friend's hands. */
+  uid = 0; puppet = false; taken = false;
   /** What the last blows are still doing to this body. */
   readonly r = new Reaction(); fist = [-9, -9];
   /** Which way the blow being thrown is committed, how long someone has been getting nowhere, and how long they have been on their way out. */

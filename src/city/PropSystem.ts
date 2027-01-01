@@ -1,8 +1,11 @@
 import { BufferAttribute, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, Sphere } from 'three';
+import { uPass } from '../render/Film';
 import type { Game } from '../core/Game';
 import { UP, V, clamp } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
 import { L } from '../render/TextureLab';
+import type { PropSpawn } from './CityGenerator';
+import { nameTag } from '../net/Things';
 import { PAINTS, dent, makePropTypes, propMaterial, type Dent, type PropType, type WheelSpot } from './PropModels';
 
 export interface Prop {
@@ -17,9 +20,11 @@ export interface Prop {
   armor: number;
   /** How far a vehicle has come apart: wheels off (bits 0-3), windows out (4), door (5), bonnet (6). */
   lost: number; alarm: number;
+  /** In a game with a friend: its number on both sides, whether the friend's side moves it (1, or 2 when somebody drives it), and whether it has ever been moved. */
+  net: number; ghost: number; stirred: boolean;
 }
 /** Everything of one kind that is drawn. moved: its bounds may be too wide by now. */
-interface Drawn { mesh: InstancedMesh; list: Prop[]; moved: boolean }
+interface Drawn { mesh: InstancedMesh; list: Prop[]; moved: boolean; /** How many at the front of the list the eyes can see. */ seen: number }
 const CELL = 40, WHITE = new Color(1, 1, 1);
 
 /** Street furniture below about chest height, whose sun shadow is only a few texels wide on a headset. */
@@ -41,15 +46,22 @@ export class PropSystem {
 
   init() {
     this.g.bus.on('shock', (e) => { if (e.power < 2) return; let n = 2; for (const p of this.near(e.p, 14 + e.r)) if (n > 0 && p.type.far && p.type.vehicle && !p.driven && !p.alarm && p.body && p.hp > 0.6 && p.hp < 2 && Math.random() < 0.4) { p.alarm = 7; n--; } });
-    for (const s of this.g.city.props) this.spawn(s.type, s.x, s.y, s.z, s.ry, s.tint);
+    for (const s of this.g.city.props) this.plant(s);
     this.patrol(true);
   }
+  /** Something that belongs to the city from the start. */
+  plant(s: PropSpawn) { const p = this.spawn(s.type, s.x, s.y, s.z, s.ry, s.tint); this.g.coop?.things.planted(p, nameTag(s.type, s.x, s.y, s.z)); return p; }
+  *all(): Generator<Prop> { for (const c of this.cells.values()) for (const p of c) if (!p.gone) yield p; }
+  /** Takes away its body, so that it gets one that suits what it has become. */
+  limp(p: Prop) { const near = !!p.body; this.drop(p); if (near) this.wake(p); }
+  /** A dent somebody else has made. */
+  beatIn(p: Prop, d: Dent) { this.bend(p, d.r < 0 ? FLAT : d); }
   /** Where the drawn set was last worked out from; the distant woods begin where it ends. */
   get center() { return this.lastRefresh; }
   spawn(name: string, x: number, y: number, z: number, ry = 0, tint?: number): Prop {
     const type = this.types[name];
     const color = name === 'barrel' ? new Color(tint === 1 ? 0xb8241a : 0x3a6ea5) : name === 'police' || name === 'ambulance' ? new Color(0xeceef0) : name === 'firetruck' ? new Color(0xb51d16) : name === 'boulder' ? new Color(tint === 1 ? 0x77756c : 0xb0683f) : name === 'jeep' ? new Color(0x8c7a55) : tint === undefined ? WHITE.clone() : PAINTS[tint % PAINTS.length].clone();
-    const p: Prop = { id: this.count++, name, type, pos: V(x, y + type.cy, z), quat: new Quaternion().setFromAxisAngle(UP, ry), color, body: null, anchored: type.anchor > 0, hp: type.vehicle ? 1 : type.hp, slot: -1, lod: name, cell: '', unique: null, gone: false, held: false, burning: 0, thrownAt: null, thrownByPlayer: false, explosive: (name === 'barrel' && tint === 1) || name === 'tank', driven: false, lastHit: -9, armor: 0, lost: 0, alarm: 0 };
+    const p: Prop = { id: this.count++, name, type, pos: V(x, y + type.cy, z), quat: new Quaternion().setFromAxisAngle(UP, ry), color, body: null, anchored: type.anchor > 0, hp: type.vehicle ? 1 : type.hp, slot: -1, lod: name, cell: '', unique: null, gone: false, held: false, burning: 0, thrownAt: null, thrownByPlayer: false, explosive: (name === 'barrel' && tint === 1) || name === 'tank', driven: false, lastHit: -9, armor: 0, lost: 0, alarm: 0, net: 0, ghost: 0, stirred: false };
     this.place(p); this.fresh.push(p);
     return p;
   }
@@ -95,6 +107,7 @@ export class PropSystem {
   private drop(p: Prop) { if (p.body) { this.g.phys.removeBody(p.body); p.body = null; } this.live.delete(p); }
   /** Swaps a fixed or driven object to free dynamics. */
   loosen(p: Prop, dir?: Vector3, energy = p.type.anchor): Body {
+    p.stirred = true; if (p.ghost) { if (this.g.coop.things.rigid(p)) return this.wake(p); this.g.coop.things.claim(p); }
     if ((p.anchored || p.driven) && p.body) { this.g.phys.removeBody(p.body); p.body = null; }
     const v = p.driven ? this.g.traffic.release(p) : null;
     if (p.anchored && p.name === 'hydrant') { this.g.fx.jet(p.pos.clone()); this.g.bus.emit('hydrant', { p: p.pos.clone() }); }
@@ -102,7 +115,8 @@ export class PropSystem {
     p.driven = false;
     const b = this.wake(p); if (v) b.setLinvel(v, true); b.wakeUp(); return b;
   }
-  remove(p: Prop) {
+  remove(p: Prop, quiet = false) {
+    this.g.coop?.things.removed(p, quiet);
     this.drop(p); p.gone = true; this.cells.get(p.cell)?.delete(p);
     if (p.unique) this.restore(p); this.bent.delete(p); this.unshow(p);
     this.g.interact.forget(p);
@@ -111,12 +125,12 @@ export class PropSystem {
   // ------------------------------------------------------------------ damage
   /** An impact of the given energy at a point on this object. */
   hit(p: Prop, at: Vector3, dir: Vector3, energy: number, byPlayer: boolean, push = true) {
-    if (p.gone) return;
+    if (p.gone || (p.ghost && this.g.coop.things.forward(p, at, dir, energy))) return;
     const t = p.type; energy *= this.g.powers.ices.crack(p, energy, dir);
     if (p.anchored && energy < t.anchor) { if (energy > 200) this.g.bus.emit('impact', { p: at, energy, material: t.mat, byPlayer }); return; }
     if (t.limb && p.driven && t.mat === 'concrete' && !byPlayer) { if (energy < 200000) return; energy = 60000; } // masonry it brings down on itself; a whole storey still counts
     if (t.limb && p.driven) energy = Math.min(energy, 170000); if (p.armor > 0 && p.driven && (p.armor -= energy) > 0) { if (t.mat === 'concrete') { this.g.bus.emit('impact', { p: at.clone(), energy, material: 'concrete', byPlayer }); this.g.fx.chips(at, dir.clone().multiplyScalar(-6), 12, 0.2, 'concrete', 0.5); this.g.fx.dust(at, 2, 1.2, dir.clone().multiplyScalar(-1), 'concrete'); } else { this.g.bus.emit('vehicleHit', { p: at.clone(), energy }); this.dentProp(p, at, dir, energy); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), 6, 0.08, 'metal'); } return; }
-    const drove = p.driven && !!t.far && p.armor <= 0; const b = this.loosen(p, dir, energy); if (drove && energy > 4000) this.bail(p);
+    const drove = p.driven && p.ghost !== 1 && !!t.far && p.armor <= 0; const b = this.loosen(p, dir, energy); if (drove && energy > 4000) this.bail(p);
     this.g.bus.emit(t.vehicle ? 'vehicleHit' : 'impact', { p: at.clone(), energy, material: t.mat, byPlayer } as any);
     if (push && !p.held) {
       const dv = Math.min(42, Math.sqrt((2 * energy) / t.mass) * 0.8), j = dir.clone().multiplyScalar(dv * t.mass); j.y += dv * t.mass * 0.22;
@@ -154,7 +168,7 @@ export class PropSystem {
     const k = Math.cbrt(energy / 1000);
     this.bend(p, { p: l, dir: dir.clone().applyQuaternion(this.inv), r: clamp(0.5 + k * 0.17, 0.5, 2.4), depth: clamp(k * 0.055, 0.05, 0.62) });
   }
-  private bend(p: Prop, d: Dent) { const l = this.bent.get(p); if (l) l.push(d); else this.bent.set(p, [d]); }
+  private bend(p: Prop, d: Dent) { this.g.coop?.things.bent(p, d); const l = this.bent.get(p); if (l) l.push(d); else this.bent.set(p, [d]); }
   /** Cars with dents that have not been beaten out yet, oldest first. */
   private bent = new Map<Prop, Dent[]>();
   /** Works off the dents, the ones the player can see best first. */
@@ -202,12 +216,12 @@ export class PropSystem {
     this.remove(p);
   }
   /** A walker's limb cannot simply be plucked off while its plating holds. */
-  bolted(p: Prop) { return p.driven && !!p.type.limb && p.armor > (p.name === 'giantslab' ? 40000 : 130000); }
+  bolted(p: Prop) { return (p.ghost > 0 && this.g.coop.things.rigid(p)) || p.driven && !!p.type.limb && p.armor > (p.name === 'giantslab' ? 40000 : 130000); }
   explode(p: Prop) {
     if (p.gone) return;
     if (p.name === 'drone') { const at = p.pos.clone(); this.remove(p); this.g.fx.explosion(at, 1.8); this.g.bus.emit('explosion', { p: at, r: 1.8 }); this.g.combat.blast(at, 2.5, 5); return; }
     const at = p.pos.clone(), r = p.name === 'tank' ? 11 : p.type.vehicle ? 6.5 : 4.5, keep = p.type.vehicle;
-    p.burning = 0; p.explosive = false;
+    p.burning = 0; p.explosive = false; if (keep) this.g.coop?.things.burst(p);
     if (!keep) this.remove(p);
     else { p.color.setRGB(0.07, 0.065, 0.06); this.repaint(p); p.hp = 1e9; this.loosen(p).applyImpulse({ x: (Math.random() - 0.5) * 4 * p.type.mass, y: 7 * p.type.mass, z: (Math.random() - 0.5) * 4 * p.type.mass }, true); }
     this.g.fx.explosion(at, r); if (keep) this.g.powers.fire.light(p.pos, UP, Math.min(2, 0.7 + p.type.half[2] * 0.3), null, p);
@@ -224,7 +238,7 @@ export class PropSystem {
       if (p === skip || p.held || Math.abs(p.pos.y - c.y) > r) continue;
       const d = p.pos.clone().sub(c), l = d.length(), k = 1 - l / (r + 0.01), e = 0.5 * p.type.mass * (dv * k) ** 2;
       if (p.anchored && e < p.type.anchor) continue;
-      if (p.driven && p.type.limb) { if (damage) this.hit(p, p.pos.clone(), d.divideScalar(l || 1), Math.min(e * 0.02, 60000 * k), true, false); continue; }
+      if ((p.driven && p.type.limb) || (p.ghost && this.g.coop.things.rigid(p))) { if (damage) this.hit(p, p.pos.clone(), d.divideScalar(l || 1), Math.min(e * 0.02, 60000 * k), true, false); continue; }
       const m = clamp(900 / p.type.mass, 0.25, 1.5) * dv * k;
       d.divideScalar(l || 1); d.y = Math.max(d.y, 0.45); const b = this.loosen(p, d, e);
       b.applyImpulse(d.clone().multiplyScalar(m * p.type.mass), true); b.applyTorqueImpulse({ x: (Math.random() - 0.5) * m * p.type.mass * 0.3, y: 0, z: (Math.random() - 0.5) * m * p.type.mass * 0.3 }, true);
@@ -232,13 +246,13 @@ export class PropSystem {
     }
   }
   push(c: Vector3, r: number, vel: Vector3, dv: number) {
-    for (const p of this.near(c, r)) if (!p.anchored && !p.held && !p.driven && p.type.mass < 1600) { const k = dv * clamp(80 / p.type.mass, 0.05, 1.4); if (k > 0.3) this.wake(p).applyImpulse({ x: vel.x * 0.04 * k * p.type.mass, y: k * 0.5 * p.type.mass, z: vel.z * 0.04 * k * p.type.mass }, true); }
+    for (const p of this.near(c, r)) if (!p.anchored && !p.held && (!p.driven || p.ghost === 1) && p.type.mass < 1600) { const k = dv * clamp(80 / p.type.mass, 0.05, 1.4); if (k > 0.3) this.loosen(p).applyImpulse({ x: vel.x * 0.04 * k * p.type.mass, y: k * 0.5 * p.type.mass, z: vel.z * 0.04 * k * p.type.mass }, true); }
   }
   /** Something enormous landed on it. */
   crush(p: Prop, speed: number) {
     if (p.gone || speed < 3 || this.time - p.lastHit < 0.4) return;
     p.lastHit = this.time;
-    if (p.type.vehicle) { this.hit(p, p.pos.clone().setY(p.pos.y + p.type.half[1]), V(0, -1, 0), p.type.mass * 500, false, false); this.bent.set(p, [...(this.bent.get(p) ?? []), FLAT]); }
+    if (p.type.vehicle) { this.hit(p, p.pos.clone().setY(p.pos.y + p.type.half[1]), V(0, -1, 0), p.type.mass * 500, false, false); this.bend(p, FLAT); }
     else if (p.type.mass < 700) { this.g.fx.chips(p.pos, V(0, 2, 0), 8, 0.12, p.type.mat); this.remove(p); }
   }
 
@@ -280,7 +294,7 @@ export class PropSystem {
   /** Makes one thing another size, 1 being the size it was made in. Its weight, its toughness and its body follow. */
   resize(p: Prop, size: number) {
     const k = size / (p.size ?? 1), t = p.type, held = p.held, v = this.loosen(p).linvel(), was = { x: v.x, y: v.y, z: v.z }, up = (p.type.vehicle ? t.cy : t.half[1]) * (k - 1); this.drop(p); p.size = size;
-    p.type = { ...t, half: [t.half[0] * k, t.half[1] * k, t.half[2] * k], cy: t.cy * k, mass: Math.max(0.4, t.mass * k ** 3), hp: t.hp * k * k, anchor: 0 }; p.pos.y += up; const b = this.wake(p); b.setLinvel(was, true); b.wakeUp(); this.relocate(p); this.sync(p); if (held) { p.held = false; this.g.interact.forget(p); }
+    p.type = { ...t, half: [t.half[0] * k, t.half[1] * k, t.half[2] * k], cy: t.cy * k, mass: Math.max(0.4, t.mass * k ** 3), hp: t.hp * k * k, anchor: 0 }; p.pos.y += up; const b = this.wake(p); b.setLinvel(was, true); b.wakeUp(); this.relocate(p); this.sync(p); if (held) { p.held = false; this.g.interact.forget(p); } this.g.coop?.things.sized(p);
   }
   /** Grows a kind's bounds to hold p. They shrink again at the next refresh. */
   private bound(m: InstancedMesh, p: Prop) { const b = m.boundingSphere; if (!b) return; if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere!; b.radius = Math.max(b.radius, b.center.distanceTo(p.pos) + s.radius + s.center.length() + Math.abs(p.type.cy)); }
@@ -308,7 +322,28 @@ export class PropSystem {
   private grow(n: string, t: PropType, near: boolean) {
     const old = this.meshes[n], mesh = new InstancedMesh(near ? t.geo : t.far!, this.mat, Math.max(16, Math.ceil((old?.list.length ?? 0) * 1.6))); mesh.receiveShadow = near; mesh.castShadow = near && (this.g.perf.tier > 0 || !low(t) && n !== 'gianthead' && n !== 'giantslab'); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE); mesh.boundingSphere = new Sphere(); mesh.count = 0;
     if (old) { mesh.instanceMatrix.array.set(old.mesh.instanceMatrix.array); mesh.instanceColor!.array.set(old.mesh.instanceColor!.array); mesh.boundingSphere.copy(old.mesh.boundingSphere!); this.group.remove(old.mesh); old.mesh.dispose(); }
-    this.group.add(mesh); const e = { mesh, list: old?.list ?? [], moved: true }; this.meshes[n] = e; return e;
+    this.group.add(mesh); const e: Drawn = { mesh, list: old?.list ?? [], moved: true, seen: 1e9 }; this.meshes[n] = e;
+    // Reflections look the other way and shadows fall from behind, so those still draw every one
+    mesh.onBeforeRender = () => { if (!uPass[0]) mesh.count = Math.min(e.seen, e.list.length); }; mesh.onAfterRender = () => { mesh.count = e.list.length; }; return e;
+  }
+  /**
+   * A kind is drawn in one go, all round the player. Just before each picture, those in front of the eyes are moved to the head of their list
+   * and only they are drawn. half is the widest angle the eyes reach from straight ahead; anything past a quarter turn means all round.
+   */
+  face(eye: Vector3, gaze: Vector3, half: number) {
+    const k = half > 1.5 ? -2 : Math.cos(half);
+    for (const n in this.meshes) {
+      const e = this.meshes[n], L = e.list; let i = 0, j = L.length - 1; if (j < 0) { e.seen = 0; continue; }
+      while (i <= j) { if (this.ahead(L[i], eye, gaze, k)) i++; else if (!this.ahead(L[j], eye, gaze, k)) j--; else this.swap(e, i++, j--); } e.seen = i;
+    }
+  }
+  private ahead(p: Prop, eye: Vector3, gaze: Vector3, k: number) {
+    const g = p.type.geo; if (!g.boundingSphere) g.computeBoundingSphere(); const s = g.boundingSphere!, r = s.radius + s.center.length() + Math.abs(p.type.cy), x = p.pos.x - eye.x, y = p.pos.y - eye.y, z = p.pos.z - eye.z;
+    return x * gaze.x + y * gaze.y + z * gaze.z > Math.sqrt(x * x + y * y + z * z) * k - r;
+  }
+  private swap(e: Drawn, i: number, j: number) {
+    const p = e.list[i], q = e.list[j]; e.list[i] = q; q.slot = i; e.list[j] = p; p.slot = j;
+    for (const [a, n] of [[e.mesh.instanceMatrix, 16], [e.mesh.instanceColor!, 3]] as const) { const v = a.array; for (let c = 0; c < n; c++) { const t = v[i * n + c]; v[i * n + c] = v[j * n + c]; v[j * n + c] = t; } a.needsUpdate = true; }
   }
   /** Takes one prop out of what is drawn: the last one of its kind moves into its place. */
   private unshow(p: Prop) {
@@ -360,7 +395,7 @@ export class PropSystem {
     for (const p of this.live) {
       const b = p.body!;
       if (p.burning > 0) {
-        p.burning -= dt; if (Math.random() < dt * 16) this.g.fx.dust(p.pos.clone().setY(p.pos.y + 0.6), 1, 0.9, V(0, 1.6, 0), 'metal', Math.random() < 0.5 ? 0xff8a2a : 0x2b2725, 0.85);
+        if (!p.ghost) p.burning -= dt; if (Math.random() < dt * 16) this.g.fx.dust(p.pos.clone().setY(p.pos.y + 0.6), 1, 0.9, V(0, 1.6, 0), 'metal', Math.random() < 0.5 ? 0xff8a2a : 0x2b2725, 0.85);
         if (p.burning <= 0) { this.explode(p); continue; }
       }
       if (p.type.far && p.type.vehicle && p.hp < 0.5 && !p.burning && Math.random() < dt * 4) { const f = V(0, p.type.half[1] * 0.4, -p.type.half[2] * 0.8).applyQuaternion(p.quat).add(p.pos); this.g.fx.dust(f, 1, 0.7, V(0, 1.6, 0), 'metal', p.hp < 0.25 ? 0x2b2725 : 0xb9b9b9, 0.5); }

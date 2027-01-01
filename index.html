@@ -31,6 +31,7 @@
 
   dialog { border:0; padding:22px var(--pad) 40px; margin:0 0 0 auto; width:min(720px,100%); height:100%; max-height:none; max-width:none; color:var(--paper); background:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--body) 32%,var(--deep)) 1.6px,transparent 2px) 0 0/11px 11px,linear-gradient(160deg,color-mix(in srgb,var(--body) 42%,var(--deep)),var(--deep) 45%); border-left:9px solid var(--ink); box-shadow:-6px 0 0 var(--hot) } dialog[open] { animation:in .22s cubic-bezier(.2,1.3,.4,1) } @keyframes in { from { transform:translateX(60px) skewX(-4deg) } } dialog::backdrop { background:rgba(0,0,0,.55) } dialog h2 { margin:0 0 0 -8px; line-height:0 } dialog h2 canvas { height:92px; width:auto; max-width:100% } .head { display:flex; justify-content:space-between; align-items:center; gap:12px } .head .act.main { font-size:21px; min-height:62px; padding:6px 28px 14px }
   .op { margin-top:20px } .op h3,#keys h3 { margin:0 0 6px; color:var(--hot); font-size:27px; font-weight:800; line-height:1.1; text-shadow:0 2px 0 var(--ink) } .op .row { gap:8px 6px } .op button { position:relative; z-index:0; min-height:52px; padding:4px 22px 11px; font-weight:800; font-size:21px; text-shadow:0 0 4px var(--ink),0 1px 2px var(--ink) } .op button[aria-pressed=true] { color:var(--ink); text-shadow:none } .op p { margin:6px 0 0 }
+  #duo-list input { font:400 34px/1 'Bowlby One',Impact,sans-serif; letter-spacing:.12em; text-transform:uppercase; width:7.5em; height:56px; padding:2px 14px; color:var(--ink); background:var(--paper); border:4px solid var(--ink); border-radius:0 } #duo-list input:focus-visible { outline:4px solid var(--hot) } #duo-list .code { margin:4px 0 2px; font:400 clamp(50px,11vw,84px)/1.1 'Bowlby One',Impact,sans-serif; letter-spacing:.1em; color:var(--hot); text-shadow:0 4px 0 var(--ink); user-select:all }
   #keys table { border-collapse:collapse; width:100%; margin-bottom:24px } #keys td { padding:7px 14px 7px 0; vertical-align:top; line-height:1.2 } #keys tr+tr td { border-top:3px solid color-mix(in srgb,var(--ink) 70%,transparent) } #keys td:first-child { font-weight:800; font-size:22px; width:32% } #keys td:last-child { width:27%; color:var(--hot) }
 
   #hud { position:fixed; inset:0; pointer-events:none; display:none } #hud.on { display:block } #h-vitals { position:absolute; left:14px; bottom:12px; width:min(430px,56vw) } #h-info { position:absolute; right:14px; bottom:10px; width:min(340px,42vw) }
@@ -52,7 +53,7 @@
   <div class="top">
     <h1 aria-label="SMASHING"></h1>
     <p id="tale"></p>
-    <div class="row"><button id="vr" class="act main" disabled>Enter VR</button><button id="desk" class="act" disabled>Play on desktop</button><button id="b-opts" class="act">Settings</button><button id="b-keys" class="act">Controls</button></div>
+    <div class="row"><button id="vr" class="act main" disabled>Enter VR</button><button id="desk" class="act" disabled>Play on desktop</button><button id="b-opts" class="act">Settings</button><button id="b-keys" class="act">Controls</button><button id="b-duo" class="act">Play with a friend</button></div>
     <div id="bar"></div><div id="msg" role="status">Loading</div>
   </div>
   <section id="look" aria-label="Looks"></section>
@@ -60,6 +61,7 @@
 </main>
 <dialog id="opts" aria-labelledby="t-opts"><div class="head"><h2 id="t-opts" aria-label="Settings"></h2><form method="dialog"><button class="act main">Done</button></form></div><div id="opts-list"></div></dialog>
 <dialog id="keys" aria-labelledby="t-keys"><div class="head"><h2 id="t-keys" aria-label="Controls"></h2><form method="dialog"><button class="act main">Done</button></form></div><div id="keys-list"></div></dialog>
+<dialog id="duo" aria-labelledby="t-duo"><div class="head"><h2 id="t-duo" aria-label="Two players"></h2><form method="dialog"><button class="act main">Done</button></form></div><div id="duo-list" aria-live="polite"></div></dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

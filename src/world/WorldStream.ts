@@ -104,15 +104,17 @@ export class WorldStream {
     jobs.push(() => { for (const x of s.ground) x.chunk = chunk; g.ground.add(s.ground); }); for (let i = 0; i < s.structures.length; i += 8) { const part = s.structures.slice(i, i + 8); jobs.push(() => { for (const x of part) { g.city.structures.push(x); g.destruct.raise(x); } }); }
     for (const x of s.structures) { const id = this.idOf(x), m = this.scars.get(id); if (m) jobs.push(() => { g.destruct.restore(x, m, id); this.scars.delete(id); }); }
     for (let i = 0; i < d.props.length; i += 90) { const part = d.props.slice(i, i + 90); jobs.push(() => this.plant(part, s.props)); }
-    for (const j of jobs) now ? j() : this.steps.push(alive(j));
+    jobs.push(() => { for (const x of s.structures) g.coop?.ruins.loaded(x); }); for (const j of jobs) now ? j() : this.steps.push(alive(j));
   }
-  private plant(list: PropSpawn[], into: Prop[]) { for (const p of list) into.push(this.g.props.spawn(p.type, p.x, p.y, p.z, p.ry, p.tint)); }
+  private plant(list: PropSpawn[], into: Prop[]) { for (const p of list) into.push(this.g.props.plant(p)); }
+  /** All damage done in streets that are not loaded now. */
+  past() { return { scars: this.scars, fallen: this.fallen }; }
   private idOf(x: Structure) { const [k, i] = (x as unknown as { home: [string, number] }).home; return `${k}#${i}`; }
   private close(s: Sector) {
     const { g } = this, scars = new Set<Structure>(); for (const x of s.structures) if (x.active && x.top > 0) { const m = g.destruct.snapshot(x); if (x.top < x.spec.ny || m.panels.some((q) => q[3] !== 'intact')) { this.scars.set(this.idOf(x), m); scars.add(x); } }
     while (this.scars.size > this.maxScars) this.scars.delete(this.scars.keys().next().value!);
     const down = s.structures.filter((x) => x.top === 0); if (down.length) { let f = this.fallen.get(s.key); if (!f) this.fallen.set(s.key, (f = new Set())); for (const x of down) f.add((x as unknown as { home: [string, number] }).home[1]); }
-    const mine = new Set(s.structures); for (const x of s.structures) g.destruct.release(x, scars.has(x) ? this.idOf(x) : undefined); g.city.structures = g.city.structures.filter((x) => !mine.has(x)); g.ground.take(s.ground); for (const p of s.props) if (!p.gone && !p.held) g.props.remove(p);
+    const mine = new Set(s.structures); for (const x of s.structures) g.destruct.release(x, scars.has(x) ? this.idOf(x) : undefined); g.city.structures = g.city.structures.filter((x) => !mine.has(x)); g.ground.take(s.ground); for (const p of s.props) if (!p.gone && !p.held) g.props.remove(p, true);
     g.render.scene.remove(s.mesh); s.mesh.geometry.dispose(); this.free.push(s.chunk); this.sectors.delete(s.key); this.skyline(s.key, true);
   }
   private touched(s: Sector) { return s.structures.some((x) => x.active && !x.spec.skeleton); }

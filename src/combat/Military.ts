@@ -65,14 +65,15 @@ export class Military {
     const { g } = this, p = s.p, d = g.player.pos.clone().setY(g.player.pos.y + g.scaling.height * 0.5).distanceTo(p);
     g.fx.explosion(p, s.r); g.bus.emit('explosion', { p: p.clone(), r: s.r }); g.destruct.strike(p, dir, s.r * 40000, s.mine, s.r * 0.4); if (p.y - g.ground.heightAt(p.x, p.z) < 2) g.ground.crater(p, s.r * 0.45, 0.35);
     g.props.blast(p, s.r * 1.3, s.r * 1.6, true); g.combat.blast(p, s.r * 1.2, s.r * 1.7);
-    if (d < s.r + g.scaling.height * 0.4 && !s.mine) { const k = g.player.pos.clone().sub(p).setY(0).normalize(); g.player.hurt(s.dmg, k); 
+    g.coop.splash(p, s.r, s.dmg, s.mine); if (d < s.r + g.scaling.height * 0.4 && !s.mine) { const k = g.player.pos.clone().sub(p).setY(0).normalize(); g.player.hurt(s.dmg, k); 
 g.combat.shove(k.multiplyScalar(7 / (1 + g.scaling.power))); 
 }
   }
   /** A shock front turns shells around and shakes anything that flies. */
   clap(inside: (p: Vector3) => number, d: Vector3, push: number, seen: Set<unknown>) { for (const s of this.shells) if (!seen.has(s) && inside(s.p) >= 0) { seen.add(s); s.mine = true; s.age = 0; s.v.reflect(d).lerp(d.clone().multiplyScalar(s.v.length()), 0.8).setLength(60 + push * 2); } }
 
-  update(dt: number) {
+  update(dt: number) { const u = this.units.find((q) => !q.dead); this.g.coop.asPrey(u ? u.body.pos : this.g.player.pos, () => this.drive(dt)); }
+  private drive(dt: number) {
     const { g } = this, p = g.player, s = g.scaling, mid = p.pos.clone().setY(p.pos.y + s.height * 0.6);
     this.director(dt);
     for (let i = this.units.length - 1; i >= 0; i--) {
@@ -113,7 +114,7 @@ g.combat.shove(k.multiplyScalar(7 / (1 + g.scaling.power)));
     }
   }
   private director(dt: number) {
-    const { g } = this, p = g.player.pos, at = BASES.find((b) => Math.hypot(p.x - b.x, p.z - b.z) < b.r); this.base -= dt; if (g.response.peaceful || g.response.baseAlert <= 0) return;
+    const { g } = this, p = g.player.pos; if (g.coop.follows) return; const at = BASES.find((b) => Math.hypot(p.x - b.x, p.z - b.z) < b.r); this.base -= dt; if (g.response.peaceful || g.response.baseAlert <= 0) return;
     if (!at || this.base > 0 || this.alive > 0) return; const lim = g.perf.tier ? 6 : 4; this.base = 75;
     for (const [x, z] of at.tanks) if (this.alive < lim - 1) this.spawn('tank', at.x + x, at.z + z, true); this.spawn('heli', at.x + 60, at.z - 40, true); if (g.perf.tier) this.spawn('heli', at.x + 70, at.z + 60, true); g.bus.emit('toast', { text: 'THE BASE IS AWAKE', sub: 'Clap shells back at them' });
   }

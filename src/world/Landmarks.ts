@@ -78,7 +78,7 @@ export class LandmarkSystem {
     this.g.destruct.loosePlate(at.clone().addScaledVector(u, -1.4).addScaledVector(v, -1.4), u, v, u.clone().cross(v), 2.8, 2.8, 0.7, pt.layer, pt.layer, p.mat, pt.tint, 6, dir.clone().multiplyScalar(-3), 0.4, 0.4);
   }
   release(p: Piece, byPlayer: boolean, dir = V(), silent = false) {
-    if (p.gone) return; p.gone = true; this.broken++;
+    if (p.gone) return; p.gone = true; this.broken++; this.g.coop?.piece(this.list.indexOf(p), dir);
     const { g } = this, sm = g.shards; for (let i = 0; i < p.quads[1]; i++) g.chunks[p.mesh].hide(p.quads[0] + i);
     if (p.col) { g.phys.removeCollider(p.col); p.col = null; }
     if (!silent) { g.bus.emit('failing', { p: p.c.clone(), size: Math.max(p.h.x, p.h.y, p.h.z) * 2 }); g.fx.dust(p.c, 7, Math.max(p.h.x, p.h.z) * 0.7, V(0, 0.2, 0), p.mat, p.name === 'rock' ? 0xb8734c : undefined); }

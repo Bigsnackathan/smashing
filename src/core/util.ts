@@ -114,5 +114,11 @@ export class Bus {
   emit<K extends keyof GameEvents>(k: K, e: GameEvents[K]) {
     const a = this.m.get(k);
     if (a) for (const f of a) f(e);
+    this.ears?.emit(k, e); this.tap?.(k, e);
   }
+  private ears: Bus | null = null;
+  /** Listeners that only make sound and light. They also hear what happens on a friend's side. */
+  get ear(): Bus { return (this.ears ??= new Bus()); }
+  /** Hears everything that is said here. */
+  tap: ((k: keyof GameEvents, e: any) => void) | null = null;
 }

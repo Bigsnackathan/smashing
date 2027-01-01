@@ -57,6 +57,7 @@ import { Guide } from '../ui/Guide';
 import { Hud } from '../ui/Hud';
 import { Challenges } from '../ui/Challenges';
 import type { QuadMesh } from '../render/GeoWriter';
+import { Coop } from '../net/Coop';
 
 /** Owns every system and the order they run in. Systems reach each other only through this object and its event bus. */
 export class Game {
@@ -73,7 +74,7 @@ export class Game {
   interact!: ObjectInteractionSystem; combat!: CombatSystem; ai!: EnemyAI; rival!: Rival; ragdolls!: RagdollSystem;
   fx!: Effects; audio!: AudioSystem; hud!: Hud; rescues!: Rescues; challenges!: Challenges;
   clap!: ThunderClap; military!: Military; response!: Response; glow!: Glow; powers!: PowerSystem; menu!: Menu; readonly settings = new Settings();
-  lights!: NightLights; director!: Director; guide!: Guide;
+  coop!: Coop; lights!: NightLights; director!: Director; guide!: Guide;
   /** Seconds of near-frozen world left after a heavy hit, so big blows read as heavy. */
   hitStop = 0;
   /** Length of this frame before it was capped: a hitch must not make an arm look faster than it was. */
@@ -95,9 +96,9 @@ export class Game {
     this.cityView = new CitySystem(this, tex);
     this.destruct = new DestructionSystem(this); this.structural = new StructuralDamageSystem(this); this.ground = new GroundSystem(this); this.landmarks = new LandmarkSystem(this);
     await progress('Meeting the locals', 0.5); await Promise.all([people.load(this.perf.tier ? 512 : 256), armor.load()]);
-    await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.rival = new Rival(this); this.people = new PeopleSystem(this);
+    await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.render.sort = (eye, gaze, half) => this.props.face(eye, gaze, half); this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.rival = new Rival(this); this.people = new PeopleSystem(this);
     this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this); this.response = new Response(this);
-    this.react = new WorldReaction(this); this.ground.init(); this.world = new WorldStream(this, tex); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init(); await progress('Raising the mountains', 0.6); this.world.init(); this.world.arrive();
+    this.coop = new Coop(this); this.react = new WorldReaction(this); this.ground.init(); this.world = new WorldStream(this, tex); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init(); await progress('Raising the mountains', 0.6); this.world.init(); this.world.arrive();
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6); this.hammer = new HammerSystem(this);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.rescues = new Rescues(this); this.challenges = new Challenges(this); this.guide = new Guide(this);
@@ -168,20 +169,20 @@ export class Game {
     } else { this.calibrated = false; this.xrTime = 0; this.settler.reset(); this.scaling.calib = 1; this.scaling.lift = 0; this.aimAssist(); this.desktop.relaxed = this.player.thirdPerson; this.desktop.pace = this.player.grounded ? Math.hypot(this.player.vel.x, this.player.vel.z) / this.scaling.scale : 0; this.desktop.poll(this.input, raw, 1.585); }
     this.vr.snapTurn = this.settings.v.turn === 'snap'; this.slowmo.update(raw);
     this.hitStop = Math.max(0, this.hitStop - raw); const dt = raw * this.slowmo.world * (this.hitStop > 0 ? 0.12 : 1), pdt = raw * this.slowmo.player;
-    this.transform.update(raw); this.suit.update(raw); this.jump.update(raw); this.speed.update(pdt);
+    const { coop } = this; coop.tee = true; this.transform.update(raw); this.suit.update(raw); this.jump.update(raw); this.speed.update(pdt);
     this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw); this.powers.update(dt, raw);
-    this.world.update(raw); this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.rival.update(dt); this.military.update(dt); this.response.update(dt); this.clap.update(dt);
+    this.world.update(raw); this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.rival.update(dt); coop.shout = true; this.military.update(dt); this.response.update(dt); coop.shout = false; this.clap.update(dt); coop.before(raw);
     const n = dt > 1 / 45 ? 2 : 1;
-    for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const r of this.ragdolls.list) r.settle(); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat, this.destruct]) if (this.phys.live(c)) s.contact(c); }
-    this.props.update(dt); this.destruct.update(dt); this.ground.update(); this.structural.update(dt); this.landmarks.update(dt); this.react.update(dt); this.cityView.update(dt);
-    this.challenges.update(dt, raw); this.avatar.update(raw); this.hammer.update(dt, raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
+    for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const r of this.ragdolls.list) r.settle(); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat, this.destruct]) if (this.phys.live(c)) { coop.tee = s === this.props || s === this.combat; s.contact(c); } }
+    coop.tee = true; this.props.update(dt); coop.tee = false; this.destruct.update(dt); coop.tee = true; this.ground.update(); coop.tee = false; this.structural.update(dt); this.landmarks.update(dt); this.react.update(dt); this.cityView.update(dt);
+    this.challenges.update(dt, raw); this.avatar.update(raw); coop.tee = true; this.hammer.update(dt, raw); coop.tee = false; coop.after(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
     this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.render.air.update(raw, this.player.eye, this.perf.volume); this.director.update(raw); this.input.clearEdges();
   }
   /** True until the first time someone presses play. */
   private attract = true; private calmStart = false; private still = new PerspectiveCamera(36, 1, 0.1, 7000); private kick = 0;
   /** The start page looks at the chosen hero standing in the running city. A paused game only keeps him breathing. */
   preview(raw: number) {
-    if (!this.avatar || !this.calmStart) return; if (!this.attract) { this.time += raw; this.avatar.update(raw); this.freeze(); return; }
+    if (!this.avatar || !this.calmStart) return; if (!this.attract) { this.coop.idle(raw); this.time += raw; this.avatar.update(raw); this.freeze(); return; }
     const { player: p, powers: w, transform: t, scaling: s, still: c, glow } = this; if (w.green && t.stage !== 2) { t.stage = 2; s.power = 2; s.scale = 1.718; t.shirtTear = 0.62; t.pantsTear = 0.5; } if (w.type === 'steel' && !this.suit.on) this.suit.wear(true);
     p.thirdPerson = true; this.desktop.yaw = Math.sin(this.time * 0.35) * 0.16; this.desktop.pitch = COVER[w.type].nod; this.update(raw); this.kick = Math.max(0, this.kick - raw * 2.2);
     const S = s.scale, W = innerWidth, H = innerHeight, tall = W < H, sway = Math.sin(this.time * 0.35), q = COVER[w.type], u = this.ink(); const up1 = Math.min(1, this.kick * 1.5); this.avatar.cover = { ...q, hands: [q.hands[0].clone().lerp(V(-0.24, 1.8, -0.3), up1), q.hands[1].clone().lerp(V(0.24, 1.8, -0.3), up1)] };

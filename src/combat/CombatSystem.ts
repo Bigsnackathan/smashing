@@ -221,6 +221,7 @@ export class CombatSystem {
   struck(n: Npc, dir: Vector3, dv: number, at: Vector3, byPlayer: boolean, blow?: Blow) {
     if (n.spared && byPlayer) return;
     if (n.state === 'ko' && !n.ragdoll) return;
+    if (n.puppet && !this.g.coop.folk.claim(n)) { this.g.coop.folk.forward(n, dir, dv, at); return; }
     if (n.ice > 0) { dv = dv * 1.6 + 5; blow = undefined; this.g.powers.ices.free(n, dir); } // what is frozen stiff cannot give
     // A riot shield turns a frontal blow aside until something heavy enough comes along
     const front = n.kind === 'shield' && !n.down && n.shocked <= 0 && dir.x * Math.sin(n.yaw) + dir.z * Math.cos(n.yaw) > 0.35 && dv < 24; if (front) { this.g.fx.chips(at, dir.clone().multiplyScalar(-3), 5, 0.05, 'metal'); this.g.bus.emit('impact', { p: at.clone(), energy: 3000, material: 'metal', byPlayer: false }); }
@@ -244,7 +245,7 @@ export class CombatSystem {
   private release(n: Npc) {
     const L = n.r.launch; n.r.launch = null; n.r.hold = 0; if (!L) return; this.knock(n, L.vel, L.at); if (n.ragdoll && Math.abs(L.spin) > 1) n.ragdoll.spin(L.spin);
   }
-  knock(n: Npc, vel: Vector3, at?: Vector3) { if (n.ice > 0) this.g.powers.ices.free(n, vel.clone().normalize()); n.met = null; n.rush.set(0, 0, 0); if (!n.down) this.gear.drop(n, vel); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
+  knock(n: Npc, vel: Vector3, at?: Vector3) { if (n.puppet && !this.g.coop.folk.claim(n)) return; if (n.ice > 0) this.g.powers.ices.free(n, vel.clone().normalize()); n.met = null; n.rush.set(0, 0, 0); if (!n.down) this.gear.drop(n, vel); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
   blast(c: Vector3, r: number, dv: number) {
     for (const n of this.npcs) { const d = n.pos.clone().setY(n.pos.y + 0.9).sub(c), l = d.length(); if (l > r) continue; d.divideScalar(l || 1); d.y = Math.max(0.3, d.y); this.struck(n, d.normalize(), dv * (1 - l / r) + 1, c, true); }
   }
@@ -325,7 +326,7 @@ export class CombatSystem {
     this.linePts.length = 0; this.busy = 0; for (const n of this.npcs) if (n.state === 'attack' || n.state === 'charge' || n.state === 'leap') this.busy++; this.pace(dt); this.director(dt); ragdolls.update();
     for (const n of [...this.npcs]) {
       n.shocked = Math.max(0, n.shocked - dt); if (n.burn > 0) this.scorch(n, dt);
-      const d = n.pos.distanceTo(p.pos); n.far = d > 45; if (n.ice > 0) { n.ice = Math.max(0, n.ice - dt); n.vel.set(0, 0, 0); this.bodyOf(n, d); continue; }
+      const d = n.pos.distanceTo(p.pos); n.far = d > 45; if (n.puppet) { this.g.coop.folk.puppet(n, dt); if (n.puppet) { this.bodyOf(n, d); if (n.gone) this.dismiss(n); continue; } } if (n.ice > 0) { n.ice = Math.max(0, n.ice - dt); n.vel.set(0, 0, 0); this.bodyOf(n, d); continue; }
       if (n.ragdoll) { const c = n.pose.p[0]; n.pos.set(c.x, c.y - 0.2, c.z); }
       if (n.r.hold > 0) { // the hit still holds it: nothing moves but the shudder
         n.r.hold -= dt; if (n.ragdoll) for (const b of n.ragdoll.bodies) { b.setLinvel(ZERO, true); b.setAngvel(ZERO, true); } else { poseNpc(n, 1e-6); n.r.apply(n, dt); }
@@ -347,13 +348,13 @@ export class CombatSystem {
         n.t += dt; 
 poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
         if (n.t > n.blend) { n.from = null; this.gear.take(n); if (n.hostile) { n.go('chase'); n.cool = 1; n.dazed = n.hp < KINDS[n.kind].hp * 0.6 ? 1.6 : 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
-      } else { if (n.hostile) this.g.ai.update(n, dt); else this.g.people.think(n, dt, d); poseNpc(n, dt); n.r.apply(n, dt); }
+      } else { if (n.hostile) this.g.coop.asPrey(n.pos, () => this.g.ai.update(n, dt)); else this.g.people.think(n, dt, d); poseNpc(n, dt); n.r.apply(n, dt); }
       this.bodyOf(n, d);
-      if (n.gone || (n.hostile && d > 240 && n.kind !== 'rival')) { ragdolls.stop(n); if (n.body) this.g.phys.removeBody(n.body); this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
+      if (n.gone || (n.hostile && d > 240 && n.kind !== 'rival' && !(this.g.coop.on && n.pos.distanceTo(this.g.coop.friend.pos) < 240))) { n.gone = true; this.dismiss(n); }
     }
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i]; m.age += dt; const q = m.prop.pos, s = this.g.scaling;
-      const R = m.r ?? 0; if (m.prop.held) { this.missiles.splice(i, 1); continue; } // caught
+      const R = m.r ?? 0, co = this.g.coop; if (co.on && !m.prop.gone && m.age > 0.1) { const f = co.friend, S = f.scaling; if (Math.hypot(q.x - f.pos.x, q.z - f.pos.z) < S.radius + 0.25 + R && q.y > f.pos.y - R && q.y < f.pos.y + S.height + R) { f.player.hurt(m.dmg, f.pos.clone().sub(q).setY(0).normalize()); m.prop.body?.setLinvel({ x: 0, y: 1, z: 0 }, true); this.missiles.splice(i, 1); continue; } } if (m.prop.held) { this.missiles.splice(i, 1); continue; } // caught
       if (!m.prop.gone && Math.hypot(q.x - p.pos.x, q.z - p.pos.z) < s.radius + 0.25 + R && q.y > p.pos.y - R && q.y < p.pos.y + s.height + R && m.age > 0.1) { p.hurt(m.dmg, q.clone().sub(p.pos).setY(0).normalize().negate()); if (R) { const v = m.prop.body?.linvel(); if (v) m.prop.body!.setLinvel({ x: v.x * -0.2, y: 4, z: v.z * -0.2 }, true); } else m.prop.body?.setLinvel({ x: 0, y: 1, z: 0 }, true); this.missiles.splice(i, 1); continue; }
       if (m.age > 3) this.missiles.splice(i, 1);
     }
@@ -364,6 +365,7 @@ poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
     this.order.sort((a, b) => a[0] - b[0]); for (const [d, q] of this.order) this.crowd.push(q.pose, q.scale, q.look, d);
     this.crowd.end(); this.gear.update(dt, this.order);
   }
+  private dismiss(n: Npc) { this.g.ragdolls.stop(n); if (n.body) { this.g.phys.removeBody(n.body); n.body = null; } this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
   /** Someone knocked out whose body had to be given up in mid air still comes down. */
   private sag(n: Npc, dt: number) {
     const y = this.g.ground.heightAt(n.pose.p[0].x, n.pose.p[0].z); let low = 9; for (const p of n.pose.p) low = Math.min(low, p.y - y); if (low < 0.14) { for (let i = 0; i < n.pose.p.length; i++) { const p = n.pose.p[i], top = y + 0.16; if (p.y > top) p.y += (top - p.y) * Math.min(1, dt * 5); } return; }
@@ -386,8 +388,8 @@ poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
     const p = this.g.player.pos; if (this.g.response.peaceful) return;
     this.camps.forEach((c, i) => {
       const d = c.p.distanceTo(p), mine = this.npcs.filter((n) => n.squad === i && n.state !== 'ko');
-      if (c.active && !mine.length) { c.active = false; c.cool = 80; }
-      if (!c.active) { c.cool -= dt; if (d < 100 && d > 18 && c.cool <= 0 && this.hostiles.length + c.kinds.length <= this.maxEnemies + 2 && (d > 88 || !this.sees(c.p))) { c.active = true; c.kinds.forEach((k, j) => { const q = this.clear(c.p.x + Math.cos(j * 1.7) * 2.6, c.p.z + Math.sin(j * 1.7) * 2.6); this.spawn(k, q.x, q.z, i); }); } }
+      if (!c.active && mine.length) c.active = true; if (c.active && !mine.length) { c.active = false; c.cool = 80; }
+      if (!c.active) { c.cool -= dt; if (d < 100 && d > 18 && c.cool <= 0 && !(this.g.coop.follows && c.p.distanceTo(this.g.coop.friend.pos) < 130) && this.hostiles.length + c.kinds.length <= this.maxEnemies + 2 && (d > 88 || !this.sees(c.p))) { c.active = true; c.kinds.forEach((k, j) => { const q = this.clear(c.p.x + Math.cos(j * 1.7) * 2.6, c.p.z + Math.sin(j * 1.7) * 2.6); this.spawn(k, q.x, q.z, i); }); } }
     });
   }
 }

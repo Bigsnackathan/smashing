@@ -68,12 +68,15 @@ export class RenderSystem {
   /** full: scene light through bloom and grading. Otherwise every pixel is graded where it is drawn, which costs a headset less. */
   draw(full: boolean) {
     this.rest(); const { renderer: r, scene, camera } = this, cam = this.view ?? camera, printed = !!(this.view && this.comic); this.sky.shoot(!printed); this.extras.visible = !printed; r.toneMappingExposure = this.sky.exposure;
-    if (this.view && this.comic) { this.comic.draw(r, scene, this.view); return; }
+    if (this.view && this.comic) { this.sort?.(this.seenAt, this.gaze, 9); this.comic.draw(r, scene, this.view); return; }
     const now = performance.now(), dt = Math.min(0.1, (now - this.then) / 1000), xr = r.xr.isPresenting; this.then = now; uClock.value = (now / 1000) % 1000; camera.updateWorldMatrix(true, false); cam.matrixWorld.decompose(this.seenAt, this.seenBy, this.sizeOf);
+    const wide = xr ? 1.08 : Math.atan(Math.tan(cam.fov * Math.PI / 360) * Math.hypot(1, cam.aspect)); this.sort?.(this.seenAt, this.gaze.set(0, 0, -1).applyQuaternion(this.seenBy), wide + 0.18); // the head may turn a little further before the picture is shown
     this.reflect.update(dt, this.seenAt, this.seenBy, !r.shadowMap.needsUpdate, xr ? 104 : Math.min(120, cam.fov + 8), xr ? 1.2 : cam.aspect, this.sky.name);
     if (full) this.pipeline.draw(scene, cam, this.sky.exposure); else r.render(scene, cam);
     this.over(cam);
   }
+  /** Told where the eyes are just before each picture. */
+  sort: ((eye: Vector3, gaze: Vector3, half: number) => void) | null = null; private gaze = new Vector3();
   private sizeOf = new Vector3(); private lay = new Layers(); private panels: Mesh[] | null = null;
   /** Panels, messages and tints: last, straight onto the display, in the exact colours they were painted. */
   private over(cam: PerspectiveCamera) {

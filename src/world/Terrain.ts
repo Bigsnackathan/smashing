@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Mesh, Sphere, Vector3, type Material }
 import type { Game } from '../core/Game';
 import { V, clamp } from '../core/util';
 import { GROUPS, RAPIER, type Collider } from '../physics/PhysicsSystem';
+import { SUN } from '../render/Film';
 import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L } from '../render/TextureLab';
@@ -13,6 +14,8 @@ const N = CELLS, W = N + 1;
 /** One drawn ground patch. Only the finest level can be dug open. */
 export interface Node { key: string; level: number; a: number; b: number; mesh: Mesh | null; seen: number; asked: boolean }
 
+/** Ground throws a shadow only where it turns its back on the sun. A flat tile never does, so it stays out of the shadow map. */
+const steep = (nor: Int8Array) => { for (let i = 0; i < nor.length; i += 4) if (nor[i] * SUN.x + nor[i + 1] * SUN.y + nor[i + 2] * SUN.z < 13) return true; return false; };
 /** The ground: heights for everyone, collision near the player, and craters cut into it cell by cell. */
 export class Terrain {
   private cols = new Map<string, Collider>(); private cuts = new Map<string, Map<number, Range | null>>(); readonly fine = new Map<string, Mesh>();
@@ -24,11 +27,12 @@ export class Terrain {
   normal(x: number, z: number, out = V()) { const n = slope(x, z); return out.set(n[0], n[1], n[2]); }
   layerAt(x: number, z: number) { const n = slope(x, z), s = soil(x, z, surface(x, z), n[1]); return s.rock > 0.5 ? L.REDROCK : s.sand > 0.5 ? L.SAND : s.litter > 0.5 ? L.LITTER : s.soil > 0.5 ? L.DIRT : L.GRASS; }
 
+  /** Puts a tile of ground into the world. */
   show(node: Node, d: NodeData) {
     if (d.tiles) d.tiles.forEach((h, i) => putTile(node.a * 2 + (i & 1), node.b * 2 + (i >> 1), h));
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(d.pos, 3)); g.setAttribute('normal', new BufferAttribute(d.nor, 4, true)); g.setAttribute('aTint', new BufferAttribute(d.tint, 4, true)); g.setAttribute('aSplat', new BufferAttribute(d.splat, 4, true)); g.setAttribute('aMix', new BufferAttribute(d.mix, 4, true)); g.setIndex(new BufferAttribute(d.index, 1));
     const s = 240 << node.level; g.boundingSphere = new Sphere(new Vector3((node.a + 0.5) * s, (d.lo + d.hi) / 2, (node.b + 0.5) * s), Math.hypot(s * 0.708, (d.hi - d.lo) / 2 + 6));
-    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.userData.top = d.hi; m.castShadow = node.level === 0; m.matrixAutoUpdate = false; m.visible = false; this.g!.render.scene.add(m);
+    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.userData.top = d.hi; m.castShadow = node.level === 0 && steep(d.nor); m.matrixAutoUpdate = false; m.visible = false; this.g!.render.scene.add(m);
     if (!node.level) { this.fine.set(`${node.a},${node.b}`, m); for (let i = 0; i < 4; i++) { const a = node.a * 2 + (i & 1), b = node.b * 2 + (i >> 1), c = this.cuts.get(`${a},${b}`); if (c) for (const k of c.keys()) this.hide(a, b, k); } }
   }
   drop(node: Node) { if (!node.mesh) return; this.g!.render.scene.remove(node.mesh); node.mesh.geometry.dispose(); node.mesh = null; if (!node.level) this.fine.delete(`${node.a},${node.b}`); }

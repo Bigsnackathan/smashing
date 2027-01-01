@@ -66,7 +66,7 @@ export class AudioSystem {
 
   private side = 1; private fleshT = -9;
   private wire() {
-    const { bus } = this.g, P = this.play.bind(this), S = this.shot.bind(this), sc = this.g.scaling, hap = this.g.haptics;
+    const bus = this.g.bus.ear, P = this.play.bind(this), S = this.shot.bind(this), sc = this.g.scaling, hap = this.g.haptics;
     /** Optional extras other systems may send: strength 0 to 1 and a size in metres. */
     const extra = (e: object, k: string) => { const v = (e as Record<string, unknown>)[k]; return typeof v === 'number' && Number.isFinite(v) ? v : undefined; };
     bus.on('impact', (e) => {

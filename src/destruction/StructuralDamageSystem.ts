@@ -47,9 +47,11 @@ export class StructuralDamageSystem {
   }
   /** Nothing at all left standing in this storey or the next: only thin air under the rest. */
   private bare(s: Structure, f: number) { return supportOf(s, f).cap < 0.02 && (f + 1 >= s.top || supportOf(s, f + 1).cap < 0.02); }
+  /** The same building has begun to fall in a friend's game: it goes the same way here. */
+  follow(s: Structure, f: number, lean: Vector3) { this.fail(s, f); s.lean.copy(lean); }
   private fail(s: Structure, f: number) {
     s.failFloor = f; s.lean.set(0, 0, 0); const sup = supportOf(s, f);
-    for (let k = 0; k < 4; k++) s.lean.addScaledVector(SIDES[k].n, 1 - sup.side[k]);
+    for (let k = 0; k < 4; k++) s.lean.addScaledVector(SIDES[k].n, 1 - sup.side[k]); if (this.g.coop?.met) this.g.coop.fell(this.g.coop.ruins.id(s), f, s.lean);
     s.failing = (s.top - f) * s.spec.fh > 9 ? clamp(1 + s.height * 0.022, 1.3, 2.4) : 0.5; s.failFor = s.failing; this.failing.push(s);
     this.g.destruct.unzip(s, f, sup.weakest); this.g.bus.emit('strain', { p: V(s.spec.x, s.spec.y + (f + 0.5) * s.spec.fh, s.spec.z), k: 0.5, size: Math.max(s.w, s.d) });
     this.g.bus.emit('failing', { p: V(s.spec.x, s.spec.y + f * s.spec.fh, s.spec.z), size: Math.max(s.w, s.height * 0.5) });

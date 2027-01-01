@@ -49,11 +49,11 @@ export class Response {
   get title() { const t = [...LEVELS, ...EXTRA][this.level]; return this.level === 9 && this.g.rival.n ? `${t} ${this.g.rival.left}%` : t; }
   calm() { this.end(); this.woken = 0; this.trouble = 0; this.last = 0; this.rest = Math.max(this.rest, 60); }
   private asked = false;
-  add(n: number, at?: Vector3) { if (this.peaceful) return; this.trouble = Math.min(TROUBLE[5] * this.pace.need * 1.1, this.trouble + n); this.quiet = 0; const at0 = at ?? this.g.player.pos; if (BASES.some((b) => Math.hypot(at0.x - b.x, at0.z - b.z) < b.r)) this.baseAlert = 90; }
+  add(n: number, at?: Vector3) { if (this.g.coop?.deaf) return; if (this.g.coop?.follows && !this.active) { this.g.coop.trouble(n, at); return; } if (this.peaceful) return; this.trouble = Math.min(TROUBLE[5] * this.pace.need * 1.1, this.trouble + n); this.quiet = 0; const at0 = at ?? this.g.player.pos; if (BASES.some((b) => Math.hypot(at0.x - b.x, at0.z - b.z) < b.r)) this.baseAlert = 90; }
 
   update(dt: number) {
     this.guilty -= dt;
-    const { g } = this; if (dt <= 0 || (this.peaceful && !(this.asked && this.active))) return;
+    const { g } = this; if (g.coop.follows && !this.active) return; if (dt <= 0 || (this.peaceful && !(this.asked && this.active))) return;
     this.quiet += dt; this.baseAlert = Math.max(0, this.baseAlert - dt); if (this.quiet > 15 && !this.active) this.trouble = Math.max(0, this.trouble - dt * 0.22 * this.pace.need);
     if (!this.active) {
       if (this.woken > 0 && (this.woken -= dt) <= 0) { this.summon(8); return; }

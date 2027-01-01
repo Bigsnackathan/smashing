@@ -103,10 +103,10 @@ export class GroundSystem {
     if (this.bent.size) return; const load = this.g.shards.load, full = load > 0.5, far = (hi ? 110 : 70) * (load > 0.8 ? 0.45 : load > 0.7 ? 0.65 : 1);
     for (let i = 0; i < 6; i++) { const o = (this.round ??= this.ranges.keys()).next(); if (o.done) { this.round = null; return; } const q = o.value, d = this.away(q), was = this.coarse.has(q); if (was ? d < far * 0.7 : full && d > far) { if (was) this.coarse.delete(q); else this.coarse.add(q); this.bent.add(q); return; } }
   }
-  crater(p: Vector3, r: number, depth: number) {
+  crater(p: Vector3, r: number, depth: number, apart = false) {
     r = clamp(r, 0.8, 7); depth = clamp(depth, 0.1, 1.3);
     const wild = !plateAt(p.x, p.z) || !plateAt(p.x + r * 1.4, p.z + r * 1.4) || !plateAt(p.x - r * 1.4, p.z - r * 1.4); if (this.g.terrain.base(p.x, p.z) < SEA) return;
-    const near = this.at(p, r);
+    const near = apart ? undefined : this.at(p, r); this.g.coop?.hole(p, r, depth, !near);
     if (near) { near.d = Math.min(1.5, near.d + depth * 0.35); near.r = Math.min(8, Math.max(near.r, r) * 1.06); } else this.craters.push({ x: p.x, z: p.z, r, d: depth });
     { const c = near ?? this.craters[this.craters.length - 1], m = c.r * 1.4; for (let a = Math.floor((c.x - m) / 16); a <= Math.floor((c.x + m) / 16); a++) for (let b = Math.floor((c.z - m) / 16); b <= Math.floor((c.z + m) / 16); b++) { const k = cell(a, b), l = this.near.get(k); if (!l) this.near.set(k, [c]); else if (!l.includes(c)) l.push(c); } }
     if (wild) this.g.terrain.crater(p, (near?.r ?? r) * 1.4);

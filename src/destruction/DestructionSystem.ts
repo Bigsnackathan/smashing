@@ -624,12 +624,25 @@ export class DestructionSystem {
   // ------------------------------------------------------------------ coming back to it
   /** Everything needed to put a damaged building back exactly as it was left. */
   snapshot(s: Structure): Snapshot { const panels: Snapshot['panels'] = [], take = (p: Panel, l: number, k: number, i: number) => { if (p.state !== 'intact' || p.wound) panels.push([l, k, i, p.state, p.wound, p.frac, p.shards?.filter((x) => x.alive) ?? null]); }; s.walls.forEach((f, l) => { if (l < s.top) f.forEach((row, k) => row.forEach((p, i) => take(p, l, k, i))); }); s.slabs.forEach((sl, l) => sl.panels.forEach((p, i) => take(p, l, 4, i))); return { top: s.top, core: [...s.core], roofGone: s.roofGone, furnished: [...s.furnished], tonnes: s.damageTonnes, byPlayer: s.byPlayer, dark: !!s.dark, lost: s.extras.map((e) => (e.gone ? true : e.lost ?? null)), panels }; }
+  /** Gives one panel the damage it is known to have. */
+  private seat(p: Panel, state: Panel['state'], wound: number, frac: number, list: Shard[] | null) {
+    const { s } = p, { shards } = this.g, l = p.floor, k = p.kind === 'wall' ? p.side : 4;
+      if (k < 4) this.splitStrip(s, l, k); this.trims(p, false); this.hideIntact(p); if (k < 4 && s.spec.kind === 'highway') this.hideExtras(s, p); p.state = state; p.frac = frac; p.wound = wound; p.shards = list && state !== 'gone' ? list.map((x) => ({ ...x, nb: [], anchored: true })) : null; this.dirtyCols.add(p);
+      if (p.shards?.length) { let total = 0; for (const x of p.shards) { x.count = prismVerts(x.pts.length / 2); x.start = total; total += x.count; } this.makeRoom(total); p.range = shards.begin(total); if (p.range) for (const x of p.shards) { x.start += p.range.start; this.writePrism(p, x, 0, null); } }
+  }
+  /** Damage somebody else has done to a panel, which may already be damaged here. What is missing afterwards comes loose. */
+  adopt(p: Panel, state: Panel['state'], wound: number, frac: number, list: Shard[] | null) {
+    const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h / 2), m = p.s.spec.material, was = p.frac, { fx } = this.g;
+    if (state === 'gone') { this.shatterPanel(p, p.n.clone().multiplyScalar(1.5), 0.3); fx.jetOut(c, p.n, 2, 4, 1.4, m); }
+    else if (state === 'glassless') { if (p.state === 'intact') this.breakGlass(p); }
+    else if (state === 'fractured') { if (p.state === 'intact') this.breakGlass(p, false); this.g.shards.free(p.range); this.g.shards.free(p.rebar); p.range = p.rebar = null; this.seat(p, state, Math.max(wound & 3, p.wound & 3) | Math.max(wound & 12, p.wound & 12) | ((wound | p.wound) & 16), frac, list); this.rebar(p); if (was - frac > 0.02) { fx.jetOut(c, p.n, 2, 5, 1, m); fx.chips(c, p.n.clone().multiplyScalar(4), 4 + (was - frac) * 12, 0.14, m, 1); } }
+    this.mark(p, wound & 3, (wound >> 2) & 3, !!(wound & 16)); if (state !== 'intact') { this.edges.add(p.s); this.g.structural.check(p.s); }
+  }
   restore(s: Structure, m: Snapshot, key = '') {
     this.activate(s); if (m.top < s.top) this.g.structural.cut(s, m.top); const { shards } = this.g; s.core = [...m.core]; s.furnished = new Set(m.furnished); s.damageTonnes = m.tonnes; s.byPlayer = m.byPlayer; s.dark = m.dark;
     for (const [l, k, i, state, wound, frac, list] of m.panels) {
       if (k === 4) { if (l > s.top || !s.slabs[l]) continue; this.splitSlab(s, l); } const p = k === 4 ? s.slabs[l].panels[i] : s.walls[l]?.[k]?.[i]; if (!p || p.state === 'gone') continue; if (state === 'intact') { this.mark(p, wound & 3, (wound >> 2) & 3, !!(wound & 16)); continue; }
-      if (k < 4) this.splitStrip(s, l, k); this.trims(p, false); this.hideIntact(p); if (k < 4 && s.spec.kind === 'highway') this.hideExtras(s, p); p.state = state; p.frac = frac; p.wound = wound; p.shards = list && state !== 'gone' ? list.map((x) => ({ ...x, nb: [], anchored: true })) : null; this.dirtyCols.add(p);
-      if (p.shards?.length) { let total = 0; for (const x of p.shards) { x.count = prismVerts(x.pts.length / 2); x.start = total; total += x.count; } this.makeRoom(total); p.range = shards.begin(total); if (p.range) for (const x of p.shards) { x.start += p.range.start; this.writePrism(p, x, 0, null); } }
+      this.seat(p, state, wound, frac, list);
     }
     if (m.roofGone) this.dropRoof(s, true); s.extras.forEach((e, i) => { const l = m.lost[i]; if (!l || e.gone) return; this.hideExtra(s, e); if (l === true) { e.gone = true; return; } e.lost = [...l]; const n = l.length, runs: [number, number][] = []; for (let j = 0; j < n; j++) if (!l[j]) { const q = runs[runs.length - 1]; if (q && q[1] === j) q[1]++; else runs.push([j, j + 1]); } if (!runs.length) return; e.range = shards.begin(runs.length * 36); if (e.range) for (const [a, b] of runs) this.boxQuads(s.stretch(e, a, b), e.layer, e.tint, 0); });
     if (key) for (const u of this.rubble) if (u.was === key) { u.on = s; u.was = undefined; }

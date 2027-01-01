@@ -17,7 +17,7 @@ export function lampShare(sorted: readonly { d: number }[], i: number, slots: nu
 export class Flashes {
   private pool: Flash[] = Array.from({ length: 12 }, () => ({ p: V(), r: 0, g: 0, b: 0, reach: 0, t: 0, life: 1, on: false, rank: 0 })); private flick = 0; private dust = 0; private town = 0; private q = V();
   constructor(private g: Game) {
-    const { bus } = g, F = this.flash.bind(this);
+    const bus = g.bus.ear, F = this.flash.bind(this);
     bus.on('explosion', (e) => F(e.p, 8 + e.r * 3.2, 1, 0.5, 0.18, 7, 0.75)); bus.on('shell', (e) => F(e.p, 12, 1, 0.7, 0.35, 5, 0.14)); bus.on('rocket', (e) => F(e.p, 9, 1, 0.6, 0.25, 3, 0.3)); bus.on('enemyShot', (e) => F(e.p, 6, 0.7, 0.85, 1, 2, 0.12));
     bus.on('power', (e) => { const c = COLOR[e.kind]; if (c && !(e.kind === 'thunder' && e.p.distanceToSquared(g.player.pos) > 12100)) F(e.p, c[0], c[1], c[2], c[3], c[4], c[5]); });
     // The change lights the whole street in his own colour, one beat after the other

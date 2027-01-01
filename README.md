@@ -1,6 +1,6 @@
 # SMASHING
 
-A single-player WebXR superhuman destruction sandbox. An ordinary teenager, a city by the bay, and a temper that makes him grow. It runs in the Meta Quest browser and on desktop with nothing to install. Its physics come from [Physx-1](physx-1/README.md), an engine kept in its own folder so other games can use it. People are built from real human body data, walls from photographed materials, and sounds from real recordings, all CC0.
+A WebXR superhuman destruction sandbox, alone or with a friend. An ordinary teenager, a city by the bay, and a temper that makes him grow. It runs in the Meta Quest browser and on desktop with nothing to install. Its physics come from [Physx-1](physx-1/README.md), an engine kept in its own folder so other games can use it. People are built from real human body data, walls from photographed materials, and sounds from real recordings, all CC0.
 
 **Play:** https://bigsnackathan.github.io/smashing/
 
@@ -26,6 +26,12 @@ A single-player WebXR superhuman destruction sandbox. An ordinary teenager, a ci
 The first hold takes you to stage 1 (about 2 ft taller), the second to stage 2 (about 4 ft taller), the third back to normal. Triggers must be released in between. Super abilities need stage 1 or 2. Your left wrist shows stage, health, rage and challenge progress.
 
 Coloured light columns start optional challenges: stand in one. The white ones are rescues. **Falling**: people are trapped on a burning roof and lose their footing one by one; be there when they come down, and set your feet on the street to put them down. **Hold the bridge**: a footbridge breaks; stand under it, push up with both hands above your head (`E` on desktop) and keep it there while six people cross. **Runaway tram**: get in front of it with your hands against it (`E` on desktop) and push back; blows and powers slow it too. Twenty orange shards are hidden on rooftops. Best results are kept in the browser. Stand at the plaza mirror as a normal kid for fresh clothes.
+
+## Play with a friend
+
+**Play with a friend** on the start page makes a room. Tell your friend the five-character code, or send the link; they press the same button and type it in. Headset and computer can play together. Both of you share one city: the same holes, collapses, cars, people, enemies, police and weather. You cannot hurt each other, and enemies go for whoever is closer. If you lose each other, the menu's travel list has your friend first. Rescues, challenges, slow motion and pausing stay your own.
+
+If the line breaks it mends by itself. When the one who made the room leaves, the other keeps the city as it is.
 
 ## The heroes
 
@@ -143,6 +149,7 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | CitySystem and friends | `city/` | Layout, props, traffic, pedestrians, birds, street events |
 | AudioSystem, Impacts, Mixer | `audio/` | What each event sounds like, what a blow is made of, voices, ducking and the ceiling nothing clips through |
 | Ambience, Score | `audio/` | Places, weather, engines and crowds; music in four moods (calm, tension, fight, aftermath) |
+| Link, Coop | `net/` | Two browsers, one city: whoever touched a thing last simulates it, the other sees a puppet; damage to buildings only ever adds up |
 | Flashes, Contact, Motes, NightLights | `render/` | Light thrown by lamps, blasts and powers, dark patches under feet and cars, dust and embers |
 | HapticsSystem | `haptics/` | Rumble |
 | PerformanceManager | `perf/` | Device budgets and adaptive quality |
@@ -166,6 +173,8 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | Start page, all heroes, day, night and storm, taught moves, music | Automated in headless Chrome |
 | VR session: menu ray, stereo, triggers, slow and fast claps, grip, sticks, buttons, haptic calls, height calibration | Automated with Meta's IWER headset emulator |
 | Sound: levels, clipping, direction, delay, voice limit, rendered offline from the real sound graph | Automated |
+| Playing with a friend: two browsers, one of them in the emulated headset, sharing buildings, holes, cars, people, tanks and powers; leaving, joining late, a broken line | Automated on one computer |
+| Playing with a friend from two homes, or with two real headsets | **Not tested yet** |
 | Frame rate, comfort, rumble feel and sound mix on a real Quest 3S | **Not tested yet, needs the headset** |
 
 Measured with Quest settings in the emulator: about 112 draw calls and 260,000 triangles per eye at the start in Bay City. Frame rate on a real headset is the first thing to check. `?quality=low` keeps the lowest settings.
@@ -179,6 +188,8 @@ People: [MakeHuman](http://www.makehumancommunity.org) body, clothing and skin d
 Armor: an original design, modelled in code (`tools/armor-design.mjs`) and baked with `node tools/bake-armor.mjs`.
 
 Walls, ground and roofs: Poly Haven, Texture Haven and CC0 Textures photos, all CC0, listed in [CREDITS.md](public/tex/CREDITS.md). Baked with `python3 tools/bake_textures.py <fitout textures> <enviropacks assets> public/tex`. Rigid body solver: [Rapier](https://rapier.rs).
+
+Playing together: [PeerJS](https://peerjs.com), MIT. Its free public server only introduces the two browsers; the game itself then travels straight from one to the other.
 
 Lettering: [Bowlby One](https://fonts.google.com/specimen/Bowlby+One) by Vernon Adams and [Barlow Condensed](https://github.com/jpt/barlow) by Jeremy Tribby, [SIL Open Font License](public/font/LICENSE.txt). The music is composed and played live in the browser by `src/audio/Score.ts`.
 
