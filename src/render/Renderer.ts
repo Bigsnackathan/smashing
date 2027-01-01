@@ -9,6 +9,7 @@ import { Air } from './Air';
 import { Reflect } from './Reflect';
 import { uClock } from './Film';
 import { Sky } from './Sky';
+import { reloadSurfaces } from './TextureLab';
 export { SUN };
 
 export class RenderSystem {
@@ -46,7 +47,13 @@ export class RenderSystem {
     this.sky = new Sky(r, this.scene, s, hemi); this.pipeline = new Pipeline(r); this.air = new Air(new Blit(r), s, this.sky.clouds.noise.texture); FILM.tGrade.value = this.table.tex; this.table.set(gradeFor('golden', ''), 99);
     this.resize();
     addEventListener('resize', () => this.resize());
+    canvas.addEventListener('webglcontextlost', () => this.lost()); canvas.addEventListener('webglcontextrestored', () => void this.regain());
   }
+  /** Says something to the player when getting the picture back takes long. */
+  say: (() => void) | null = null; private dark = 0; /** True from the moment the picture is lost until everything in it is back. */ restoring = false;
+  /** A phone call, another game or a driver can take the graphics chip away. The browser gives it back empty; if it never does, only starting again helps. */
+  private lost() { let n = 0; this.restoring = true; clearInterval(this.dark); this.dark = window.setInterval(() => { if (document.visibilityState !== 'visible') return; if (++n === 2) this.say?.(); if (n === 15 && this.renderer.getContext().isContextLost()) location.reload(); }, 1000); }
+  private async regain() { this.sky.renew(); this.renderer.shadowMap.needsUpdate = true; try { await reloadSurfaces(); } catch { await new Promise((f) => setTimeout(f, 1500)); await reloadSurfaces().catch(() => location.reload()); } clearInterval(this.dark); this.restoring = false; this.renderer.shadowMap.needsUpdate = true; }
   resize() {
     if (this.renderer.xr.isPresenting) return;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
@@ -83,10 +90,11 @@ export class RenderSystem {
     if (!this.panels) { const l: Mesh[] = []; this.scene.traverse((o) => { if (o.layers.mask === 1 << OVERLAY) l.push(o as Mesh); }); this.panels = l; } if (!this.panels.some((m) => m.visible)) return;
     const { renderer: r, scene } = this, bg = scene.background, auto = r.autoClear, sh = r.shadowMap.needsUpdate; this.lay.mask = cam.layers.mask; cam.layers.set(OVERLAY); r.autoClear = false; r.shadowMap.needsUpdate = false; scene.background = null; r.clearDepth(); r.render(scene, cam); r.autoClear = auto; r.shadowMap.needsUpdate = sh; scene.background = bg; cam.layers.mask = this.lay.mask;
   }
-  /** Shadow frustum follows the player, snapped to texels so edges do not shimmer. */
+  private sx = new Vector3(); private sy = new Vector3(); private sz = new Vector3();
+  /** Shadow frustum follows the player in whole texels, counted the way the light looks at the ground and not along the streets: otherwise every edge crawls as he walks. */
   follow(p: Vector3) {
-    const step = (this.half * 8) / this.sun.shadow.mapSize.x;
-    this.snapped.set(Math.round(p.x / step) * step, Math.round(p.y / 8) * 8, Math.round(p.z / step) * step);
+    const step = (this.half * 8) / this.sun.shadow.mapSize.x, { sx, sy, sz } = this, on = (a: Vector3, s: number) => Math.round(p.dot(a) / s) * s;
+    sz.copy(SUN).normalize(); sx.set(sz.z, 0, -sz.x).normalize(); sy.crossVectors(sz, sx); this.snapped.set(0, 0, 0).addScaledVector(sx, on(sx, step)).addScaledVector(sy, on(sy, step)).addScaledVector(sz, on(sz, 8));
     this.sun.target.position.copy(this.snapped);
     this.sun.position.copy(this.snapped).addScaledVector(SUN, 330);
   }

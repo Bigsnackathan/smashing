@@ -8,7 +8,7 @@ import { PITCH, ROAD, roadAt, type City } from '../world/Atlas';
 export type District = 'downtown' | 'midtown' | 'residential' | 'industrial' | 'park' | 'construction' | 'parking' | 'plaza'
   | 'apartments' | 'mall' | 'port' | 'tankfarm' | 'casino' | 'lodges' | 'school' | 'strip';
 export interface PropSpawn { type: string; x: number; y: number; z: number; ry: number; tint?: number }
-export interface GroundQuad { x0: number; z0: number; x1: number; z1: number; chunk: number; q: number; layer: number; c: RGB; uv: [number, number, number, number]; rot: boolean }
+export interface GroundQuad { x0: number; z0: number; x1: number; z1: number; chunk: number; q: number; layer: number; c: RGB; uv: [number, number, number, number]; rot: boolean; /** Heights of the corners x0 z0, x1 z0, x0 z1, x1 z1, for ground that lies on top of a street or on a slope; quads that go with it; how far a kerb stands out of the street. */ y?: number[]; also?: number[]; kerb?: number }
 
 
 /** Where a builder puts what it makes. */
@@ -86,8 +86,8 @@ export function makeBuilder({ out, rng, chunkAt, chunks, seed, tree = 'tree', id
       }
       // Kerbs
       const kc: RGB = [0.95, 0.94, 0.9]; if (chunks) { const ch = chunks[chunkAt(cx, cz)];
-      ch.box(cx, 0, z0 + 0.1, x1 - x0, 0.13, 0.2, L.CONCRETE, kc); ch.box(cx, 0, z1 - 0.1, x1 - x0, 0.13, 0.2, L.CONCRETE, kc);
-      ch.box(x0 + 0.1, 0, cz, 0.2, 0.13, z1 - z0, L.CONCRETE, kc); ch.box(x1 - 0.1, 0, cz, 0.2, 0.13, z1 - z0, L.CONCRETE, kc); }
+      for (const [a, b, e, f] of [[x0, z0, x1, z0 + 0.2], [x0, z1 - 0.2, x1, z1], [x0, z0, x0 + 0.2, z1], [x1 - 0.2, z0, x1, z1]]) { // a kerb sinks into a crater with its street
+        const [q] = ch.box((a + e) / 2, 0, (b + f) / 2, e - a, 0.13, f - b, L.CONCRETE, kc); out.ground.push({ x0: a, z0: b, x1: e, z1: f, chunk: chunkAt(cx, cz), q: q + 4, also: [q, q + 1, q + 2, q + 3], layer: L.CONCRETE, c: kc, uv: [a / 4, -f / 4, e / 4, -b / 4], rot: false, y: [0, 0, 0, 0], kerb: 0.13 }); } }
 
       // Street furniture shared by every block
       for (let k = 0; k < 3; k++) {

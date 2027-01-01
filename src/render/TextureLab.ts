@@ -49,7 +49,7 @@ async function pixels(name: string) {
   const g = cv.getContext('2d', { willReadFrequently: true })!; g.drawImage(im, 0, 0); im.close(); return (x: number, y: number) => new Uint32Array(g.getImageData(x * SIZE, y * SIZE, SIZE, SIZE).data.buffer);
 }
 /** Unpacks the baked pictures: eight layers across, top row first, while a texture starts at the bottom. */
-export async function loadSurfaces(aniso: number): Promise<Surfaces> {
+async function unpack() {
   const [a, n, m, d] = await Promise.all(['surface-a', 'surface-n', 'surface-m', 'detail'].map(pixels)), S = SIZE, color = new Uint32Array(S * S * LAYERS), relief = new Uint32Array(S * S * LAYERS), detail = new Uint32Array(S * S * 4);
   for (let l = 0; l < L.SIGN; l++) {
     const x = l % 8, y = l >> 3, A = a(x, y), N = n(x, y), M = m(x, y); for (let r = 0; r < S; r++) { const o = (l * S + (S - 1 - r)) * S; for (let c = 0, i = r * S; c < S; c++, i++) { color[o + c] = (A[i] & 0xffffff) | (M[i] << 24); relief[o + c] = (N[i] & 0xffffff) | ((M[i] & 0xff00) << 16); } }
@@ -57,9 +57,17 @@ export async function loadSurfaces(aniso: number): Promise<Surfaces> {
   }
   for (let l = 0; l < 4; l++) { const D = d(l & 1, l >> 1); for (let r = 0; r < S; r++) detail.set(D.subarray(r * S, (r + 1) * S), (l * S + (S - 1 - r)) * S); }
   const sg = await signs(), l0 = L.SIGN * S * S; for (let r = 0; r < S; r++) for (let c = 0; c < S; c++) { const o = l0 + (S - 1 - r) * S + c; color[o] = (sg[r * S + c] & 0xffffff) | 0x7c000000; relief[o] = 0x00668080; }
+  return { color, relief, detail };
+}
+let made: Surfaces | null = null;
+/** The numbers are thrown away once the graphics chip has its own copy: sixty megabytes are too many to keep twice. */
+const lend = (t: DataArrayTexture, px: Uint32Array) => { (t.image as { data: unknown }).data = new Uint8Array(px.buffer); t.needsUpdate = true; t.onUpdate = () => { t.onUpdate = null; (t.image as { data: unknown }).data = null; }; };
+/** The chip has lost everything it knew: reads the pictures again into the same textures. */
+export async function reloadSurfaces() { if (!made) return; const p = await unpack(); lend(made.color, p.color); lend(made.relief, p.relief); lend(made.detail, p.detail); }
+export async function loadSurfaces(aniso: number): Promise<Surfaces> {
+  const { color, relief, detail } = await unpack();
   const make = (px: Uint32Array, depth: number, srgb: boolean, an: number) => {
-    const t = new DataArrayTexture(new Uint8Array(px.buffer), S, S, depth); t.format = RGBAFormat; t.type = UnsignedByteType; t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace; t.wrapS = t.wrapT = RepeatWrapping; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = an; t.needsUpdate = true;
-    t.onUpdate = () => { t.onUpdate = null; (t.image as { data: unknown }).data = null; }; return t; // the graphics chip has its own copy
+    const t = new DataArrayTexture(null, SIZE, SIZE, depth); t.format = RGBAFormat; t.type = UnsignedByteType; t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace; t.wrapS = t.wrapT = RepeatWrapping; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = an; lend(t, px); return t;
   };
-  return { color: make(color, LAYERS, true, aniso), relief: make(relief, LAYERS, false, Math.max(1, aniso / 2)), detail: make(detail, 4, false, aniso) };
+  return (made = { color: make(color, LAYERS, true, aniso), relief: make(relief, LAYERS, false, Math.max(1, aniso / 2)), detail: make(detail, 4, false, aniso) });
 }

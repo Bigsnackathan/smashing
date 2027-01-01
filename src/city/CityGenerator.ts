@@ -12,7 +12,7 @@ export { MIRROR_Z, type District, type GroundQuad, type PropSpawn } from './Bloc
 export const N = 12;            // blocks per side of the first city
 export const LANE = 2.4;         // driving line, measured from the road axis
 
-export interface CityLayout extends Out { chunks: QuadMesh[]; districts: District[][]; highwayZ: number; terrain: Terrain; landmarks: Piece[]; pads: Pad[]; rooftops: Vector3[] }
+export interface CityLayout extends Out { chunks: QuadMesh[]; districts: District[][]; highwayZ: number; terrain: Terrain; landmarks: Piece[]; pads: Pad[]; rooftops: Vector3[]; /** Ground outside the street grid that can be dug up: chunk, quad, and quads that go with it. */ beds: [number, number, number[]?][] }
 const CHUNK = 2; // blocks per chunk side
 
 export function districtOf(i: number, j: number): District {
@@ -42,7 +42,7 @@ export function generateCity(seed = 2026): CityLayout {
     const b = Math.min(cn - 1, Math.max(0, Math.floor((z + HALF + PITCH / 2) / (PITCH * CHUNK))));
     return b * cn + a;
   };
-  const out: CityLayout = { chunks, structures: [], ground: [], props: [], districts: [], rooftops: [], highwayZ: roadAt(9), terrain: new Terrain(), landmarks: [], pads: [] };
+  const out: CityLayout = { chunks, structures: [], ground: [], props: [], districts: [], rooftops: [], highwayZ: roadAt(9), terrain: new Terrain(), landmarks: [], pads: [], beds: [] };
   const b = makeBuilder({ out, rng, chunkAt, chunks });
   for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) b.road(i, j, j < N, i < N, i > 0 && j > 0 && i < N && j < N);
   for (let i = 0; i < N; i++) { out.districts.push([]); for (let j = 0; j < N; j++) { const d = districtOf(i, j); out.districts[i].push(d); b.block(i, j, d); } }
