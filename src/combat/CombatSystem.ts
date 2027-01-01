@@ -91,7 +91,7 @@ export class CombatSystem {
       this.cool[i] -= raw; this.slamCool[i] -= raw; this.gust[i] -= raw;
       const h = p.hands[i], w = this.swings[i], load = interact.held(i); if (!h.tracked || p.downed > 0 || (load && !fistful(load))) continue;
       const hay = powers.haymaker[i];
-      if (w.ended && !w.solid && !load && s.power > 0.5 && w.peak > 1.9 && this.gust[i] <= 0 && this.cool[i] <= 0 && w.heading.dot(p.gaze) > 0.3) {
+      if (w.ended && !w.solid && !load && s.power > 0.5 && w.peak > 1.9 && this.gust[i] <= 0 && this.cool[i] <= 0 && w.heading.dot(p.gaze) > 0.3 && !(this.g.input.hands[i].cast && !this.g.vr.active)) { // on a desktop the arm goes out to cast: that is no blow, and its gust would blow away what he aims at
         // The fist met nothing: at the end of the arm the air it pushed goes on alone
         this.gust[i] = 0.3; this.airPunch(i, h.world, w.heading, clamp(w.force, 0.45, 1.5) * (1 + hay * 0.8), w.hit); if (hay > 0.5) { powers.haymaker[i] = 0; this.g.clap.gust(h.world.clone(), w.heading.clone(), 0.25 + hay * 0.4); }
       }
