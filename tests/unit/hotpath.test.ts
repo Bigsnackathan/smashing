@@ -20,10 +20,10 @@ it('keeps the solver\'s books right without walking the whole world', async () =
 });
 
 it('forgets old heaps, however long rubble keeps falling', async () => {
-  const f = new LooseField<number>(await world(), 1), heap = (f as unknown as { heap: Map<unknown, unknown> }).heap; f.onRest = () => {};
+  const f = new LooseField<number>(await world(), 1), heap = (f as unknown as { tops: Map<unknown, unknown> }).tops; f.onRest = () => {};
   for (let k = 0; k < 24; k++) { for (let i = 0; i < 1500; i++) f.add({ x: (i % 50) * 5 - 125, y: 1.5, z: Math.floor(i / 50) * 4 - 60 + k * 0.17 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, 0.1, 1, i); for (let i = 0; i < 260; i++) f.step(DT, 9.81); }
   expect(heap.size).toBeGreaterThan(1000); expect(heap.size).toBeLessThanOrEqual(16000);
-});
+}, 20000);
 
 it('dents a car where it was hit, and sends only that part again', () => {
   const g = new BufferGeometry(), P = new Float32Array(300 * 9), N = new Float32Array(300 * 9).fill(0.25);

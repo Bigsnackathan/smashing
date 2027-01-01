@@ -92,6 +92,10 @@ function tower(floors: number, bays = 4) {
   g.design(); return { g, walls };
 }
 describe('stress', () => {
+  it('can be designed a little at a time, and the design put on a second tower of the same plan', () => {
+    const a = tower(12).g, b = tower(12).g, c = tower(12).g; a.design(); for (const q of b.nodes) q.u = 0; let n = 0; for (const _ of b.designing(1)) n++; expect(n).toBeGreaterThan(3); a.bonds.forEach((q, i) => expect(b.bonds[i].cap).toBeCloseTo(q.cap, 3));
+    expect(c.adopt(a.plan)).toBe(true); expect(c.relax().worst).toBeCloseTo(a.relax().worst, 3); expect(tower(5).g.adopt(a.plan)).toBe(false);
+  });
   it('leaves an undamaged tower alone', () => { const { g } = tower(12), r = g.relax(); expect(r.broken.length).toBe(0); expect(r.islands.length).toBe(0); expect(r.worst).toBeLessThan(0.7); });
   it('survives a lost wall bay but not a lost side', () => {
     const { g, walls } = tower(10); g.remove(walls[0][1]); let fell = 0; for (let i = 0; i < 60; i++) fell += g.relax().islands.reduce((a, x) => a + x.length, 0); expect(fell).toBeLessThan(4);

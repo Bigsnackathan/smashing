@@ -67,7 +67,7 @@ export class LooseField<T> {
     const f = turn(o.q, o.flat), s = dot(f, n) < 0 ? -1 : 1; unit(mulInto(o.to, between(v3(f.x * s, f.y * s, f.z * s), n), o.q));
     o.at.y = Math.max(o.base, Math.min(under, o.p.y + 0.25)) + o.half * 0.85; const top = o.at.y + o.half * 0.8;
     for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const k = key(x + a, z + b, l), t = this.tops.get(k); if (t !== undefined) this.tops.delete(k); this.tops.set(k, Math.max(top, t ?? -1e9)); }
-    while (this.tops.size > 24000) this.tops.delete(this.tops.keys().next().value!); // forgets the places nothing has landed on for longest
+    while (this.tops.size > 16000) this.tops.delete(this.tops.keys().next().value!); // forgets the places nothing has landed on for longest
   }
   /** Looks for what the piece will strike before its next turn, along the bent path it will really take. */
   private ahead(o: LoosePiece<T>, dt: number, gravity: number) {

@@ -13,6 +13,7 @@ export interface StressBond {
 }
 export interface StressResult { broken: StressBond[]; islands: StressNode[][]; /** Worst load as a share of capacity: above about 0.8 is worth a groan. */ worst: number }
 
+export interface Plan { bonds: Float64Array; levels: Float64Array; flow: Float64Array }
 /**
  * How weight finds its way to the ground through a structure.
  *
@@ -34,12 +35,19 @@ export class StressGraph {
     return i;
   }
   /** Sizes every bond for the undamaged structure times a safety margin, the way real buildings are designed. `bending` is how far the pressure on one edge of a storey may rise: about 1.65 survives a lost bay or two, not a lost side. */
-  design(margin = 2.4, tie = 3, bending = 1.65) {
-    this.solve(400, 1e-6); this.bend(); let top = 0; for (const b of this.bonds) top = Math.max(top, b.load);
+  design(margin = 2.4, tie = 3, bending = 1.65) { for (const _ of this.designing(1e9, margin, tie, bending)); }
+  /** The same, `slice` rounds at a time: a tower takes hundreds of them, which is more than one frame has to spare. */
+  *designing(slice: number, margin = 2.4, tie = 3, bending = 1.65): Generator<void> {
+    yield* this.solving(400, 1e-6, slice); this.bend(); let top = 0; for (const b of this.bonds) top = Math.max(top, b.load);
     const mean = new Map<string, { n: number; s: number }>(); // equal members on a storey are built equal, whatever they happen to carry
     for (const b of this.bonds) { const key = `${b.level ?? 't'}|${b.k.toFixed(2)}`, m = mean.get(key) ?? { n: 0, s: 0 }; m.n++; m.s += b.load; mean.set(key, m); }
     for (const b of this.bonds) { const m = mean.get(`${b.level ?? 't'}|${b.k.toFixed(2)}`)!; b.cap = Math.max(b.load, m.s / m.n, top * 0.004) * (b.level === undefined ? tie : margin); if (b.level === undefined) b.cap = Math.max(b.cap, 1.6 * this.gravity * Math.min(this.nodes[b.a].mass, this.nodes[b.b].mass)); } // a tie can at least carry the part it holds
     for (const l of this.levels.values()) { let p = 0; for (const i of l.bonds) p = Math.max(p, this.bonds[i].press); l.cap = p * bending; }
+  }
+  /** The finished design, and the way the weight flows through it. A graph with the same parts in the same order can put it on and is done. */
+  get plan(): Plan { return { bonds: Float64Array.from(this.bonds, (b) => b.cap), levels: Float64Array.from(this.levels.values(), (l) => l.cap), flow: Float64Array.from(this.nodes, (n) => n.u) }; }
+  adopt(p: Plan): boolean {
+    if (p.bonds.length !== this.bonds.length || p.flow.length !== this.nodes.length || p.levels.length !== this.levels.size) return false; this.bonds.forEach((b, i) => (b.cap = p.bonds[i])); this.nodes.forEach((n, i) => (n.u = p.flow[i])); let i = 0; for (const l of this.levels.values()) l.cap = p.levels[i++]; return true;
   }
   /** Tells the graph how much of a part is left. */
   set(i: number, whole: number) { const n = this.nodes[i]; n.whole = whole; if (whole <= 0.02 && n.alive) this.remove(i); }
@@ -58,7 +66,8 @@ export class StressGraph {
 
   private room = { ends: new Int32Array(0), ks: new Float64Array(0), v: new Float64Array(0), free: new Uint8Array(0) };
   /** Conjugate gradients on the network, started from last time's answer, so it settles in a few rounds. A tower has a few thousand bonds and up to 400 rounds go over all of them, so the loops run on flat arrays. */
-  private solve(rounds: number, tol: number) {
+  private solve(rounds: number, tol: number) { for (const _ of this.solving(rounds, tol, rounds)); }
+  private *solving(rounds: number, tol: number, slice: number): Generator<void> {
     const N = this.nodes, B = this.bonds, n = N.length, m = B.length, w = this.room;
     if (w.ks.length < m) { w.ks = new Float64Array(m); w.ends = new Int32Array(m * 2); } if (w.free.length < n) { w.v = new Float64Array(n * 6); w.free = new Uint8Array(n); }
     const { ends, ks, free } = w, L = w.free.length, r = w.v.subarray(0, n), p = w.v.subarray(L, L + n), q = w.v.subarray(L * 2, L * 2 + n), d = w.v.subarray(L * 3, L * 3 + n), z = w.v.subarray(L * 4, L * 4 + n), u = w.v.subarray(L * 5, L * 5 + n); w.v.fill(0);
@@ -68,6 +77,7 @@ export class StressGraph {
     mul(u); let rz = 0, r0 = 0;
     for (let i = 0; i < n; i++) if (free[i]) { const f = N[i].mass * N[i].whole * this.gravity; r[i] = f - q[i]; z[i] = r[i] / d[i]; p[i] = z[i]; rz += r[i] * z[i]; r0 += (f * f) / d[i]; }
     for (let k = 0; k < rounds && rz > tol * tol * r0; k++) {
+      if (k && k % slice === 0) yield;
       mul(p); let pq = 0; for (let i = 0; i < n; i++) if (free[i]) pq += p[i] * q[i]; if (!(pq > 0)) break; const a = rz / pq; let nz = 0;
       for (let i = 0; i < n; i++) if (free[i]) { u[i] += a * p[i]; r[i] -= a * q[i]; z[i] = r[i] / d[i]; nz += r[i] * z[i]; }
       const b = nz / rz; rz = nz; for (let i = 0; i < n; i++) p[i] = free[i] ? z[i] + b * p[i] : 0;
