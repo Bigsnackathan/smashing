@@ -39,6 +39,8 @@ export interface RagdollOptions {
 interface Hold { joint: RAPIER.ImpulseJoint; body: Body; t: number }
 /** No body is ever thrown faster than this, in m/s. */
 const FASTEST = 70;
+/** How stiffly the muscles ease a ball joint off its end stop. At 700 the limbs of whoever lay there trembled by 20 mm. */
+const EASE = 70;
 
 /**
  * A body that reacts instead of just falling. Every joint has muscles with a limited torque and an end stop, both pushing
@@ -100,15 +102,15 @@ export class Ragdoll {
     return out;
   }
   /**
-   * How far a joint goes at the very most, kept by the solver itself. The muscles' end stops begin earlier and give a little; they alone
-   * lose against a heavy blow, and a neck or a spine then folds over backwards. A body that starts outside keeps the room it needs.
+   * How far a joint goes at the very most, kept by the solver itself. The muscles only ease a ball joint off its end: a stiff spring
+   * of their own there fights with the solver over every step, and whoever lies at the end of a joint trembles. A body that starts outside keeps the room it needs.
    */
   private stops(j: JointDef, J: RAPIER.ImpulseJoint, p: Quat, c: Quat) {
     if (j.kind === 'hinge') { (J as RAPIER.RevoluteImpulseJoint).setLimits(j.min! - 0.05, j.max! + 0.05); return; }
     const bone = norm(copy(v3(), this.plan.parts[j.child].end)), to = between(bone, j.centre!), B = between(v3(1, 0, 0), bone), A = mul(to, B); J.setFrameX1(A); J.setFrameX2(B); // both frames look along the bone when it lies in the middle of its cone
     const e = mul(conj(mul(p, A)), mul(c, B)), k = e.w < 0 ? -1 : 1, raw = (J as unknown as { rawSet: { jointSetLimits(h: number, axis: number, min: number, max: number): void } }).rawSet;
     const most = (axis: number, now: number, room: number) => { const m = Math.min(3.1, Math.max(room, Math.abs(2 * Math.asin(clamp(now * k, -1, 1))) + 0.05)); raw.jointSetLimits(J.handle, axis, -m, m); };
-    most(RAPIER.JointAxis.AngX, e.x, j.twist! + 0.3); most(RAPIER.JointAxis.AngY, e.y, j.swing! + 0.12); most(RAPIER.JointAxis.AngZ, e.z, j.swing! + 0.12);
+    most(RAPIER.JointAxis.AngX, e.x, j.twist! + 0.15); most(RAPIER.JointAxis.AngY, e.y, j.swing! + 0.04); most(RAPIER.JointAxis.AngZ, e.z, j.swing! + 0.04);
   }
   dispose() { this.release(0); this.release(1); for (const b of this.bodies) this.world.removeBody(b); this.bodies.length = 0; }
 
@@ -124,7 +126,7 @@ export class Ragdoll {
     const J = this.mass, part = near >= 0 ? Math.min(0.42, (Math.min(1.6, 9 / (sp + 0.1)) * this.m[near]) / J) : 0; // the struck bone leaves up to 9 m/s faster than the rest
     this.bodies.forEach((b, i) => { const k = this.m[i] * (1 - part); b.applyImpulse(v3(vel.x * k, vel.y * k, vel.z * k), true); });
     if (near >= 0) { const k = J * part, c = this.C[near], r = this.plan.parts[near].r * this.scale * 1.6, o = v3(at!.x - c.x, at!.y - c.y, at!.z - c.z), l = len(o) || 1, f = Math.min(1, r / l); this.bodies[near].applyImpulseAtPoint(v3(vel.x * k, vel.y * k, vel.z * k), v3(c.x + o.x * f, c.y + o.y * f, c.z + o.z * f), true); this.wound = unrot(v3(), this.Q[near], v3(o.x * f, o.y * f, o.z * f)); this.woundPart = near; }
-    this.stun = Math.max(this.stun, stun * clamp(sp / 5, 0.4, 3)); this.pain = clamp(this.pain + sp / 14, 0, 1); this.rest = 0; this.riseT = -1; this.standing = false; this.steady = 0; this.grabbed = 0;
+    this.strain = 1; this.stun = Math.max(this.stun, stun * clamp(sp / 5, 0.4, 3)); this.pain = clamp(this.pain + sp / 14, 0, 1); this.rest = 0; this.riseT = -1; this.standing = false; this.steady = 0; this.grabbed = 0;
     if (sp > 7) this.balance = 0;
   }
   /** Tries to stay upright from here on. Falls when it can no longer get its feet under itself. */
@@ -163,14 +165,16 @@ export class Ragdoll {
       const l = this.slack[j.child], p = this.P[j.parent], e = rot(t2, this.Q[j.parent], this.at[j.child]), c = this.P[j.child], gap = Math.hypot(p.x + e.x - c.x, p.y + e.y - c.y, p.z + e.z - c.z) / s; worst = Math.max(worst, gap); l.t -= dt; l.open = gap > 0.03 ? l.open + 1 : Math.max(0, l.open - 0.25);
       if (!l.on && l.open > 3) { l.again = l.t > -1 ? clamp(l.again * 2, 0.15, 2) : 0.15; l.on = change = true; l.t = l.again; } else if (l.on && gap < 0.012 && l.t <= 0) { l.on = false; l.t = l.open = 0; change = true; }
     }
-    if (change) this.shells(); if (worst < 0.02) return;
+    if (worst > 0.004) this.strain = 1; if (change) this.shells(); if (worst < 0.02) return;
     const was = this.P.map((p) => copy(v3(), p)), d = v3(); for (const j of this.plan.joints) { const p = this.P[j.parent], e = rot(t2, this.Q[j.parent], this.at[j.child]); set(this.P[j.child], p.x + e.x, p.y + e.y, p.z + e.z); }
     was.forEach((a, i) => { const p = this.P[i], k = this.m[i] / this.mass; d.x += (a.x - p.x) * k; d.y += (a.y - p.y) * k; d.z += (a.z - p.z) * k; }); this.P.forEach((p, i) => { add(p, d); this.bodies[i].setTranslation(p, false); });
   }
   /** Bones with something far heavier on top of them. */
-  private loads: { i: number; c: RAPIER.Collider; on: RAPIER.Collider; b: Body; t: number; top: boolean }[] = []; private shell = new Map<number, number>(); private borne: boolean[] = []; private duck = 0;
+  private strain = 1; private rounds = -1; private loads: { i: number; c: RAPIER.Collider; on: RAPIER.Collider; b: Body; t: number; top: boolean }[] = []; private shell = new Map<number, number>(); private borne: boolean[] = []; private duck = 0; private roof = 0;
   /** Something heavy lies on this body, and it cannot get up. */
   get pinned() { return this.loads.some((l) => l.top); }
+  /** It cannot get up: something heavy lies on it, or stands over it with no room to rise. Trying all the same, it would beat its head against the thing. */
+  get trapped() { return this.roof > 0 || this.pinned; }
   /**
    * A car weighs a hundred times what a shin does. Between the two of them and the road no solver finds an answer in a few rounds: the
    * bone sinks into the car, or is shot out sideways. So once such a weight comes down on a body that lies there, every bone near the ground
@@ -181,8 +185,10 @@ export class Ragdoll {
     for (const c of world.contacts) for (const [mine, on] of [[c.ca, c.cb], [c.cb, c.ca]]) {
       const i = this.shell.get(mine.handle); if (i === undefined || this.shell.has(on.handle)) continue; const b = on.isValid() ? on.parent() : null; if (!b || !b.isDynamic() || b.mass() <= this.mass * 3 || this.loads.some((l) => l.c === mine && l.on === on)) continue; this.loads.push({ i, c: mine, on, b, t: 0, top: false });
     }
-    const dt = world.world.timestep, heavy = (b: Body | null) => !!b && b.isDynamic() && b.mass() > this.mass * 3; this.duck -= dt;
-    if (this.o.grab && this.com.y < low) { const c = this.com; world.overlapSphere(set(tmp, c.x, c.y + this.scale, c.z), 1.6 * this.scale, this.o.grab, (_, x) => { const b = x.parent(); if (heavy(b) && b!.linvel().y < -1.5) this.duck = 0.1; }); } // about to land on it: by the time they touch it is too late
+    const dt = world.world.timestep, heavy = (b: Body | null) => !!b && b.isDynamic() && b.mass() > this.mass * 3; this.duck -= dt; this.roof -= dt;
+    let over = false; if (this.o.grab && this.com.y < low) { const c = this.com; world.overlapSphere(set(tmp, c.x, c.y + this.scale, c.z), 1.6 * this.scale, this.o.grab, (_, x) => { const b = x.parent(); if (!heavy(b)) return; over = true; if (b!.linvel().y < -1.5) this.duck = 0.1; }); } // about to land on it: by the time they touch it is too late
+    if (over) for (const i of [this.plan.pelvis, this.plan.chest, this.plan.head]) { const h = this.roof > 0.1 ? null : world.ray(this.C[i], v3(0, 1, 0), 1.2 * this.scale, this.o.grab!); if (h && heavy(h.collider.parent())) this.roof = 0.3; }
+    if (this.roof > 0 && this.riseT >= 0) { this.riseT = -1; this.balance = 0; }
     if (!this.loads.length && this.duck <= 0 && !this.borne.includes(true)) return;
     this.loads = this.loads.filter((l) => {
       if (!world.exists(l.b) || !l.on.isValid()) return false; let touch = false, up = 0; world.world.contactPair(l.c, l.on, (m, flipped) => { if (!m.numContacts()) return; for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) < 0.02) touch = true; up = m.normal(tmp).y * (flipped ? -1 : 1); });
@@ -200,7 +206,9 @@ export class Ragdoll {
     const sp = len(this.vel); if (this.bodies[this.plan.pelvis].isSleeping() && this.riseT < 0) { this.rest += dt; return; }
     this.read(); this.tame();
     // Each bone looks as far ahead as it moves in this step. What it is about to touch then takes part in the same solve as the joints, so a wall stops the whole body. The faster, the more rounds the solver gets to agree on it.
-    for (let i = 0; i < this.n; i++) { const v = len(this.U[i]), far = Math.min(1.25, Math.ceil((v * dt + 0.02) * 20) / 20); if (far !== this.look[i]) { this.look[i] = far; this.bodies[i].setSoftCcdPrediction(far); this.bodies[i].setAdditionalSolverIterations(Math.round((this.o.solverIterations ?? 10) + Math.min(14, v * 0.3))); } }
+    let fast = 0; for (let i = 0; i < this.n; i++) { const v = len(this.U[i]), far = Math.min(1.25, Math.ceil((v * dt + 0.02) * 20) / 20); fast = Math.max(fast, v); if (far !== this.look[i]) { this.look[i] = far; this.bodies[i].setSoftCcdPrediction(far); } }
+    // Rounds cost more than all the rest together. A body that just flies or lies holds with few; it gets the full number while something pulls at it: a blow, a hand, a weight, a joint that opened.
+    this.strain = this.holds[0] || this.holds[1] || this.loads.length ? 1 : Math.max(0, this.strain - dt * 4); const most = this.o.solverIterations ?? 10, k = Math.round(Math.min(most, 3) + Math.max(0, most - 3) * this.strain + Math.min(14, fast * 0.3)); if (k !== this.rounds) { this.rounds = k; for (const b of this.bodies) b.setAdditionalSolverIterations(k); }
     for (let i = 0; i < this.n; i++) { set(this.F[i], 0, 0, 0); set(this.T[i], 0, 0, 0); this.tone[i] = 0; }
     const s = this.scale, pl = this.plan, hip = this.P[pl.pelvis], down = this.world.ray(hip, v3(0, -1, 0), 40, this.o.floor); if (down) this.floorY = hip.y - down.t; else if (this.age > 0.1) this.floorY = hip.y - 40; // queries only see new colliders after the first step
     const h = hip.y - this.floorY; this.onFloor = h < 1.05 * s || this.steps.some((_, i) => this.tip(pl.legs[i][1], tmp).y < this.floorY + 0.14 * s);
@@ -276,15 +284,14 @@ export class Ragdoll {
     const tone = this.tone[c] * awake;
     if (j.kind === 'hinge') {
       const ax = rot(X, this.Q[p], v3(1, 0, 0)), a = hinge(this.Q[p], q); if (tone > 0.01) { K = 30 + 130 * tone; add(E, ax, (this.bend[c] - a) * K); }
-      const wr = dot(wc, ax) - dot(wp, ax); add(E, ax, 0); this.apply(j, set(rel, ax.x * wr, ax.y * wr, ax.z * wr), E, K, tone, dt);
-      const past = a > j.max! + 0.03 ? a - j.max! : a < j.min! ? a - j.min! : 0; if (past) this.apply(j, set(rel, ax.x * wr, ax.y * wr, ax.z * wr), set(L, ax.x * -past * 900, ax.y * -past * 900, ax.z * -past * 900), 900, -1, dt); return;
+      const wr = dot(wc, ax) - dot(wp, ax); add(E, ax, 0); this.apply(j, set(rel, ax.x * wr, ax.y * wr, ax.z * wr), E, K, tone, dt); return;
     }
     const rest = this.plan.parts[c].end, d = rot(dirA, q, rest); norm(d);
     if (tone > 0.01) { K = 30 + 150 * tone; rot(dirB, this.Q[p], this.goal[c]); add(E, turn(X, d, dirB), K); }
     set(rel, wc.x - wp.x, wc.y - wp.y, wc.z - wp.z);
     // End of the joint's range: swing cone, then twist about the bone
-    rot(dirB, this.Q[p], j.centre!); const ang = Math.acos(clamp(dot(d, dirB), -1, 1)), over = ang - j.swing!; if (over > 0) { KL = 700; const e = turn(X, d, dirB), l = len(e) || 1; add(L, e, (KL * over) / l); }
-    const tw = twist(this.Q[p], q, rest), to = Math.abs(tw) - j.twist!; if (to > 0) { KL = 700; add(L, d, -Math.sign(tw) * to * KL); } else if (tone > 0.01) add(E, d, -tw * 40);
+    rot(dirB, this.Q[p], j.centre!); const ang = Math.acos(clamp(dot(d, dirB), -1, 1)), over = ang - j.swing!; if (over > 0) { KL = EASE; const e = turn(X, d, dirB), l = len(e) || 1; add(L, e, (KL * over) / l); }
+    const tw = twist(this.Q[p], q, rest), to = Math.abs(tw) - j.twist!; if (to > 0) { KL = EASE; add(L, d, -Math.sign(tw) * to * KL); } else if (tone > 0.01) add(E, d, -tw * 40);
     this.apply(j, rel, E, K, tone, dt); if (KL) this.apply(j, rel, L, KL, -1, dt);
   }
   /** tone below zero marks an end stop: bone and ligament, not limited by muscle strength. */

@@ -52,7 +52,7 @@ export class RagdollSystem {
   /** Muscles and reflexes, once per physics step. */
   step(dt: number) {
     for (const r of this.list) {
-      const n = r.npc; r.stuck = r.pinned ? r.stuck + dt : 0; const i = this.g.interact.held(0)?.ref === n ? 0 : this.g.interact.held(1)?.ref === n ? 1 : -1;
+      const n = r.npc; r.stuck = r.trapped ? r.stuck + dt : 0; const i = this.g.interact.held(0)?.ref === n ? 0 : this.g.interact.held(1)?.ref === n ? 1 : -1;
       r.heldAt = i < 0 ? null : this.g.player.hands[i].world; r.numb -= dt;
       r.will = n.state === 'ko' || (n.hostile && n.hp <= 0) ? 0 : clamp(0.55 + (0.45 * n.hp) / KINDS[n.kind].hp, 0.5, 1); r.update(dt); this.footed(r);
     }

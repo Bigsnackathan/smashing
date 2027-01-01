@@ -346,7 +346,7 @@ export class CombatSystem {
         if (r && !held && n.hostile && r.stuck > 6 && n.hp > 0) { n.hp = 0; this.beaten(n); } // nobody fights on from under a car
         const calm = !!r && this.slow(r) && (r.onFloor || n.t > 9); // far from the player there is no solid ground, and a body never quite settles
         if (r && !held && n.hostile && n.hp <= 0 && (r.standing || (n.t > 7 && calm))) { n.thrown = false; n.go('ko'); } // the beaten stay beaten, however they came to lie
-        else if (r && !held) { if (r.standing || (n.t > 12 && calm && !r.pinned)) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && !r.pinned && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
+        else if (r && !held) { if (r.standing || (n.t > 12 && calm && !r.trapped)) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && !r.trapped && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
         if (!n.ragdoll && (n.state as string) === 'ragdoll') ragdolls.start(n, V()); // nobody hangs in the air without a body
       } else if (n.state === 'ko') { n.t += dt; if (n.ragdoll && n.t > 5 && n.ragdoll.age < 25 && !this.slow(n.ragdoll)) n.t = 5; // still on the move
         if (!n.ragdoll && n.t < 4.5 && (Math.floor(n.t * 3) !== Math.floor((n.t - dt) * 3)) && !this.lies(n)) ragdolls.start(n, V()); // the ground he lay on is gone
