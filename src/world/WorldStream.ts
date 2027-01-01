@@ -146,7 +146,7 @@ export class WorldStream {
   past() { return { scars: this.scars, fallen: this.fallen }; }
   private idOf(x: Structure) { const [k, i] = (x as unknown as { home: [string, number] }).home; return `${k}#${i}`; }
   private close(s: Sector) {
-    const { g } = this, scars = new Set<Structure>(); for (const x of s.structures) if (x.active && x.top > 0) { const m = g.destruct.snapshot(x); if (x.top < x.spec.ny || m.panels.some((q) => q[3] !== 'intact')) { this.scars.set(this.idOf(x), m); scars.add(x); } }
+    const { g } = this, scars = new Set<Structure>(); g.destruct.bed(s.x, s.z, s.r + 6); for (const x of s.structures) if (x.active && x.top > 0) { const m = g.destruct.snapshot(x); if (x.top < x.spec.ny || m.panels.some((q) => q[3] !== 'intact')) { this.scars.set(this.idOf(x), m); scars.add(x); } }
     while (this.scars.size > this.maxScars) this.scars.delete(this.scars.keys().next().value!);
     const down = s.structures.filter((x) => x.top === 0); if (down.length) { let f = this.fallen.get(s.key); if (!f) this.fallen.set(s.key, (f = new Set())); for (const x of down) f.add((x as unknown as { home: [string, number] }).home[1]); }
     const mine = new Set(s.structures); for (const x of s.structures) g.destruct.release(x, scars.has(x) ? this.idOf(x) : undefined); g.city.structures = g.city.structures.filter((x) => !mine.has(x)); g.ground.take(s.ground); for (const p of s.props) if (!p.gone && !p.held) g.props.remove(p, true);

@@ -457,6 +457,8 @@ export class DestructionSystem {
   /** Whether anything that stays put is under the piece or under one of its edges. */
   private held(t: { x: number; y: number; z: number }, size: number) { const r = size * 0.7 + 0.2; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) { const h = this.g.phys.ray({ x: t.x + a, y: t.y + 0.6, z: t.z + b }, DOWN, 1.5 + r, 1); if (h && h.t < 0.9 + r) return true; } return false; }
   private resting(d: Debris) { return !!this.g.phys.ray(d.body.translation(), DOWN, d.size * 0.6 + 0.35, 5, d.body); } // on the ground or on other rubble; a car or a falling section it lies on moves away
+  /** A street is put away: what lies in it stays as it lies. Left as bodies, the pieces came back inside walls and each other when the street did, flew apart at 10 to 20 m/s and broke the houses again. */
+  bed(x: number, z: number, r: number) { for (let i = this.debris.length - 1; i >= 0; i--) { const d = this.debris[i], t = d.body.translation(); if (!d.held && Math.abs(t.x - x) < r && Math.abs(t.z - z) < r) this.settle(i); } }
   /** A resting piece becomes part of the static world: same look, no simulation cost. */
   private settle(i: number) {
     const d = this.debris[i], t = d.body.translation(), r = d.body.rotation(); if (this.grows(t)) { this.lighten(i); return; } // it rides up with the heap instead of being buried by it
