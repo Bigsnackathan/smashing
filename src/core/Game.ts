@@ -104,30 +104,31 @@ export class Game {
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6); this.hammer = new HammerSystem(this);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.rescues = new Rescues(this); this.challenges = new Challenges(this); this.guide = new Guide(this);
     this.lights = new NightLights(this); this.director = new Director(this); const { sky } = this.render; sky.onThunder = () => this.bus.emit('power', { kind: 'thunder', p: this.player.pos.clone().add(V(200, 120, 90)), k: 0.8 }); sky.set(this.settings.v.sky); this.settings.on((k) => { if (k === 'sky') sky.set(this.settings.v.sky); if (k === 'power') this.showOff(); });
-    this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); this.warmUp();
+    this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); await this.warmUp();
     this.calmStart = true; await progress('Ready', 1);
   }
 
   /** Runs the costly code paths once behind the loading bar, so the first punch does not stutter. */
-  private warmUp() {
+  private async warmUp() {
     const p = this.player.pos.clone(), at = V(p.x, 420, p.z), slabs = this.destruct.debris;
     this.destruct.loosePlate(at, V(1, 0, 0), V(0, 1, 0), V(0, 0, 1), 9, 9, 0.3, 0, 0, 'concrete', [1, 1, 1], 14, V(), 1, 1);
     this.fx.dust(at, 1, 1, V(), 'concrete'); this.fx.ring(at, 1, 0.1); this.props.warm(); this.destruct.warm(); this.ground.warm();
     const man = this.combat.spawn('thug', p.x + 3, p.z + 2, 7); // someone falls over where nobody sees it
     for (let i = 0; i < 70; i++) { if (i === 4) this.ragdolls.start(man, V(3, 4, 0)); if (i === 60) { this.ragdolls.stop(man); man.gone = true; } this.update(1 / 72); this.destruct.update(0); }
-    this.warmDraw();
+    await this.warmDraw();
     for (const d of slabs) { this.shards.free(d.range); this.shards.freeSlot(d.slot); this.phys.removeBody(d.body); }
     slabs.length = 0; for (const o of this.destruct.loose.pieces.splice(0)) this.destruct.loose.onLost(o); this.shards.flush(); this.time = 0; this.player.teleport(p.x, p.y, p.z);
     this.render.follow(this.player.pos);
   }
 
   /** Every material is really drawn once, with its shadow, through the whole film: a graphics chip makes a program ready only when it is first used, and that can take a second. */
-  private warmDraw() {
+  private async warmDraw() {
     const { render } = this, { renderer, scene, camera } = render, back: (() => void)[] = []; scene.traverse((o) => {
       const m = o as InstancedMesh, { frustumCulled, count } = m, visible = m.visible || render.rests(m); o.visible = true; o.frustumCulled = false; if (m.isInstancedMesh && !count) m.count = 1; // an empty pool: its one place holds nothing that could be seen
       back.push(() => { o.visible = visible; o.frustumCulled = frustumCulled; if (m.isInstancedMesh && !count) m.count = count; });
     });
-    try { renderer.compile(scene, camera); render.view = null; for (const shadows of [true, false]) { renderer.shadowMap.needsUpdate = shadows; render.draw(this.perf.rich); } } finally { for (const f of back) f(); }
+    try { await Promise.race([renderer.compileAsync(scene, camera), new Promise((f) => setTimeout(f, 8000))]); render.view = null; // the chip's driver may work on several at once while the page stays alive
+       for (const shadows of [true, false]) { renderer.shadowMap.needsUpdate = shadows; render.draw(this.perf.rich); } } finally { for (const f of back) f(); }
   }
 
   blockCenter(i: number, j: number) { return V(roadAt(i) + PITCH / 2, 0, roadAt(j) + PITCH / 2); }
