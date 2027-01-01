@@ -117,6 +117,7 @@ n.cool = 2; n.go('chase'); n.vel.multiplyScalar(-0.25); break; } // he stops at 
     n.markT += dt; if (n.markT > 1.3) { const far = n.mark.distanceTo(n.pos); n.markT = 0; n.mark.copy(n.pos); if (far < 0.5 && (off || (n.seen ? d > 20 && (n.kind === 'leaper' || n.kind === 'brute' || n.kind === 'thug' || n.kind === 'runner' || n.kind === 'shield') : d > 9))) { n.stuck++; n.side *= -1; n.path.length = 0; n.routeT = 0; if (n.stuck > 4) this.elsewhere(n, off); } else if (far > 2) n.stuck = 0; }
     if (!off && ((n.seen && !n.stuck) || d < 9)) { n.path.length = 0; return null; }
     const X = n.path[0]; n.routeT -= dt; if (X && Math.hypot(X.x - n.pos.x, X.z - n.pos.z) > 2.4 && n.routeT > 0) return X; if (!X && n.routeT > 0) return null;
+    if (!off && !n.seen && d < 28) { const at = this.search(n); if (at) { n.path.length = 0; n.path[0] = at; n.routeT = 2.5; return at; } }
     const i = Math.floor((n.pos.x + HALF) / PITCH), j = Math.floor((n.pos.z + HALF) / PITCH); n.routeT = 1.2; if (!cityAt(i, j) && !cityAt(i, j - 1) && !cityAt(i - 1, j)) { n.path.length = 0; return null; }
     const { phys, player: p } = this.g, o = n.pos.clone().setY(n.pos.y + 0.9), last = X?.clone(); n.path.length = 0; let best = 1e9;
     for (let a = -1; a <= 2; a++) for (let b = -1; b <= 2; b++) {
@@ -124,6 +125,18 @@ n.cool = 2; n.go('chase'); n.vel.multiplyScalar(-0.25); break; } // he stops at 
       const left = Math.hypot(p.pos.x - x, p.pos.z - z), score = off ? l * 0.4 - left + (n.stuck ? Math.random() * 60 : 0) : l * 0.7 + left + (n.stuck ? Math.random() * 40 : 0); if (score >= best) continue; if (phys.ray(o, v.divideScalar(l), l - 0.5, G.STATIC)) continue; best = score; n.path[0] = V(x, n.pos.y, z);
     }
     n.routeT = n.path.length ? 9 : 1.2; return n.path[0] ?? null;
+  }
+  /**
+   * Close by but not to be seen: behind a pier, a wreck, a corner. The crossings lead past him for ever, so people spread out around him
+   * instead: each goes for a spot he can walk to in a straight line and from which the hero would be in plain view, from his own side first.
+   */
+  private search(n: Npc): Vector3 | null {
+    const { phys, player: p, ground } = this.g, o = n.pos.clone().setY(n.pos.y + 0.9), a0 = Math.atan2(n.pos.z - p.pos.z, n.pos.x - p.pos.x); if (Math.abs(p.pos.y - n.pos.y) > 3) return null; let best: Vector3 | null = null, least = 1e9; const turn = n.id % 2 ? 1 : -1;
+    for (let k = 0; k < 10; k++) {
+      const a = a0 + turn * (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.62, r = 4 + ((n.id + k + n.stuck) % 3) * 2.5, x = p.pos.x + Math.cos(a) * r, z = p.pos.z + Math.sin(a) * r, y = ground.heightAt(x, z), to = V(x, y + 0.9, z), way = to.clone().sub(o), l = way.length(); if (l < 1.5 || l > least || Math.abs(y - p.pos.y) > 2) continue;
+      if (phys.ray(o, way.divideScalar(l), l, G.STATIC)) continue; const see = p.pos.clone().setY(p.pos.y + 0.9).sub(to), m = see.length(); if (phys.ray(to, see.divideScalar(m), m - 0.5, G.STATIC)) continue; least = l; best = to.setY(y);
+    }
+    return best;
   }
   private elsewhere(n: Npc, off: boolean) {
     const { combat, player: p } = this.g; n.stuck = 0; if (combat.sees(n.pos)) return; if (off) { n.gone = true; return; }

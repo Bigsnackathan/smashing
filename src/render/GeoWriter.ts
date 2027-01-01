@@ -112,6 +112,8 @@ export class QuadMesh {
     for (let i = 0; i < 4; i++) { const x = i === 1 || i === 2 ? w : 0, y = i > 1 ? h : 0, d = i > 1 ? high : low; a.setXYZ(q * 4 + i, o.x + u.x * x + v.x * y + n.x * d, o.y + u.y * x + v.y * y + n.y * d, o.z + u.z * x + v.z * y + n.z * d); }
     a.addUpdateRange(q * 12, 12); a.needsUpdate = true;
   }
+  /** Where a quad lies and what is painted on it, for ground that will be dug up. */
+  corners(q: number) { const a = this.all, t = a.tint; return { p: a.pos.subarray(q * 12, q * 12 + 12), uv: a.uv.subarray(q * 8, q * 8 + 8), layer: a.data[q * 16], c: [t[q * 16] / 127, t[q * 16 + 1] / 127, t[q * 16 + 2] / 127] as RGB }; }
   hide(q: number) {
     if (q < 0 || !this.geo) return;
     const i = q * 6;

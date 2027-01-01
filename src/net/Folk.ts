@@ -1,7 +1,7 @@
 import { Color, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { V, damp, wrapAngle } from '../core/util';
-import { Npc, poseNpc, type NpcKind, type NpcState } from '../combat/Npc';
+import { Npc, joinUp, poseNpc, type NpcKind, type NpcState } from '../combat/Npc';
 
 const STATES: NpcState[] = ['idle', 'walk', 'alert', 'chase', 'attack', 'throw', 'aim', 'charge', 'retreat', 'flee', 'stagger', 'ragdoll', 'getup', 'ko', 'leap', 'dodge'], HEAD = 36, RANGE = 110;
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -43,7 +43,7 @@ export class Folk {
   puppet(n: Npc, dt: number): void {
     const k = this.tracks.get(n.uid); if (n.ragdoll || n.burn > 0 || n.ice > 0 || n.shocked > 0) { if (!this.claim(n)) { this.g.ragdolls.stop(n); n.burn = n.ice = n.shocked = 0; } return; }
     if (!k) { n.gone = true; return; } k.age += this.g.real; if (k.age > 4) { n.gone = true; return; } n.t += dt; const s = damp(13, this.g.real);
-    if (k.p && k.q) { for (let b = 0; b < k.p.length; b++) { n.pose.p[b].lerp(V().copy(k.p[b]).addScaledVector(k.vel, Math.min(k.age, 0.2)), s); n.pose.q[b].slerp(k.q[b], s); } n.pos.lerp(k.pos, s); return; }
+    if (k.p && k.q) { for (let b = 0; b < k.p.length; b++) { n.pose.p[b].lerp(V().copy(k.p[b]).addScaledVector(k.vel, Math.min(k.age, 0.2)), s); n.pose.q[b].slerp(k.q[b], s); } joinUp(n.pose, n.scale); n.pos.lerp(k.pos, s); return; }
     n.vel.copy(k.vel); n.pos.addScaledVector(k.vel, k.age < 0.4 ? dt : 0).lerp(V().copy(k.pos).addScaledVector(k.vel, Math.min(k.age, 0.3)), s); if (n.pos.distanceTo(k.pos) > 12) n.pos.copy(k.pos); n.yaw += wrapAngle(k.yaw - n.yaw) * s; if (n.state === 'getup' && n.t > n.blend) n.from = null; poseNpc(n, dt); n.r.apply(n, dt);
   }
 

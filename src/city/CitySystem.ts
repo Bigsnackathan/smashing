@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3, type Material } from 'three';
 import type { Game } from '../core/Game';
 import { Rng, UP, V } from '../core/util';
 import { QuadMesh } from '../render/GeoWriter';
@@ -10,14 +10,16 @@ import { cityRect, plateAt } from '../world/Atlas';
 
 /** Static city rendering plus ambient life that is not a person or a car: sea, skyline, birds, random events. */
 export class CitySystem {
-  readonly meshes: Mesh[] = [];
+  readonly meshes: Mesh[] = []; /** What streets and walls are made of. */ readonly mat: Material; /** The shore around the first city, and how many of its quads are ground. */ readonly rim: QuadMesh; readonly rims: number;
   private birds: InstancedMesh; private flock: { p: Vector3; v: Vector3; home: Vector3; scared: number; ph: number }[] = []; private eventT = 35; private t = { value: 0 };
   constructor(private g: Game, tex: Surfaces) {
-    const { scene } = g.render, mat = cityMaterial(tex, null);
+    const { scene } = g.render, mat = (this.mat = cityMaterial(tex, null));
     for (const q of g.chunks) { if (!q.quads) continue; const m = q.attach(new Mesh(q.build(), mat), () => uPass[0] > 0); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m); this.meshes.push(m); }
+    g.render.say = () => g.bus.emit('toast', { text: 'ONE MOMENT', sub: 'The picture is being painted again' });
     // Shore, sea and a far skyline so the island sits in a world
     const far = new QuadMesh(), r = new Rng(8), E = HALF + 7, S = HALF + 30, c: [number, number, number] = [0.9, 0.9, 0.9];
-    for (const [x0, z0, x1, z1] of [[-S, -S, S, -E], [-S, E, S, S], [-S, -E, -E, E], [E, -E, S, E]]) far.quad(V(x0, -0.02, z1), V(1, 0, 0), V(0, 0, -1), UP, x1 - x0, z1 - z0, [0, 0, (x1 - x0) / 8, (z1 - z0) / 8], L.CONCRETE, c);
+    for (const [x0, z0, x1, z1] of [[-S, -S, S, -E], [-S, E, S, S], [-S, -E, -E, E], [E, -E, S, E]]) for (let x = x0; x < x1 - 1; x += 30) for (let z = z0; z < z1 - 1; z += 30) { const X = Math.min(x1, x + 30), Z = Math.min(z1, z + 30); far.quad(V(x, -0.02, Z), V(1, 0, 0), V(0, 0, -1), UP, X - x, Z - z, [(x - x0) / 8, (z1 - Z) / 8, (X - x0) / 8, (z1 - z) / 8], L.CONCRETE, c); }
+    this.rim = far; this.rims = far.quads;
     for (const [n, u] of [[V(0, 0, 1), V(1, 0, 0)], [V(1, 0, 0), V(0, 0, -1)], [V(0, 0, -1), V(-1, 0, 0)], [V(-1, 0, 0), V(0, 0, 1)]]) far.quad(n.clone().multiplyScalar(S).addScaledVector(u, -S).setY(-6), u, UP, n, S * 2, 6, [0, 0, S / 4, 1], L.CONCRETE, [0.6, 0.6, 0.6]);
     const fm = new Mesh(far.build(), mat); fm.matrixAutoUpdate = false; scene.add(fm);
     const water = new MeshStandardMaterial({ color: 0x1d4650, roughness: 0.12, metalness: 0.25 });

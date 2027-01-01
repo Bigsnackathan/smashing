@@ -13,6 +13,14 @@ export function clapPower(power: number, k: number, punch: number): ClapPower {
   return { reach: power < 0.5 ? 4 + k * 4 : (8 + power * 5) + k * (20 + power * 32), energy: power < 0.5 ? 0 : punch * (0.35 + 26 * k ** 2), glass: power < 0.5 ? 0 : 6 + power * 5 + k * 18 * power, push: power < 0.5 ? 0.6 + k * 2 : 4 + power * 3 + k * (10 + power * 11), cone: lerp(0.8, 0.52, k) };
 }
 
+/**
+ * How fast a clap sends off a thing of this weight, along the ground and upwards: near ones faster than far ones, light ones faster than
+ * heavy ones. A wave of air cannot be caught by a lorry the way it is by a bin, but a lorry has a side like a sail, so weight counts less than in a blow.
+ */
+export function clapThrow(push: number, mass: number, fade: number, k: number) {
+  const v = push * 0.62 * (0.45 + 0.6 * clamp(fade, 0, 1)) * clamp((1350 / mass) ** 0.36, 0.3, 1.4); return { out: v, up: Math.min(13, v * (0.24 + 0.2 * k)) };
+}
+
 interface Ray { t: number; at: Vector3; dir: Vector3; left: number }
 interface Wave { o: Vector3; d: Vector3; k: number; w: ClapPower; r: number; speed: number; rays: Ray[]; seen: Set<unknown>; mesh: Mesh; furrow: number; glassAt: number }
 
@@ -93,7 +101,8 @@ export class ThunderClap {
         for (const p of g.props.near(w.o, w.r + 2)) {
           if (w.seen.has(p) || p.held) continue; const l = inside(p.pos); if (l < 0) continue; w.seen.add(p);
           const v = out(p.pos), dv = w.w.push * (0.35 + 0.85 * fade) * clamp((1100 * (0.4 + pow)) / p.type.mass, 0.1, 1.15), e = 0.5 * p.type.mass * dv * dv; if (p.anchored && e * 3 < p.type.anchor) continue;
-          v.y = Math.max(v.y, 0.18 + w.k * 0.25); g.props.hit(p, p.pos.clone().addScaledVector(v, -Math.min(p.type.half[0], 1)), v, e * 1.7, true);
+          v.y = Math.max(v.y, 0.18 + w.k * 0.25); g.props.hit(p, p.pos.clone().addScaledVector(v, -Math.min(p.type.half[0], 1)), v, e * 1.7, true, false);
+          const s = clapThrow(w.w.push, p.type.mass, fade, w.k); g.props.shove(p, v.setY(0).normalize().multiplyScalar(s.out).setY(s.up).normalize(), Math.hypot(s.out, s.up));
         }
         g.military.clap(inside, w.d, w.w.push, w.seen);
         if (w.r - w.glassAt > 5) { w.glassAt = w.r; const c = w.o.clone().addScaledVector(w.d, w.r); g.destruct.shatterGlass(c, Math.min(w.w.glass, 4 + w.r * 0.7), g.perf.tier ? 10 + w.k * 26 : 5 + w.k * 9); const gy = g.ground.heightAt(c.x, c.z); if (Math.abs(c.y - gy) < 14 + w.r * 0.4) for (const q of [-0.5, 0, 0.5]) g.fx.dust(V(c.x - w.d.z * q * w.r, gy + 0.4, c.z + w.d.x * q * w.r), 1, 1.6 + w.k * 2.6, w.d.clone().multiplyScalar(1.4).setY(0.25), 'asphalt'); }

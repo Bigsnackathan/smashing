@@ -57,6 +57,8 @@ export class Sky {
   /** The hour, for a friend who shares this sky, and back. */
   get state(): [boolean, SkyName, number, number] { return [this.moving, this.name, this.step, Math.round(this.t * 10) / 10]; }
   follow([moving, name, step, t]: [boolean, SkyName, number, number]) { if (moving !== this.moving || name !== this.name) this.set(name); this.moving = moving; this.step = step; if (Math.abs(this.t - t) > 4) this.t = t; }
+  /** The graphics chip has lost its memory: what was drawn into it once has to be drawn again. */
+  renew() { this.clouds.grow(); this.bake(); }
   /** The light that comes from the whole sky, clouds included. */
   private bake() { if (this.film) this.clouds.fresh(this.eye); const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01); this.scene.environment = this.env.texture; old?.dispose(); }
   private show(v: number[]) {
