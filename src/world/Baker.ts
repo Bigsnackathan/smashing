@@ -8,7 +8,7 @@ import { L } from '../render/TextureLab';
 import { QuadMesh, type QuadArrays, type RGB } from '../render/GeoWriter';
 import type { Structure, StructureData } from '../destruction/Structure';
 import { makeBuilder, planBlock, type GroundQuad, type Out, type PropSpawn } from '../city/Blocks';
-import { CELL, CELLS, CITIES, LAND, PITCH, ROAD, ROADS, SITES, TILE, coast, desertAt, alpineAt, field, forest, plateAt, rawHeight, roadAt, roadNear, siteAt, soil, surface, tileHeights, type City } from './Atlas';
+import { SEA, CELL, CELLS, CITIES, LAND, PITCH, ROAD, ROADS, SITES, TILE, coast, desertAt, alpineAt, field, forest, plateAt, rawHeight, roadAt, roadNear, siteAt, soil, surface, tileHeights, type City } from './Atlas';
 import { buildSite } from './Sites';
 
 /** Ground patches: 40 by 40 cells, each level twice as coarse as the one before. */
@@ -34,7 +34,9 @@ export function bakeNode(level: number, a: number, b: number): NodeData {
   let v = w * w; const index = new Uint32Array(n * n * 6 + n * 24); let q = 0;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * w + i; if (inPlate[k] + inPlate[k + 1] + inPlate[k + w] + inPlate[k + w + 1] < 4) index.set([k, k + w, k + 1, k + 1, k + w, k + w + 1], q); q += 6; }
   edge.forEach((e, side) => { for (let i = 0; i < w; i++) { const k = e[i], m = v + i; pos.set([pos[k * 3], pos[k * 3 + 1] - cell * 0.9, pos[k * 3 + 2]], m * 3); for (const A of [nor, tint, splat, mix]) A.set(A.subarray(k * 4, k * 4 + 4) as never, m * 4); if (i < n) { const o = e[i + 1]; if (!(inPlate[k] && inPlate[o])) /* under a city it would stand as a wall inside every crater */ index.set(side === 0 || side === 3 ? [k, o, m, o, m + 1, m] : [k, m, o, o, m, m + 1], q); q += 6; } } v += w; });
-  return { pos, nor, tint, splat, mix, index, lo, hi, tiles };
+  // Ground under a city or well under the sea is never seen. Only the finest level keeps a place for every cell, because it can be dug open
+  let m = 0; const Y = (i: number) => pos[index[i] * 3 + 1]; for (let i = 0; i < index.length; i += 3) { if (index[i] === index[i + 1] || (level && Math.max(Y(i), Y(i + 1), Y(i + 2)) < SEA - 2)) continue; if (level) { index[m] = index[i]; index[m + 1] = index[i + 1]; index[m + 2] = index[i + 2]; } m += 3; }
+  return { pos, nor, tint, splat, mix, index: level || !m ? index.slice(0, m) : index, lo, hi, tiles };
 }
 
 export interface SectorData { mesh: QuadArrays; structures: StructureData[]; ground: GroundQuad[]; props: PropSpawn[]; x: number; z: number; r: number }
