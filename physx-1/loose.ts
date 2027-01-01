@@ -49,7 +49,7 @@ export class LooseField<T> {
   }
   /** Lays a piece down at once on whatever is below it. False if there is nothing below. */
   drop(o: LoosePiece<T>): boolean {
-    const h = this.world.ray(o.p, DOWN, 90, this.mask); if (!h) return false;
+    const h = this.world.ray(o.p, DOWN, 90, this.mask); if (!h || h.t <= 0.02) return false; // nothing below, or it is inside something
     set(o.at, o.p.x, o.p.y - h.t, o.p.z); o.base = o.at.y; o.owner = h.owner; set(o.n, h.n.x, Math.max(0.3, h.n.y), h.n.z); this.lie(o, false); set(o.p, o.at.x, o.at.y, o.at.z); Object.assign(o.q, o.to); o.on = o.owner; return true;
   }
   /** What lay here is gone: later pieces fall to the surface again. */

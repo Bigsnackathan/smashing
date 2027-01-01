@@ -209,7 +209,7 @@ export class StructuralDamageSystem {
   cut(s: Structure, f: number) { this.dropFloors(s, f, true, true); }
   private dropFloors(s: Structure, f: number, carried = false, quiet = false) {
     const { g } = this, m = g.chunks[s.chunk];
-    g.destruct.dropRoof(s, carried); if (!quiet && f < 1) g.destruct.dropBelt(s); if (!quiet) g.destruct.unsettle(s, -1e9, 1e9, -1e9, 1e9, s.spec.y + f * s.spec.fh + 1.6);
+    g.destruct.dropRoof(s, carried); if (!quiet && f < 1) g.destruct.dropBelt(s); if (!quiet) g.destruct.unsettle(s, -1e9, 1e9, -1e9, 1e9, s.spec.y + f * s.spec.fh + 0.6);
     for (let l = f; l < s.top; l++) for (let side = 0; side < 4; side++) {
       g.phys.removeCollider(s.strips[l][side]); s.strips[l][side] = null;
       for (const p of s.walls[l][side]) { if (p.quad >= 0) m.hide(p.quad); g.shards.free(p.range); p.range = null; g.shards.free(p.rebar); p.rebar = null; const t = s.trims.get(l * 1000 + side * 100 + p.bay); if (t) for (let i = 0; i < t.n; i++) m.hide(t.q + i); g.destruct.strip(p, false); for (const c of p.cols) g.phys.removeCollider(c); p.cols.length = 0; p.shards = null; p.state = 'gone'; p.frac = 0; }
