@@ -69,7 +69,7 @@ export class WorldReaction {
   /** What stands next to a falling building feels it: the air it squeezes out and the blow through the ground throw light things, push cars and break what is not firmly rooted; the walls across the street crack. */
   private beside(p: Vector3, size: number, speed: number) {
     if (speed < 3 || this.calm > 0) return; this.calm = 0.16; const { g } = this, k = clamp(speed / 16, 0.2, 1.3), low = p.y - g.ground.heightAt(p.x, p.z) < 8;
-    if (low) g.props.blast(p, size * 0.55 + 7, 2.2 + 5 * k, false); g.destruct.jar(p, size * 0.5 + 9, 0.35 + 0.4 * k); g.destruct.shatterGlass(p, size * 0.5 + 8, g.perf.tier ? 6 : 3);
+    if (low) g.props.blast(p, size * 0.55 + 7, 1.8 + 3.6 * k, false); g.destruct.jar(p, size * 0.5 + 9, 0.35 + 0.4 * k); g.destruct.shatterGlass(p, size * 0.5 + 8, g.perf.tier ? 6 : 3);
   }
   private low(p: Vector3) { return Math.abs(p.y - this.g.ground.heightAt(p.x, p.z)) < 0.7; }
   private matAt(p: Vector3): Mat { return SOFT[this.g.ground.layerAt(p.x, p.z)] ?? 'asphalt'; }
