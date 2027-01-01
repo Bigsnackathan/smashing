@@ -1,5 +1,6 @@
 import { InstancedMesh, Matrix4, PerspectiveCamera, Plane, Quaternion, Vector3, Vector4, type Material, type Mesh, type SkinnedMesh, type Scene, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget, LinearMipmapLinearFilter } from 'three';
 import { FILM, OCT, uMirror, uMirrorM, uPass, uProbe } from './Film';
+import { ROUND } from './ShardMesh';
 import { Blit, SEEN, SELF, light, pass } from './Pipeline';
 
 const FACES: [number, number, number, number, number, number][] = [[1, 0, 0, 0, 1, 0], [-1, 0, 0, 0, 1, 0], [0, 1, 0, 0, 0, 1], [0, -1, 0, 0, 0, -1], [0, 0, 1, 0, 1, 0], [0, 0, -1, 0, 1, 0]];
@@ -18,7 +19,7 @@ export class Reflect {
   constructor(private r: WebGLRenderer, private scene: Scene, private small: boolean) {
     this.blit = new Blit(r); this.flat = light(small ? 704 : 1280, small ? 448 : 800, { depthBuffer: true, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }); this.face = light(128, 128, { depthBuffer: true }); this.all = [0, 1].map(() => light(ALL, ALL, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter }));
     this.fold = pass(`varying vec2 v; uniform sampler2D map; uniform mat4 vp; ${OCT} void main(){ vec3 d = deocta(v); vec4 p = vp * vec4(d, 1.0); if (p.w <= 0.0) discard; vec2 q = p.xy / p.w; if (max(abs(q.x), abs(q.y)) > 1.0) discard; gl_FragColor = vec4(min(texture2D(map, q * 0.5 + 0.5).rgb, vec3(24.0)), 1.0); }`, { map: { value: this.face.texture }, vp: { value: new Matrix4() } });
-    FILM.tMirror.value = this.flat.texture; FILM.tProbeA.value = FILM.tProbeB.value = this.all[0].texture; for (const c of [this.cam, this.look]) { c.layers.set(SEEN); c.matrixAutoUpdate = false; } this.cam.layers.enable(SELF);
+    FILM.tMirror.value = this.flat.texture; FILM.tProbeA.value = FILM.tProbeB.value = this.all[0].texture; for (const c of [this.cam, this.look]) { c.layers.set(SEEN); c.matrixAutoUpdate = false; } this.cam.layers.enable(SELF); this.look.name = ROUND;
   }
   private low: Mesh[] = []; private hid: Mesh[] = []; private seen: Mesh[] = []; private c = new Vector3();
   /** Big solid things are worth reflecting. Small loose ones, smoke and light are not. */
