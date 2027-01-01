@@ -190,6 +190,7 @@ export class PlayerController {
     // Rig: the head stays above the capsule, scale grows from the feet
     rig.scale.setScalar(S); rig.quaternion.copy(this.yq);
     this.tmp.set(this.headLocal.x, 0, this.headLocal.z).multiplyScalar(S).applyQuaternion(this.yq);
+    if (was && this.grounded && !own) lifted += Math.max(0, got.y - 0.3 * S - Math.hypot(got.x, got.z) * 1.2); // a step up broken ground, higher than knees can take and steeper than any slope he runs up
     const same = this.warps === w0, knee = vr ? this.knees.update(this.pos.y - y0 - lifted, was && this.grounded && !own && same, 0.3 * S, raw) + this.rise.update(same ? lifted : 0, s.height * 0.5, S, raw) : 0;
     rig.position.set(this.pos.x + this.lean.x - this.tmp.x, this.pos.y + s.lift * S + knee, this.pos.z + this.lean.z - this.tmp.z);
     if (!vr) {
