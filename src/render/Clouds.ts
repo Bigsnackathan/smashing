@@ -31,19 +31,22 @@ export class Clouds {
   readonly shown = { tCloudA: { value: null as unknown }, tCloudB: { value: null as unknown }, turn: { value: 1 } };
   constructor(private blit: Blit, readonly size: number, sky: ReturnType<typeof skyUniforms>, steps: number) {
     const N = 64; this.noise = new WebGL3DRenderTarget(N, N, N, { format: RGBAFormat, type: UnsignedByteType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }); const nt = this.noise.texture; nt.wrapS = nt.wrapT = nt.wrapR = RepeatWrapping;
-    const nm = pass(`varying vec2 v; uniform float z; ${HASH} void main(){ vec3 p = vec3(v, z); float w = wfbm(p, 4.0), f = fbm(p, 4.0); gl_FragColor = vec4(clamp(remap(f * 1.15, 0.0, 1.0, w * 0.85, 1.0), 0.0, 1.0), wfbm(p + 0.31, 5.0), wfbm(p + 0.63, 9.0), wfbm(p, 14.0)); }`, { z: { value: 0 } });
-    for (let i = 0; i < N; i++) { nm.uniforms.z.value = (i + 0.5) / N; blit.run(nm, this.noise as unknown as WebGLRenderTarget, undefined, i); } nm.dispose();
-    this.weather = light(512, 512, { type: UnsignedByteType, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, wrapS: RepeatWrapping, wrapT: RepeatWrapping });
-    // Red: how likely a cloud is. Green: how tall it grows. Blue: thin ice clouds, combed by the high wind
-    const wm = pass(`varying vec2 v; ${HASH} void main(){ vec3 p = vec3(v, 0.37); float big = fbm(p, 3.0), cell = wfbm(p, 9.0), a = clamp(remap(big * 1.25, cell * 0.0 + 0.12, 1.0, 0.0, 1.0), 0.0, 1.0); a = clamp(a * 0.55 + cell * 0.62 - 0.12, 0.0, 1.0);
-      vec2 q = v + 0.03 * vec2(fbm(p + 0.2, 4.0), fbm(p + 0.7, 4.0)); float c = fbm(vec3(q.x, q.y, 0.7) * vec3(1.0, 1.0, 1.0), 5.0), s = 0.0; for (int i = 0; i < 6; i++) s += fbm(vec3(q + vec2(0.011, 0.004) * float(i), 0.21), 22.0) / 6.0; gl_FragColor = vec4(a, fbm(p + 0.5, 6.0), clamp((s - 0.38) * 3.2, 0.0, 1.0) * smoothstep(0.42, 0.75, c), 1.0); }`, {});
-    blit.run(wm, this.weather); wm.dispose(); FILM.tShade.value = this.weather.texture;
+    this.weather = light(512, 512, { type: UnsignedByteType, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, wrapS: RepeatWrapping, wrapT: RepeatWrapping }); this.grow(); FILM.tShade.value = this.weather.texture;
     this.maps = [0, 1, 2].map(() => light(size, size)); this.low = light(64, 64); this.tiles = size <= 768 ? 8 : 6;
     this.march = pass(MARCH.replaceAll('STEPS', String(steps)), { ...sky, noise: { value: nt }, weather: { value: this.weather.texture }, eye: { value: new Vector3() }, wind: { value: new Vector2() }, power: { value: new Color() }, amb: { value: new Color() }, gnd: { value: new Color() }, cover: { value: 0.5 }, dark: { value: 0 }, ice: { value: 0.5 }, time: { value: 0 } });
     this.lowMat = pass(`varying vec2 v; uniform sampler2D map; uniform float px; ${OCT} ${SKY}
       void main(){ vec3 d = deocta(v), r = normalize(vec3(d.x, max(d.y, 0.015), d.z)); vec3 up = vec3(0.0, 1.0, 0.0), t = normalize(cross(up, r)), b = cross(r, t); vec4 c = vec4(0.0); float w = 0.0;
         for (int i = 0; i < 12; i++) { float a = float(i) * 2.4, k = sqrt(float(i) / 12.0) * 0.34; vec3 q = normalize(r + t * cos(a) * k + b * abs(sin(a)) * k * 0.6 + up * 0.04); c += texture2D(map, octa(q)); w += 1.0; } c /= w; gl_FragColor = vec4(clearSky(r) * c.a + c.rgb, 1.0); }`, { ...sky, map: { value: null }, px: { value: 1 / size } });
     FILM.tSkyLow.value = this.low.texture;
+  }
+  /** Draws the noise that clouds are carved from, and the weather map. Once at the start, and again if the graphics chip has forgotten them. */
+  grow() {
+    const { blit } = this, N = 64, nm = pass(`varying vec2 v; uniform float z; ${HASH} void main(){ vec3 p = vec3(v, z); float w = wfbm(p, 4.0), f = fbm(p, 4.0); gl_FragColor = vec4(clamp(remap(f * 1.15, 0.0, 1.0, w * 0.85, 1.0), 0.0, 1.0), wfbm(p + 0.31, 5.0), wfbm(p + 0.63, 9.0), wfbm(p, 14.0)); }`, { z: { value: 0 } });
+    for (let i = 0; i < N; i++) { nm.uniforms.z.value = (i + 0.5) / N; blit.run(nm, this.noise as unknown as WebGLRenderTarget, undefined, i); } nm.dispose();
+    // Red: how likely a cloud is. Green: how tall it grows. Blue: thin ice clouds, combed by the high wind
+    const wm = pass(`varying vec2 v; ${HASH} void main(){ vec3 p = vec3(v, 0.37); float big = fbm(p, 3.0), cell = wfbm(p, 9.0), a = clamp(remap(big * 1.25, cell * 0.0 + 0.12, 1.0, 0.0, 1.0), 0.0, 1.0); a = clamp(a * 0.55 + cell * 0.62 - 0.12, 0.0, 1.0);
+      vec2 q = v + 0.03 * vec2(fbm(p + 0.2, 4.0), fbm(p + 0.7, 4.0)); float c = fbm(vec3(q.x, q.y, 0.7) * vec3(1.0, 1.0, 1.0), 5.0), s = 0.0; for (int i = 0; i < 6; i++) s += fbm(vec3(q + vec2(0.011, 0.004) * float(i), 0.21), 22.0) / 6.0; gl_FragColor = vec4(a, fbm(p + 0.5, 6.0), clamp((s - 0.38) * 3.2, 0.0, 1.0) * smoothstep(0.42, 0.75, c), 1.0); }`, {});
+    blit.run(wm, this.weather); wm.dispose();
   }
   /** What the weather asks for. power: the sun's light. amb: light from the sky above, gnd: from below. */
   set(cover: number, dark: number, ice: number, power: Color, k: number, amb: Color, gnd: Color) { const u = this.march.uniforms; u.cover.value = cover; uPass[1] = 1 - cover; u.dark.value = dark; u.ice.value = ice; u.power.value.copy(power).multiplyScalar(k); u.amb.value.copy(amb); u.gnd.value.copy(gnd); }

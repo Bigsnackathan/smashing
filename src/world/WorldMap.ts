@@ -33,7 +33,7 @@ export function extendWorld({ out, add, prop, chunkAt }: Ctx) {
       const P = [C(p, 1), C(q, 1), C(q, -1), C(p, -1)]; let uv = [0, v0, 0, v1, 1, v1, 1, v0]; if ((alongX ? s : -s) < 0) { P.reverse(); uv = [1, v0, 1, v1, 0, v1, 0, v0]; } if (!alongX) { /* winding depends on the axis */ }
       if (layer !== L.ROAD) for (let k = 0; k < 4; k++) { uv[k * 2] = P[k].x / 4; uv[k * 2 + 1] = P[k].z / 4; }
       const n = P[1].clone().sub(P[0]).cross(P[2].clone().sub(P[0])).normalize(); if (n.y < 0) { P.reverse(); uv = [uv[6], uv[7], uv[4], uv[5], uv[2], uv[3], uv[0], uv[1]]; n.negate(); }
-      out.chunks[chunkAt((P[0].x + P[2].x) / 2, (P[0].z + P[2].z) / 2)].free(P, [n, n, n, n], uv, layer, [1, 1, 1]);
+      const ch = chunkAt((P[0].x + P[2].x) / 2, (P[0].z + P[2].z) / 2); out.beds.push([ch, out.chunks[ch].free(P, [n, n, n, n], uv, layer, [1, 1, 1])]);
     }
   };
   const seat = (x: number, z: number, hx: number, hz: number) => { let a = 1e9, b = -1e9; for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) { const h = H(x + i * hx, z + j * hz); a = Math.min(a, h); b = Math.max(b, h); } return [a, b]; };
@@ -112,7 +112,7 @@ export function extendWorld({ out, add, prop, chunkAt }: Ctx) {
       ends.push(piece(m, 'footbridge', V(x + s * 7.9, y - 0.35, z), V(2.6, 0.35, 1.9), ID.clone(), [{ c: V(), h: V(2.6, 0.35, 1.9), layer: L.CONCRETE, tint: PALE }, ...rails(2.6, 1.9), { c: V(s * 2.56, 0.85, 0), h: V(0.05, 0.5, 1.8), layer: L.PLASTER, tint: TEAL }], 5e5, 'concrete', [t]));
     }
     piece(m, 'footbridge', V(x, y - 0.35, z), V(5.28, 0.35, 1.9), ID.clone(), [{ c: V(), h: V(5.28, 0.35, 1.9), layer: L.CONCRETE, tint: PALE }, ...rails(5.28, 1.9)], 5e5, 'concrete', ends);
-    for (let a = -TRAM.end; a < TRAM.end; a += 15) { const c = out.chunks[chunkAt(TRAM.x, a + 7.5)]; c.box(TRAM.x, -0.1, a + 7.5, 1.95, 0.122, 15, L.CONCRETE, [0.5, 0.5, 0.5]); for (const k of [-1, 1]) c.box(TRAM.x + k * 0.72, -0.1, a + 7.5, 0.075, 0.15, 15, L.STEEL, [1.25, 1.25, 1.3]); }
+    for (let a = -TRAM.end; a < TRAM.end; a += 15) { const ch = chunkAt(TRAM.x, a + 7.5), c = out.chunks[ch], lay = ([q]: [number, number]) => out.beds.push([ch, q + 4, [q, q + 1, q + 2, q + 3]]); lay(c.box(TRAM.x, -0.1, a + 7.5, 1.95, 0.122, 15, L.CONCRETE, [0.5, 0.5, 0.5])); for (const k of [-1, 1]) lay(c.box(TRAM.x + k * 0.72, -0.1, a + 7.5, 0.075, 0.15, 15, L.STEEL, [1.25, 1.25, 1.3])); }
   }
 
   // ---- The headland: redwoods and a cabin ----------------------------------------------------
@@ -138,7 +138,7 @@ export function extendWorld({ out, add, prop, chunkAt }: Ctx) {
   for (let i = 0; i < 70; i++) { const x = r.range(405, 1090), z = r.range(-330, 330); if (Math.abs(z) < 12 || onRoad(x, z) || (Math.abs(x - BASE.x) < 140 && Math.abs(z - BASE.z) < 135) || t.normal(x, z).y < 0.86) continue; put(r.pick(['cactus', 'cactus', 'shrub', 'shrub', 'shrub', 'boulder']), x, z, r.range(0, 6), 0); }
   // Base apron
   const b0 = BASE.x - BASE.hx, b1 = BASE.x + BASE.hx, c0 = BASE.z - BASE.hz, c1 = BASE.z + BASE.hz;
-  for (let x = b0; x < b1 - 1; x += 13.5) for (let z = c0 + 6; z < c1 - 6; z += 13.25) if (x < b0 + 210 ) out.chunks[chunkAt(x, z)].quad(V(x, BASE.y + 0.07, z + 13.25), X, nZ, UP, 13.5, 13.25, [0, 0, 2.2, 2.2], L.BUNKER, [0.95, 0.93, 0.9]);
+  for (let x = b0; x < b1 - 1; x += 13.5) for (let z = c0 + 6; z < c1 - 6; z += 13.25) if (x < b0 + 210) { const ch = chunkAt(x, z); out.beds.push([ch, out.chunks[ch].quad(V(x, BASE.y + 0.07, z + 13.25), X, nZ, UP, 13.5, 13.25, [0, 0, 2.2, 2.2], L.BUNKER, [0.95, 0.93, 0.9])]); }
   ribbon(b0 + 222, c1 - 4, b0 + 222, c0 + 4, 24, L.ROAD, 0.09, 14);
   const S = (o: Partial<StructureSpec> & Pick<StructureSpec, 'x' | 'z' | 'nx' | 'nz' | 'ny' | 'bw' | 'bd' | 'fh'>) => build({ kind: 'building', ground: L.BUNKER, body: L.BUNKER, side: L.BUNKER, tint: TAN, material: 'concrete', roof: 'flat', core: false, name: 'base', ...o });
   for (const z of [-22, 30, 82]) S({ x: b0 + 168, z, nx: 5, nz: 6, ny: 2, bw: 6, bd: 6, fh: 6, ground: L.METAL, body: L.METAL_WIN, side: L.METAL_WIN, door: { side: 1, layer: L.ROLLDOOR, every: 2 }, tint: [0.98, 0.92, 0.76], material: 'metal', name: 'warehouse' });
