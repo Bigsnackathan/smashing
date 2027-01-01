@@ -40,33 +40,44 @@ function curve(a: number) {
   return (x: number) => (x <= 0 ? 0 : clamp01(x ** a / (x ** ad * b + c)));
 }
 /** Bright colours travel towards white as light does on film, instead of clipping one channel after the other. */
-const IN = 0.09, mixIn = (r: number, g: number, b: number, k: number, o: number[]) => { const m = (r + g + b) / 3; o[0] = r + (m - r) * k; o[1] = g + (m - g) * k; o[2] = b + (m - b) * k; };
+const IN = 0.09;
+/** How finely the film curve is kept. Steps are even in the fourth root of the light, which puts most of them where the eye looks hardest. */
+const STEPS = 4096, TOP = 160, K = STEPS / TOP ** 0.25;
+/** The curves last used. Steepness is rounded far below what shows, so a slow change of hour finds the curve of the frame before again. */
+const curves = new Map<number, Float32Array>();
+function film(contrast: number) {
+  const key = Math.round(contrast * 2000); let t = curves.get(key); if (t) return t; const f = curve(key / 2000); t = new Float32Array(STEPS + 2); for (let i = 0; i < t.length; i++) { const r = i / K, q = r * r; t[i] = f(q * q); }
+  if (curves.size > 7) curves.delete(curves.keys().next().value!); curves.set(key, t); return t;
+}
 /** Scene light in, light on the display out (linear, 0 to 1). */
 export function grader(p: number[]) {
-  const [ev, temp, tint, contrast, sat] = p, gain = 2 ** ev, f = curve(contrast), wb = [1 + temp * 0.55 + tint * 0.2, 1 - tint * 0.45, 1 - temp * 0.75 + tint * 0.2], n = 1 / lum(wb[0], wb[1], wb[2]), t = [0, 0, 0], low = p.slice(5, 8), mid = p.slice(8, 11), high = p.slice(11, 14);
-  return (r: number, g: number, b: number, o: number[]) => {
-    mixIn(r * gain * wb[0] * n, g * gain * wb[1] * n, b * gain * wb[2] * n, IN, t); for (let i = 0; i < 3; i++) t[i] = f(t[i]);
-    mixIn(t[0], t[1], t[2], -IN / (1 - IN), t);
-    for (let i = 0; i < 3; i++) t[i] = Math.sqrt(clamp01(t[i])); // the wheels work on what the eye sees as even steps
-    const l = lum(t[0], t[1], t[2]), s = (1 - l) ** 3 * Math.min(1, l * 9), h = l * l * l * (1 - l * 0.55), m = 4 * l * (1 - l), hi = Math.max(t[0], t[1], t[2]), chroma = hi > 0 ? 1 - Math.min(t[0], t[1], t[2]) / hi : 0, k = 1 + (sat - 1) * (1 - chroma * 0.75);
-    for (let i = 0; i < 3; i++) { const c = l + (t[i] - l) * k + low[i] * s * 1.6 + mid[i] * m + high[i] * h * 1.4; o[i] = clamp01(c) ** 2; }
+  const [ev, temp, tint, contrast, sat, l0, l1, l2, m0, m1, m2, h0, h1, h2] = p, T = film(contrast), w0 = 1 + temp * 0.55 + tint * 0.2, w1 = 1 - tint * 0.45, w2 = 1 - temp * 0.75 + tint * 0.2, n = 2 ** ev / lum(w0, w1, w2), G0 = w0 * n, G1 = w1 * n, G2 = w2 * n, back = -IN / (1 - IN);
+  const C = (x: number) => { if (!(x > 0)) return 0; const y = Math.sqrt(Math.sqrt(x)) * K; if (y >= STEPS) return T[STEPS]; const i = y | 0; return T[i] + (T[i + 1] - T[i]) * (y - i); };
+  return (r: number, g: number, b: number, o: { [i: number]: number }) => {
+    let x = r * G0, y = g * G1, z = b * G2, m = (x + y + z) / 3; x = C(x + (m - x) * IN); y = C(y + (m - y) * IN); z = C(z + (m - z) * IN); m = (x + y + z) / 3;
+    x = Math.sqrt(clamp01(x + (m - x) * back)); y = Math.sqrt(clamp01(y + (m - y) * back)); z = Math.sqrt(clamp01(z + (m - z) * back)); // the wheels work on what the eye sees as even steps
+    const l = lum(x, y, z), d = 1 - l, s = d * d * d * Math.min(1, l * 9) * 1.6, h = l * l * l * (1 - l * 0.55) * 1.4, e = 4 * l * d, hi = Math.max(x, y, z), chroma = hi > 0 ? 1 - Math.min(x, y, z) / hi : 0, k = 1 + (sat - 1) * (1 - chroma * 0.75);
+    x = clamp01(l + (x - l) * k + l0 * s + m0 * e + h0 * h); y = clamp01(l + (y - l) * k + l1 * s + m1 * e + h1 * h); z = clamp01(l + (z - l) * k + l2 * s + m2 * e + h2 * h); o[0] = x * x; o[1] = y * y; o[2] = z * z;
   };
 }
 const HALF = (() => { // enough for 0 to 1
   const f = new Float32Array(1), i = new Int32Array(f.buffer); return (v: number) => { f[0] = v; const x = i[0], e = ((x >> 23) & 255) - 112, m = (x >> 13) & 1023; return e <= 0 ? (e < -10 ? 0 : ((m | 1024) >> (1 - e))) : (e << 10) | m; };
 })();
 
+/** The steps of light along each side of the table. */
+const AT = Float64Array.from({ length: SIZE }, (_, i) => Math.max(0, 2 ** (LO + ((HI - LO) * i) / (SIZE - 1)) - EPS));
+
 /** The colour table every pixel passes through once. It is worked out a few slices a frame, so a change of hour costs nothing you could notice. */
 export class GradeTable {
-  readonly tex: Data3DTexture; private data = new Uint16Array(SIZE ** 3 * 4); private now: number[] = []; private next = SIZE; private f = grader(packGrade({}));
+  readonly tex: Data3DTexture; private data = new Uint16Array(SIZE ** 3 * 4); private now: number[] = []; private next = SIZE; private f = grader(packGrade({})); private o = [0, 0, 0];
   constructor() {
     const t = (this.tex = new Data3DTexture(this.data as never, SIZE, SIZE, SIZE)); t.format = RGBAFormat; t.type = HalfFloatType; t.minFilter = t.magFilter = LinearFilter; t.wrapS = t.wrapT = t.wrapR = ClampToEdgeWrapping; t.unpackAlignment = 1; t.generateMipmaps = false; t.clone = () => t; // shared by every material as it is
   }
   /** Aims at a look. slices: how much of the table to work out now. */
   set(p: number[], slices = 2) {
     if (this.next >= SIZE) { if (this.now.length && this.now.every((x, i) => Math.abs(x - p[i]) < 0.0015)) return; this.now = p.slice(); this.f = grader(p); this.next = 0; }
-    const o = [0, 0, 0], at = (i: number) => Math.max(0, 2 ** (LO + ((HI - LO) * i) / (SIZE - 1)) - EPS), end = Math.min(SIZE, this.next + slices);
-    for (let b = this.next; b < end; b++) for (let g = 0; g < SIZE; g++) for (let r = 0; r < SIZE; r++) { this.f(at(r), at(g), at(b), o); const i = (b * SIZE * SIZE + g * SIZE + r) * 4; for (let c = 0; c < 3; c++) this.data[i + c] = HALF(Math.sqrt(o[c])); this.data[i + 3] = 15360; }
+    const o = this.o, end = Math.min(SIZE, this.next + slices);
+    for (let b = this.next; b < end; b++) for (let g = 0; g < SIZE; g++) for (let r = 0; r < SIZE; r++) { this.f(AT[r], AT[g], AT[b], o); const i = (b * SIZE * SIZE + g * SIZE + r) * 4; for (let c = 0; c < 3; c++) this.data[i + c] = HALF(Math.sqrt(o[c])); this.data[i + 3] = 15360; }
     this.next = end; if (end === SIZE) this.tex.needsUpdate = true;
   }
 }

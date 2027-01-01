@@ -1,7 +1,7 @@
 import {
-  BufferAttribute, BufferGeometry, DataTexture, FloatType, Mesh, NearestFilter, Quaternion, RGBAFormat, Sphere, Vector3,
+  BufferAttribute, BufferGeometry, DataTexture, DynamicDrawUsage, FloatType, Mesh, NearestFilter, Quaternion, RGBAFormat, Sphere, Vector3,
 } from 'three';
-import type { Surfaces } from './TextureLab';
+import { L, type Surfaces } from './TextureLab';
 import { bodyDepthMaterial, cityMaterial } from './CityMaterial';
 import type { RGB } from './GeoWriter';
 
@@ -46,11 +46,43 @@ export class RangeAllocator {
 
 export const MAX_BODIES = 2048;
 
+interface Lot { r: Range; /** Middle and size of a piece that lies still. */ x: number; y: number; z: number; rad: number; /** Slot of the body it moves with. */ body: number }
+/** What the lists are made for: eye, gaze, half the width of the view, and the sun's view: its matrix and half its width. */
+interface Sight { x: number; y: number; z: number; gx: number; gy: number; gz: number; half: number; sun: number[]; reach: number; turn: number; move: number }
+/** The name of the camera that looks round about for what glass reflects. */
+export const ROUND = 'round';
+/** Triangles looked at in one frame. */
+const STEP = 14000;
+/** One list, and the one that will take its place. */
+class Order {
+  n = 0; /** Where new pieces begin. */ tail = 0; at: Sight | null = null; private bufs: BufferAttribute[]; private cur = 0; private m = 0; private job: Iterator<Lot> | null = null; private want: Sight | null = null; private sent = 0; /** Pieces written since the next list was begun. */ private during = new Set<{ r: Range }>();
+  constructor(size: number, private look: (l: Lot, s: Sight, I: Uint32Array, n: number) => number, private dead: Uint8Array, private lots: Map<number, Lot>) { this.bufs = [0, 1].map(() => { const a = new BufferAttribute(new Uint32Array(size), 1); a.setUsage(DynamicDrawUsage); return a; }); }
+  get index() { return this.bufs[this.cur]; }
+  private whole(r: Range, I: Uint32Array, n: number) { for (let i = r.start, e = i + r.count; i < e; i += 3) if (!this.dead[i / 3]) { I[n++] = i; I[n++] = i + 1; I[n++] = i + 2; } return n; }
+  private send(a: BufferAttribute, from: number, to: number) { if (to > from) { a.addUpdateRange(from, to - from); a.needsUpdate = true; } }
+  add(l: { r: Range }) { if (this.job) this.during.add(l); if (this.n + l.r.count > this.index.array.length) { if (!this.job && this.at) this.begin(this.at); this.during.add(l); this.work(1e9); return; } const from = this.n; this.n = this.whole(l.r, this.index.array as Uint32Array, from); this.send(this.index, from, this.n); }
+  get busy() { return !!this.job; }
+  begin(s: Sight) { this.want = s; this.job = this.lots.values(); this.m = this.sent = 0; this.during.clear(); this.bufs[this.cur ^ 1].clearUpdateRanges(); }
+  /** Goes on with the next list, and changes over when it is done. */
+  work(room: number) {
+    if (!this.job) return; const a = this.bufs[this.cur ^ 1], I = a.array as Uint32Array, s = this.want!; let done = false;
+    while (room > 0) { const q = this.job.next(); if (q.done) { done = true; break; } const l = q.value, m = this.m; if (this.during.has(l) || m + l.r.count > I.length) continue; this.m = this.look(l, s, I, m); room -= this.m === m ? 12 : l.r.count / 3; }
+    if (done) { this.tail = this.m; for (const l of this.during) if (this.m + l.r.count <= I.length) this.m = this.whole(l.r, I, this.m); this.during.clear(); this.n = this.m; this.at = s; this.job = null; this.cur ^= 1; }
+    this.send(a, this.sent, this.m); this.sent = this.m;
+  }
+}
+
 /**
  * Every fractured wall, loose shard, rubble chunk and falling building section in the city.
  * All of it is one geometry and one draw call; body slot 0 is the static world.
+ *
+ * Only what can be seen is drawn. The chip gets two lists of triangles, one for the view and one for the shadow. Each is made again when
+ * the view has turned, or the player has moved, a little. That is spread over a few frames, in a second buffer, while the old list,
+ * which is somewhat wider than the view, still serves. What is written in between goes to the end of both.
  */
 export class ShardMesh {
+  private lots = new Map<number, Lot>(); private fresh = new Set<Lot>(); private dead: Uint8Array; private view: Order; private cast: Order; private stale = 0; private since = 0; /** Nothing lies in the store from here on. */ private high = 0;
+  /** How many triangles the view and the shadow got last, for tests. */ get drawn() { return [this.view.n / 3, this.cast.n / 3]; }
   readonly mesh: Mesh;
   readonly alloc: RangeAllocator;
   private pos: Float32Array; private nor: Int8Array; private uv: Float32Array; private tint: Uint8Array; private data: Uint8Array;
@@ -68,6 +100,7 @@ export class ShardMesh {
     const g = new BufferGeometry();
     this.attrs = [new BufferAttribute(this.pos, 3), new BufferAttribute(this.nor, 4, true), new BufferAttribute(this.uv, 2), new BufferAttribute(this.tint, 4, true), new BufferAttribute(this.data, 4)];
     ['position', 'normal', 'aUv', 'aTint', 'aData'].forEach((n, i) => g.setAttribute(n, this.attrs[i]));
+    this.dead = new Uint8Array(Math.ceil(capacity / 3)); const size = Math.ceil(capacity * 1.15); this.view = new Order(size, this.seen, this.dead, this.lots); this.cast = new Order(size, this.dark, this.dead, this.lots); g.setIndex(this.view.index);
     g.boundingSphere = new Sphere(new Vector3(), 1e5);
     g.setDrawRange(0, 0);
     this.bodyTex = new DataTexture(this.bodyData, MAX_BODIES * 2, 1, RGBAFormat, FloatType);
@@ -77,6 +110,9 @@ export class ShardMesh {
     this.mesh = new Mesh(g, cityMaterial(cityTex, this.bodyTex));
     this.mesh.customDepthMaterial = bodyDepthMaterial(this.bodyTex);
     this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true;
+    const use = (o: Order) => { g.index = o.index; g.setDrawRange(0, o.n); };
+    // The picture that glass reflects looks round about, a side at a time and seldom: it gets the store as it lies
+    this.mesh.onBeforeRender = (_r, _s, cam) => { if (cam.name === ROUND) { g.index = null; g.setDrawRange(0, this.high); } else use(this.view); }; this.mesh.onBeforeShadow = () => use(this.cast);
   }
 
   get load() { return this.alloc.used / this.alloc.capacity; }
@@ -92,15 +128,18 @@ export class ShardMesh {
   begin(count: number): Range | null {
     const s = this.alloc.alloc(count);
     if (s < 0) return null;
-    this.w = s; this.end = s + count;
-    this.dirty.push({ start: s, count });
-    return { start: s, count };
+    this.w = s; this.end = s + count; this.cut = false;
+    return this.lot(s, count);
   }
+  private lot(start: number, count: number): Range { const r = { start, count }, l = { r, x: 0, y: 0, z: 0, rad: 0, body: 0 }; this.high = Math.max(this.high, start + count); this.dead.fill(0, start / 3, (start + count) / 3); this.dirty.push({ start, count }); this.lots.set(start, l); this.fresh.add(l); return r; }
   /** Opens part of a range again, to write the same number of vertices anew. */
-  reopen(start: number, count: number) { this.w = start; this.end = start + count; this.dirty.push({ start, count }); }
+  reopen(start: number, count: number) { this.w = start; this.end = start + count; this.cut = false; if (start < 0) return; for (let i = start / 3, e = (start + count) / 3; i < e; i++) if (this.dead[i]) { this.dead.fill(0, start / 3, e); this.again.push({ start, count }); break; } this.dirty.push({ start, count }); }
+  /** Opens part of a new range for a piece of which only the first so many vertices are wanted. */
+  part(start: number, count: number) { this.w = start; this.end = start + count; this.cut = true; }
+  private cut = false; private again: Range[] = [];
   vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, layer: number, c: RGB, rnd: number, body: number, glass = 0) {
-    const i = this.w++;
-    if (i >= this.end) throw new Error('ShardMesh range overflow');
+    const i = this.w++; if (i < 0) return; // a piece that is not in the store now
+    if (i >= this.end) { if (this.cut) return; throw new Error('ShardMesh range overflow'); }
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.nor[i * 4] = nx * 127; this.nor[i * 4 + 1] = ny * 127; this.nor[i * 4 + 2] = nz * 127;
     this.uv[i * 2] = u; this.uv[i * 2 + 1] = v;
@@ -115,12 +154,13 @@ export class ShardMesh {
 
   /** Collapses triangles without giving the memory back (used for parts of a range). */
   blank(start: number, count: number) {
+    if (start < 0) return; this.dead.fill(1, Math.ceil(start / 3), Math.floor((start + count) / 3)); this.stale += count;
     this.pos.fill(0, start * 3, (start + count) * 3);
     this.dirty.push({ start, count });
   }
   free(r: Range | null | undefined) {
     if (!r || !r.count) return;
-    this.blank(r.start, r.count);
+    this.blank(r.start, r.count); const l = this.lots.get(r.start); if (l) { this.lots.delete(r.start); this.fresh.delete(l); }
     this.alloc.release(r.start, r.count);
     r.count = 0;
   }
@@ -139,8 +179,7 @@ export class ShardMesh {
       this.pos[i * 3] -= origin.x; this.pos[i * 3 + 1] -= origin.y; this.pos[i * 3 + 2] -= origin.z;
       this.data[i * 4 + 2] = body & 255; this.data[i * 4 + 3] = (this.data[i * 4 + 3] & 248) | (body >> 8);
     }
-    this.dirty.push({ start: s, count });
-    return { start: s, count };
+    return this.lot(s, count);
   }
   /** Cracks and soot on pieces already written. */
   wound(r: Range, w: number) { for (let i = r.start; i < r.start + r.count; i++) this.data[i * 4 + 3] = (this.data[i * 4 + 3] & 7) | (w << 3); this.dirty.push({ start: r.start, count: r.count }); }
@@ -154,18 +193,57 @@ export class ShardMesh {
       this.nor[i * 4] = v.x; this.nor[i * 4 + 1] = v.y; this.nor[i * 4 + 2] = v.z;
       this.data[i * 4 + 2] = 0; this.data[i * 4 + 3] &= 248;
     }
+    const l = this.lots.get(r.start); if (l) { l.body = 0; this.measure(l); }
     this.dirty.push({ start: r.start, count: r.count });
   }
   /** Turns a frozen piece back into one that moves, around the given point. */
   loosen(r: Range, slot: number, p: { x: number; y: number; z: number }) {
     for (let i = r.start; i < r.start + r.count; i++) { this.pos[i * 3] -= p.x; this.pos[i * 3 + 1] -= p.y; this.pos[i * 3 + 2] -= p.z; this.data[i * 4 + 2] = slot & 255; this.data[i * 4 + 3] = (this.data[i * 4 + 3] & 248) | (slot >> 8); }
-    this.dirty.push({ start: r.start, count: r.count });
+    this.dirty.push({ start: r.start, count: r.count }); const l = this.lots.get(r.start); if (l) { l.body = slot; this.fresh.add(l); }
   }
   get slotsLeft() { return this.freeSlots.length; }
 
+  /** Where a piece that lies still is, and how large. */
+  private measure(l: Lot) {
+    let a = 1e9, b = 1e9, c = 1e9, d = -1e9, e = -1e9, f = -1e9; const P = this.pos; for (let i = l.r.start, n = i + l.r.count; i < n; i++) { if (this.dead[(i / 3) | 0]) continue; const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; if (x < a) a = x; if (x > d) d = x; if (y < b) b = y; if (y > e) e = y; if (z < c) c = z; if (z > f) f = z; }
+    if (a > d) a = b = c = d = e = f = 0; l.x = (a + d) / 2; l.y = (b + e) / 2; l.z = (c + f) / 2; l.rad = Math.max(0, Math.hypot(d - a, e - b, f - c) / 2);
+  }
+  /** Writes down the triangles of a piece that the eye can see. Pieces are closed, so their far side never shows; bare steel and the shafts inside a building are not. */
+  private seen = (l: Lot, s: Sight, I: Uint32Array, n: number) => {
+    const all = s.half + s.turn >= Math.PI || !!l.body, { pos: P, nor: N, dead: D, data: W } = this; // what moves is always drawn: who knows where it is next
+    const dx = l.x - s.x, dy = l.y - s.y, dz = l.z - s.z, d = Math.hypot(dx, dy, dz), R = l.rad + s.move;
+    // Seen directly, or upside down in a wet street. A speck less than a pixel across is not worth a place
+    if (!all && d >= R + 2) { if (l.rad < 0.0008 * d) return n; const q = R / d, c = (Math.cos(s.half + s.turn) * Math.sqrt(1 - q * q) - Math.sin(s.half + s.turn) * q) * d, g = dx * s.gx + dz * s.gz; if (g + dy * s.gy < c && g - dy * s.gy < c) return n; }
+    const far = s.move * 127 + d * 6;
+    for (let i = l.r.start, end = i + l.r.count; i < end; i += 3) {
+      if (D[i / 3]) continue; if (!all) { const k = i * 3, m = i * 4, y = N[m + 1], f = N[m] * (P[k] - s.x) + N[m + 2] * (P[k + 2] - s.z); if (f + y * (P[k + 1] - s.y) > far && f + y * (P[k + 1] + s.y) > far && W[m] !== L.METAL && W[m] !== L.PLASTER) continue; }
+      I[n++] = i; I[n++] = i + 1; I[n++] = i + 2;
+    }
+    return n;
+  };
+  /** The same for the sun: the side of a piece towards it throws the whole shadow. */
+  private dark = (l: Lot, s: Sight, I: Uint32Array, n: number) => {
+    const e = s.sun, { nor: N, dead: D, data: W } = this, all = !!l.body, R = l.rad + s.move + 1, lx = e[2], ly = e[6], lz = e[10]; if (!all && (Math.abs(e[0] * l.x + e[4] * l.y + e[8] * l.z + e[12]) > s.reach + R || Math.abs(e[1] * l.x + e[5] * l.y + e[9] * l.z + e[13]) > s.reach + R)) return n;
+    for (let i = l.r.start, end = i + l.r.count; i < end; i += 3) { const m = i * 4; if (D[i / 3] || (!all && N[m] * lx + N[m + 1] * ly + N[m + 2] * lz < -12 && W[m] !== L.METAL && W[m] !== L.PLASTER)) continue; I[n++] = i; I[n++] = i + 1; I[n++] = i + 2; }
+    return n;
+  };
+  private last = [0, 0, 0, 0, 0, 1]; private pace = 0; private spin = 0;
+  /** Called before every picture with where the eyes are, and with the sun's view. */
+  face(eye: { x: number; y: number; z: number }, gaze: { x: number; y: number; z: number }, half: number, sun: number[], reach: number) {
+    // How far the player may go and the head may turn before a list no longer covers them: little while they are calm, more in a flight. A new list is begun well before
+    const q = this.last, step = Math.hypot(eye.x - q[0], eye.y - q[1], eye.z - q[2]), bend = Math.acos(Math.min(1, gaze.x * q[3] + gaze.y * q[4] + gaze.z * q[5])); this.pace = Math.max(Math.min(step, 1), this.pace * 0.97); this.spin = Math.max(Math.min(bend, 0.1), this.spin * 0.97); this.last = [eye.x, eye.y, eye.z, gaze.x, gaze.y, gaze.z];
+    const { view, cast } = this, now: Sight = { x: eye.x, y: eye.y, z: eye.z, gx: gaze.x, gy: gaze.y, gz: gaze.z, half, sun: sun.slice(), reach, turn: Math.min(0.4, 0.1 + this.spin * 12), move: Math.min(9, 1.2 + this.pace * 20) };
+    /** How much of its room the list has used up: 1 is all of it. */
+    const gone = (s: Sight) => Math.max(Math.hypot(eye.x - s.x, eye.y - s.y, eye.z - s.z) / s.move, s.half + s.turn >= Math.PI ? 0 : (Math.acos(Math.min(1, gaze.x * s.gx + gaze.y * s.gy + gaze.z * s.gz)) + half - s.half) / s.turn);
+    const lit = (s: Sight) => Math.max(Math.abs(sun[12] - s.sun[12]) / s.move, Math.abs(sun[13] - s.sun[13]) / s.move, (Math.abs(sun[0] - s.sun[0]) + Math.abs(sun[5] - s.sun[5])) * 40, reach > s.reach ? 2 : 0);
+    const waste = ++this.since > 15 && (this.stale > 3000 || view.n - view.tail > 3000); if (waste) this.stale = this.since = 0;
+    for (const [o, used] of [[view, gone], [cast, lit]] as const) { const u = o.at ? used(o.at) : 2; if (!o.busy && (waste || u > 0.35)) o.begin(now); if (u > 0.95 && o.busy) { o.work(1e9); if (used(o.at!) > 0.95) { o.begin(now); o.work(1e9); } } else o.work(STEP); }
+  }
+
   /** Merges this frame's writes into a few GPU uploads. */
   flush() {
-    this.mesh.geometry.setDrawRange(0, this.alloc.high);
+    for (const l of this.fresh) { const k = l.r.start * 4; l.body = this.data[k + 2] | ((this.data[k + 3] & 7) << 8); if (!l.body) this.measure(l); this.view.add(l); this.cast.add(l); } // the vertices say what they move with
+    for (const r of this.again) { this.view.add({ r }); this.cast.add({ r }); } this.fresh.clear(); this.again.length = 0;
     if (!this.dirty.length) return;
     this.dirty.sort((a, b) => a.start - b.start);
     const out: Range[] = [];

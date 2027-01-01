@@ -33,10 +33,11 @@ export class Air {
       void main(){ float s; vec2 px = cellOf(s); vec3 L = vec3(0.0); float T = 1.0, z = 0.0; for (float i = 0.0; i < ${N}.0; i++) { if (i > s) break; vec4 c = texture2D(map, (px + SZ * vec2(mod(i, ${cols}.0), floor(i / ${cols}.0))) / vec2(${w}.0, ${h}.0)); float e = distOf(i), dl = e - z; z = e; float tr = exp(-c.a * dl); L += T * (c.rgb / max(c.a, 1e-6)) * (1.0 - tr); T *= tr; } gl_FragColor = vec4(L, T); }`, { map: { value: null } });
     uAir.set([0, near, PER, far]);
   }
+  /** Frames to skip between two measurements, when drawing is too slow. */ rest = 0; private skip = 0;
   /** Call once a frame, before drawing. */
   update(raw: number, eye: Vector3, on: boolean) {
     this.t += raw; const map = this.sun.shadow.map; if (!on || !map?.depthTexture) { uAir[0] = 0; this.was.set(1e6, 0, 0); return; }
-    const u = this.a.uniforms; this.phase ^= 1;
+    if (uAir[0] && this.skip++ % (this.rest + 1)) return; const u = this.a.uniforms; this.phase ^= 1;
     if (this.phase) {
       const far = this.was.distanceTo(eye), F = FILM.uFlash.value as Float32Array, flash = Math.max(F[20], F[21], F[22], F[28], F[29], F[30]) > 1.5; /* a flash must not linger in the air */ u.shadow.value = map.depthTexture; u.at.value.copy(eye); u.sunC.value.setFromColor(this.sun.color).multiplyScalar(this.sun.intensity); u.was.value = this.lit[this.at].texture; u.keep.value = far > 40 ? 0 : Math.max(0.35, (flash ? 0.6 : 0.86) - far * 0.3); u.jit.value = (u.jit.value + 0.618034) % 1; u.t.value = this.t; this.at ^= 1; this.blit.run(this.a, this.lit[this.at]); this.was.copy(eye); if (uAir[0]) return; }
     this.b.uniforms.map.value = this.lit[this.at].texture; this.blit.run(this.b, this.sum); uAirAt.set([this.was.x, this.was.y, this.was.z]); uAir[0] = 1;

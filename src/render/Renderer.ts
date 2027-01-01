@@ -67,6 +67,8 @@ export class RenderSystem {
   /** Light, glow and grading for everything the player sees. */
   pipeline!: Pipeline; readonly air: Air; reflect!: Reflect; private seenAt = new Vector3(); private seenBy = new Quaternion(); private then = 0; readonly table = new GradeTable();
   private pools: InstancedMesh[] | null = null; private resting = new Set<InstancedMesh>();
+  /** Is it out of sight only because it is empty? */
+  rests(m: InstancedMesh) { return this.resting.has(m); }
   /** An empty pool still costs a draw call for each eye, so it sits out until something is in it. */
   private rest() {
     if (!this.pools) { const l: InstancedMesh[] = []; this.scene.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) l.push(o as InstancedMesh); }); this.pools = l; }

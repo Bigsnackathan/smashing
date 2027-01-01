@@ -74,7 +74,7 @@ async function boot() {
   const ok = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false);
   vrB.disabled = !ok; msg.textContent = ok ? 'Ready' : 'For VR, open this page in the Meta Quest browser.';
   if (!ok) { deB.classList.add('main'); vrB.classList.remove('main'); repaint(); }
-  vrB.onclick = async () => { try { play(true); await game.vr.start(() => { menu(); game.render.resize(); }, game.perf.tier ? 1 : 0.9); } catch (e) { console.error(e); menu(); msg.textContent = 'VR did not start. Check that the headset is awake and try again.'; } };
+  vrB.onclick = async () => { try { play(true); await game.vr.start(() => { menu(); game.render.resize(); }, game.perf.frameScale); } catch (e) { console.error(e); menu(); msg.textContent = 'VR did not start. Check that the headset is awake and try again.'; } };
   deB.onclick = () => { play(false); $('view').requestPointerLock?.(); };
   addEventListener('keydown', (e) => { if (e.code === 'Escape' && !game.vr.active && !game.paused) menu(); });
   if (q.has('debug')) (window as any).game = game;

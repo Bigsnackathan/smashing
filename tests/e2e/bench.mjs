@@ -27,7 +27,7 @@ const SCENES = {
   collapse3: { frames: 900, start: () => { go(2); quiet(); const S = towers().slice(0, 3); stand(S[0]); return (i) => { if (i === 30) S.forEach(fell); }; } },
   clap: { frames: 500, start: () => { go(2); quiet(); P.teleport(road.x, 0.1, 150); game.desktop.yaw = 0; return (i) => { if (i === 30 || i === 260) game.desktop.doClap(9.5); }; } },
   army: { frames: 1200, start: () => { go(2); game.combat.maxEnemies = 8; game.response.summon(4); return (i) => { P.health = 100; if (i % 90 === 60) game.desktop.doPunch(); }; } },
-  travel: { frames: 600, start: () => { const L = [[690, 0, 50], [0, 0, -2000], [2000, 0, 300], [-2100, 0, 130], [9, 0, 9]]; go(1); return (i) => { if (i % 120 === 30) game.travel(P.pos.clone().set(...L[Math.floor(i / 120) % 5])); }; } },
+  travel: { frames: 600, paced: true, start: () => { const L = [[690, 0, 50], [0, 0, -2000], [2000, 0, 300], [-2100, 0, 130], [9, 0, 9]]; go(1); return (i) => { if (i % 120 === 30) (game.depart ?? game.travel).call(game, P.pos.clone().set(...L[Math.floor(i / 120) % 5])); }; } },
 };
 
 /** Lives in the page: counts what goes to the graphics chip, times every system, and plays a scene frame by frame. */

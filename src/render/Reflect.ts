@@ -1,5 +1,6 @@
 import { InstancedMesh, Matrix4, PerspectiveCamera, Plane, Quaternion, Vector3, Vector4, type Material, type Mesh, type SkinnedMesh, type Scene, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget, LinearMipmapLinearFilter } from 'three';
 import { FILM, OCT, uMirror, uMirrorM, uPass, uProbe } from './Film';
+import { ROUND } from './ShardMesh';
 import { Blit, SEEN, SELF, light, pass } from './Pipeline';
 
 const FACES: [number, number, number, number, number, number][] = [[1, 0, 0, 0, 1, 0], [-1, 0, 0, 0, 1, 0], [0, 1, 0, 0, 0, 1], [0, -1, 0, 0, 0, -1], [0, 0, 1, 0, 1, 0], [0, 0, -1, 0, 1, 0]];
@@ -14,11 +15,11 @@ const ALL = 256;
 export class Reflect {
   private flat: WebGLRenderTarget; private cam = new PerspectiveCamera(90, 1, 0.1, 7000); private blit: Blit; private plane = new Plane(); private clip = new Vector4(); private q = new Vector4(); private m = new Matrix4();
   private face: WebGLRenderTarget; private all: WebGLRenderTarget[]; private fold: ShaderMaterial; private side = 6; private from = new Vector3(); private last = new Vector3(1e9, 0, 0); private age = 0; private at = 0; private look = new PerspectiveCamera(90, 1, 0.3, 7000); private n = 0; private sorted = 0; private mood = '';
-  /** Level of the surface that mirrors, or null for none. */ level: number | null = null; mirrorOn = true; probeOn = true; /** Something costly is on screen for a moment: the probe can wait. */ wait = false;
+  /** Level of the surface that mirrors, or null for none. */ level: number | null = null; mirrorOn = true; probeOn = true; /** Reflections are drawn only every so many turns when drawing is too slow. */ every = 1; private turns = 0; /** Something costly is on screen for a moment: the probe can wait. */ wait = false;
   constructor(private r: WebGLRenderer, private scene: Scene, private small: boolean) {
     this.blit = new Blit(r); this.flat = light(small ? 704 : 1280, small ? 448 : 800, { depthBuffer: true, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }); this.face = light(128, 128, { depthBuffer: true }); this.all = [0, 1].map(() => light(ALL, ALL, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter }));
     this.fold = pass(`varying vec2 v; uniform sampler2D map; uniform mat4 vp; ${OCT} void main(){ vec3 d = deocta(v); vec4 p = vp * vec4(d, 1.0); if (p.w <= 0.0) discard; vec2 q = p.xy / p.w; if (max(abs(q.x), abs(q.y)) > 1.0) discard; gl_FragColor = vec4(min(texture2D(map, q * 0.5 + 0.5).rgb, vec3(24.0)), 1.0); }`, { map: { value: this.face.texture }, vp: { value: new Matrix4() } });
-    FILM.tMirror.value = this.flat.texture; FILM.tProbeA.value = FILM.tProbeB.value = this.all[0].texture; for (const c of [this.cam, this.look]) { c.layers.set(SEEN); c.matrixAutoUpdate = false; } this.cam.layers.enable(SELF);
+    FILM.tMirror.value = this.flat.texture; FILM.tProbeA.value = FILM.tProbeB.value = this.all[0].texture; for (const c of [this.cam, this.look]) { c.layers.set(SEEN); c.matrixAutoUpdate = false; } this.cam.layers.enable(SELF); this.look.name = ROUND;
   }
   private low: Mesh[] = []; private hid: Mesh[] = []; private seen: Mesh[] = []; private c = new Vector3();
   /** Big solid things are worth reflecting. Small loose ones, smoke and light are not. */
@@ -58,7 +59,7 @@ export class Reflect {
   update(raw: number, eye: Vector3, head: Quaternion, free: boolean, fov: number, aspect: number, mood: string) {
     uProbe[3] = Math.min(1, uProbe[3] + raw * 1.6); this.age += raw; if (this.sorted++ % 45 === 0) this.sort();
     if (this.level === null || !this.mirrorOn || eye.y < this.level + 0.05) uMirror[0] = 0;
-    if (!free) return; this.n++;
+    if (!free || this.turns++ % this.every) return; this.n++;
     const mirror = this.level !== null && this.mirrorOn && eye.y > this.level + 0.05; if (this.side >= 6 && this.probeOn && uProbe[3] >= 1 && (this.age > 9 || mood !== this.mood || this.last.distanceToSquared(eye) > 150)) { this.side = 0; this.mood = mood; this.from.copy(eye); this.from.y += 0.6; }
     // Both at once would be a long frame, so they take turns
     if (this.side < 6 && !this.wait && (!mirror || this.n % 3 === 0)) this.turn(); else if (mirror) this.reflect(eye, head, this.level!, fov, aspect);
