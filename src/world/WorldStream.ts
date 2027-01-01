@@ -123,7 +123,7 @@ export class WorldStream {
     if (this.list) return; const { vel } = this.g.player;
     // At speed the ground is asked for from where the player will be in a second and a half, so that it is there when he is
     if (!now && Math.hypot(vel.x, vel.z) > 30) { this.from = this.ahead.copy(p).addScaledVector(vel, 1.5).setY(p.y); for (let a = -k; a < k; a++) for (let b = -k; b < k; b++) this.lod(top, a, b, false, []); this.from = null; }
-    const on = new Set(out); for (const n of this.nodes.values()) { if (n.mesh) n.mesh.visible = on.has(n) && n.mesh.geometry.index!.count > 0 && (n.mesh.userData.top > SEA - 1 || p.y < SEA + 1); if (n.mesh && !on.has(n) && n.level < top && this.t - n.seen > 12) { this.g.terrain.drop(n); this.nodes.delete(n.key); } }
+    const on = new Set(out); for (const n of this.nodes.values()) { if (n.mesh) n.mesh.visible = on.has(n) && this.g.terrain.seen(n.mesh, p.y < SEA + 1) && (n.mesh.userData.top > SEA - 1 || p.y < SEA + 1); if (n.mesh && !on.has(n) && n.level < top && this.t - n.seen > 12) { this.g.terrain.drop(n); this.nodes.delete(n.key); } }
   }
 
   // ------------------------------------------------------------------ cities and sites

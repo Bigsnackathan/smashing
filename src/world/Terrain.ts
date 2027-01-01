@@ -5,7 +5,7 @@ import { GROUPS, RAPIER, type Collider } from '../physics/PhysicsSystem';
 import { SUN } from '../render/Film';
 import { GroundMesh, LAND } from '../render/GroundMesh';
 import { L } from '../render/TextureLab';
-import { CELL, CELLS, TILE, growTile, hasTile, plateAt, putTile, slope, soil, surface, tileHeights } from './Atlas';
+import { SEA, CELL, CELLS, TILE, growTile, hasTile, plateAt, putTile, slope, soil, surface, tileHeights } from './Atlas';
 import { NCELLS, type NodeData } from './Baker';
 export * from './Atlas';
 
@@ -37,7 +37,8 @@ export class Terrain {
     if (d.tiles) d.tiles.forEach((h, i) => putTile(node.a * 2 + (i & 1), node.b * 2 + (i >> 1), h));
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(d.pos, 3)); g.setAttribute('normal', new BufferAttribute(d.nor, 4, true)); g.setAttribute('aTint', new BufferAttribute(d.tint, 4, true)); g.setAttribute('aSplat', new BufferAttribute(d.splat, 4, true)); g.setAttribute('aMix', new BufferAttribute(d.mix, 4, true)); g.setIndex(new BufferAttribute(d.index, 1));
     const s = 240 << node.level; g.boundingSphere = new Sphere(new Vector3((node.a + 0.5) * s, (d.lo + d.hi) / 2, (node.b + 0.5) * s), Math.hypot(s * 0.708, (d.hi - d.lo) / 2 + 6));
-    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.userData.top = d.hi; m.castShadow = node.level === 0 && steep(d.nor); m.matrixAutoUpdate = false; m.visible = false; this.g!.render.scene.add(m);
+    const order = node.level ? null : this.sort(d);
+    const m = (node.mesh = new Mesh(g, this.mat)); m.receiveShadow = true; m.userData.top = d.hi; m.userData.order = order; if (order) g.setDrawRange(0, order.dry * 6); m.castShadow = node.level === 0 && steep(d.nor); m.matrixAutoUpdate = false; m.visible = false; this.g!.render.scene.add(m);
     if (node.level) return; this.fine.set(`${node.a},${node.b}`, m); const p = this.g!.player.pos, near = Math.hypot(Math.max(0, node.a * s - p.x, p.x - (node.a + 1) * s), Math.max(0, node.b * s - p.z, p.z - (node.b + 1) * s)) < 130; // its craters: before anyone sees it if that is close by
     for (let i = 0; i < 4; i++) { const a = node.a * 2 + (i & 1), b = node.b * 2 + (i >> 1), c = this.cuts.get(`${a},${b}`); if (c) for (const k of c.keys()) if (near) this.draw(a, b, k); else this.draws.set(`${a},${b},${k}`, [a, b, k]); } this.land.flush();
   }
@@ -46,11 +47,20 @@ export class Terrain {
     if (!node.mesh) return; this.g!.render.scene.remove(node.mesh); node.mesh.geometry.dispose(); node.mesh = null; if (node.level) return; this.fine.delete(`${node.a},${node.b}`);
     for (let i = 0; i < 4; i++) { const c = this.cuts.get(`${node.a * 2 + (i & 1)},${node.b * 2 + (i >> 1)}`); if (c) for (const [k, s] of c) if (s >= 0) { this.land.give(s); c.set(k, -1); } } this.land.flush();
   }
+  /** Squares of a fine tile that nobody can see go to the end of its list, where they are not drawn: first what lies under the sea, which is drawn only while the player is in the water, then what the tile does not have because a city stands there. A cell is dug open by its place in the tile, so `at` says where each one went. */
+  private sort(d: NodeData) {
+    const I = d.index, n = I.length / 6, at = new Uint16Array(n), kind = new Uint8Array(n), J = I.slice(), P = d.pos, count = [0, 0, 0];
+    for (let q = 0; q < n; q++) { const o = q * 6, none = I[o] === I[o + 1] && I[o + 3] === I[o + 4]; let y = -99; for (let i = 0; i < 6; i++) y = Math.max(y, P[I[o + i] * 3 + 1]); count[(kind[q] = none ? 2 : y < SEA - 0.3 ? 1 : 0)]++; }
+    const to = [0, count[0], count[0] + count[1]]; for (let q = 0; q < n; q++) { const e = (at[q] = to[kind[q]]++) * 6, o = q * 6; for (let i = 0; i < 6; i++) I[e + i] = J[o + i]; }
+    return { at, dry: count[0], all: count[0] + count[1] };
+  }
+  /** Is there anything of this tile to draw? wet: the player is in the water and can see the bottom. */
+  seen(m: Mesh, wet: boolean) { const o = m.userData.order as { dry: number; all: number } | null, g = m.geometry; if (!o) return g.index!.count > 0; const n = wet ? o.all : o.dry; g.setDrawRange(0, n * 6); return n > 0; }
   /** Takes one cell out of the drawn tile, or puts it back. */
   private hide(a: number, b: number, cell: number, on = false) {
-    const m = this.fine.get(`${a >> 1},${b >> 1}`); if (!m) return; const i = (cell % N) + (a & 1) * N, j = Math.floor(cell / N) + (b & 1) * N, k = (j * NCELLS + i) * 6, x = m.geometry.index!, I = x.array as Uint32Array, w = NCELLS + 1, v = j * w + i; if (on) I.set([v, v + w, v + 1, v + 1, v + w, v + w + 1], k); else I.fill(0, k, k + 6); x.addUpdateRange(k, 6); x.needsUpdate = true;
+    const m = this.fine.get(`${a >> 1},${b >> 1}`); if (!m) return; const i = (cell % N) + (a & 1) * N, j = Math.floor(cell / N) + (b & 1) * N, at = m.userData.order.at as Uint16Array, k = at[j * NCELLS + i] * 6, x = m.geometry.index!, I = x.array as Uint32Array, w = NCELLS + 1, v = j * w + i; if (on) I.set([v, v + w, v + 1, v + 1, v + w, v + w + 1], k); else I.fill(0, k, k + 6); x.addUpdateRange(k, 6); x.needsUpdate = true;
     // The edge that hangs down where two tiles meet would stand as a wall in the middle of the hole
-    for (const [side, here, t] of [[0, j === 0, i], [1, j === NCELLS - 1, i], [2, i === 0, j], [3, i === NCELLS - 1, j]] as const) { if (!here) continue; const q = (NCELLS * NCELLS + side * NCELLS + t) * 6, e = side < 2 ? 1 : w, a0 = side === 1 ? NCELLS * w : side === 3 ? NCELLS : 0, c = a0 + t * e, o = c + e, h = w * w + side * w + t; if (on) I.set(side === 0 || side === 3 ? [c, o, h, o, h + 1, h] : [c, h, o, o, h, h + 1], q); else I.fill(0, q, q + 6); x.addUpdateRange(q, 6); }
+    for (const [side, here, t] of [[0, j === 0, i], [1, j === NCELLS - 1, i], [2, i === 0, j], [3, i === NCELLS - 1, j]] as const) { if (!here) continue; const q = at[NCELLS * NCELLS + side * NCELLS + t] * 6, e = side < 2 ? 1 : w, a0 = side === 1 ? NCELLS * w : side === 3 ? NCELLS : 0, c = a0 + t * e, o = c + e, h = w * w + side * w + t; if (on) I.set(side === 0 || side === 3 ? [c, o, h, o, h + 1, h] : [c, h, o, o, h, h + 1], q); else I.fill(0, q, q + 6); x.addUpdateRange(q, 6); }
   }
 
   private laid = [NaN, 0, 0, 0];
