@@ -10,7 +10,7 @@ class Spring {
   private due = new Vector3(); private left = 0;
   constructor(private k: number, private c: number, private most: number) {}
   /** A blow bends the body within two or three frames: quick enough to feel like an impact, slow enough that the eye sees it move and not change places. */
-  push(d: Vector3) { this.due.add(d); this.left = 0.036; }
+  push(d: Vector3) { this.due.add(d).clampLength(0, this.most * 0.8); this.left = 0.036; }
   feed(dt: number) { if (this.left <= 0) return; const f = Math.min(1, dt / this.left); this.x.addScaledVector(this.due, f).clampLength(0, this.most); this.due.multiplyScalar(1 - f); this.left -= dt; }
   clear() { this.x.set(0, 0, 0); this.v.set(0, 0, 0); this.due.set(0, 0, 0); this.left = 0; }
   step(dt: number) { for (let t = dt; t > 1e-5; t -= 1 / 90) { const h = Math.min(t, 1 / 90); this.v.addScaledVector(this.x, -this.k * h).multiplyScalar(Math.exp(-this.c * h)); this.x.addScaledVector(this.v, h); } }

@@ -188,7 +188,7 @@ export class Ragdoll {
       if (!world.exists(l.b) || !l.on.isValid()) return false; let touch = false, up = 0; world.world.contactPair(l.c, l.on, (m, flipped) => { if (!m.numContacts()) return; for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) < 0.02) touch = true; up = m.normal(tmp).y * (flipped ? -1 : 1); });
       l.t = touch ? 0 : l.t + dt; if (touch) l.top = up > 0.35 && this.C[l.i].y < low; return l.t < 0.15;
     });
-    const held = this.pinned || this.duck > 0; this.C.map((c) => held && c.y < low).forEach((on, i) => { if (on !== !!this.borne[i]) { this.borne[i] = on; this.bodies[i].setDominanceGroup(on ? 1 : 0); } });
+    if (this.pinned && this.riseT >= 0) { this.riseT = -1; this.balance = 0; } const held = this.pinned || this.duck > 0; this.C.map((c) => held && c.y < low).forEach((on, i) => { if (on !== !!this.borne[i]) { this.borne[i] = on; this.bodies[i].setDominanceGroup(on ? 1 : 0); } });
   }
   /** Call right after the world has stepped: whatever the solver shot out of a squeeze never gets to fly. */
   settle() { if (!this.bodies.length || (this.bodies[this.plan.pelvis].isSleeping() && !this.loads.length)) return; this.read(); this.tame(); this.mend(); this.press(); }
