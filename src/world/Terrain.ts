@@ -49,6 +49,8 @@ export class Terrain {
   /** Takes one cell out of the drawn tile, or puts it back. */
   private hide(a: number, b: number, cell: number, on = false) {
     const m = this.fine.get(`${a >> 1},${b >> 1}`); if (!m) return; const i = (cell % N) + (a & 1) * N, j = Math.floor(cell / N) + (b & 1) * N, k = (j * NCELLS + i) * 6, x = m.geometry.index!, I = x.array as Uint32Array, w = NCELLS + 1, v = j * w + i; if (on) I.set([v, v + w, v + 1, v + 1, v + w, v + w + 1], k); else I.fill(0, k, k + 6); x.addUpdateRange(k, 6); x.needsUpdate = true;
+    // The edge that hangs down where two tiles meet would stand as a wall in the middle of the hole
+    for (const [side, here, t] of [[0, j === 0, i], [1, j === NCELLS - 1, i], [2, i === 0, j], [3, i === NCELLS - 1, j]] as const) { if (!here) continue; const q = (NCELLS * NCELLS + side * NCELLS + t) * 6, e = side < 2 ? 1 : w, a0 = side === 1 ? NCELLS * w : side === 3 ? NCELLS : 0, c = a0 + t * e, o = c + e, h = w * w + side * w + t; if (on) I.set(side === 0 || side === 3 ? [c, o, h, o, h + 1, h] : [c, h, o, o, h, h + 1], q); else I.fill(0, q, q + 6); x.addUpdateRange(q, 6); }
   }
 
   private laid = [NaN, 0, 0, 0];

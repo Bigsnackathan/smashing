@@ -30,7 +30,8 @@ export class GroundSystem {
   readonly craters: Crater[] = [];
   private tiles = new Map<string, Collider>();
   private ranges = new Map<Bed, Dug>();
-  private grid = new Map<string, Bed[]>();
+  /** Streets by squares of 20 m, and apart from them what lies on top: strips and kerbs. Every blade of grass asks the first one. */
+  private grid = new Map<number, Bed[]>(); private over = new Map<number, Bed[]>();
   private rng = new Rng(5);
   /** Every street that has been dug open. One slot is a block of three by three steps. */
   readonly streets: GroundMesh;
@@ -58,12 +59,12 @@ export class GroundSystem {
     o.X = X; o.Z = Z; o.m = m;
   }
   /** Forgets the streets of a sector that has been put away. */
-  take(list: Bed[]) { const s = new Set(list); for (const q of list) { this.fold(q); this.coarse.delete(q); this.bent.delete(q); this.late.delete(q); this.cellsOf(q, (k) => { const l = this.grid.get(k)?.filter((x) => !s.has(x)); if (l?.length) this.grid.set(k, l); else this.grid.delete(k); }); } }
-  private cellsOf(q: Area, f: (k: string) => void) { for (let a = Math.floor(q.x0 / 20); a <= Math.floor((q.x1 - 1e-3) / 20); a++) for (let b = Math.floor(q.z0 / 20); b <= Math.floor((q.z1 - 1e-3) / 20); b++) f(`${a},${b}`); }
+  take(list: Bed[]) { const s = new Set(list); for (const q of list) { this.fold(q); this.coarse.delete(q); this.bent.delete(q); this.late.delete(q); this.cellsOf(q, (k) => { const G = q.y ? this.over : this.grid, l = G.get(k)?.filter((x) => !s.has(x)); if (l?.length) G.set(k, l); else G.delete(k); }); } }
+  private cellsOf(q: Area, f: (k: number) => void) { for (let a = Math.floor(q.x0 / 20); a <= Math.floor((q.x1 - 1e-3) / 20); a++) for (let b = Math.floor(q.z0 / 20); b <= Math.floor((q.z1 - 1e-3) / 20); b++) f(cell(a, b)); }
   /** Streets that can be dug up. Old craters are cut into them again. */
   add(list: Bed[]) {
     for (const q of list) {
-      this.cellsOf(q, (k) => { const l = this.grid.get(k); if (l) l.push(q); else this.grid.set(k, [q]); });
+      this.cellsOf(q, (k) => { const G = q.y ? this.over : this.grid, l = G.get(k); if (l) l.push(q); else G.set(k, [q]); });
       if (this.dug(q.x0, q.z0, q.x1, q.z1)) { if (this.away(q) < 70) { if (this.remesh(q, null) < 0) this.late.add(q); } else this.bent.set(q, null); }
     }
     this.streets.flush();
@@ -97,18 +98,18 @@ export class GroundSystem {
     return h;
   }
   layerAt(x: number, z: number) {
-    const l = this.grid.get(`${Math.floor(x / 20)},${Math.floor(z / 20)}`);
-    const q = l?.find((g) => !g.y && x >= g.x0 && x < g.x1 && z >= g.z0 && z < g.z1);
+    const l = this.grid.get(cell(Math.floor(x / 20), Math.floor(z / 20)));
+    const q = l?.find((g) => x >= g.x0 && x < g.x1 && z >= g.z0 && z < g.z1);
     return q?.layer ?? (plateAt(x, z) ? L.ASPHALT : this.g.terrain.layerAt(x, z));
   }
   /** Strips laid on top of the ground in this rectangle: roads, pavements, tracks. */
-  strips(a: Area, but?: Bed) { const l = new Set<Bed>(); this.cellsOf(a, (k) => { for (const q of this.grid.get(k) ?? []) if (q.y && !q.kerb && q !== but && q.x1 > a.x0 && q.x0 < a.x1 && q.z1 > a.z0 && q.z0 < a.z1) l.add(q); }); return [...l]; }
+  strips(a: Area, but?: Bed) { const l = new Set<Bed>(); this.cellsOf(a, (k) => { for (const q of this.over.get(k) ?? []) if (!q.kerb && q !== but && q.x1 > a.x0 && q.x0 < a.x1 && q.z1 > a.z0 && q.z0 < a.z1) l.add(q); }); return [...l]; }
   /** What lies well under a strip is drawn a little lower, or it would come up through the holes in it. */
   tuck(l: Bed[], x: number, z: number, m = 0.8) { if (!l.length) return 0; const on = (a: number, b: number) => l.some((q) => a >= q.x0 && a <= q.x1 && b >= q.z0 && b <= q.z1); return on(x - m, z - m) && on(x + m, z - m) && on(x - m, z + m) && on(x + m, z + m) ? 0.3 : 0; }
 
   /** Whether a road or a pavement has been laid over the country here. */
   paved(x: number, z: number) { const l = this.bedAt(x, z)?.layer; return l !== undefined && l !== L.GRASS && l !== L.SAND; }
-  private bedAt(x: number, z: number) { return this.grid.get(`${Math.floor(x / 20)},${Math.floor(z / 20)}`)?.find((g) => g.y && !g.kerb && x >= g.x0 && x < g.x1 && z >= g.z0 && z < g.z1); }
+  private bedAt(x: number, z: number) { return this.over.get(cell(Math.floor(x / 20), Math.floor(z / 20)))?.find((g) => !g.kerb && x >= g.x0 && x < g.x1 && z >= g.z0 && z < g.z1); }
   /** An old crater close enough to be dug deeper instead of opening a new one beside it. */
   private at(p: Vector3, r: number) { const m = Math.max(8, r) * 0.55; let found: Crater | undefined; for (let a = Math.floor((p.x - m) / 16); a <= Math.floor((p.x + m) / 16); a++) for (let b = Math.floor((p.z - m) / 16); b <= Math.floor((p.z + m) / 16); b++) for (const c of this.near.get(cell(a, b)) ?? NONE) if (Math.hypot(c.x - p.x, c.z - p.z) < Math.max(c.r, r) * 0.55) found ??= c; return found; }
   /** Streets whose drawing, and tiles whose collision, no longer match their craters. A hard clap digs twenty holes into the same street: each is redrawn once, and only where it changed. */
@@ -151,7 +152,7 @@ export class GroundSystem {
   private mark(c: Crater) {
     const R = c.r * 1.4, A: Area = { x0: c.x - R, z0: c.z - R, x1: c.x + R, z1: c.z + R }; for (let a = Math.floor(A.x0 / 16); a <= Math.floor(A.x1 / 16); a++) for (let b = Math.floor(A.z0 / 16); b <= Math.floor(A.z1 / 16); b++) { const k = cell(a, b), l = this.near.get(k); if (!l) this.near.set(k, [c]); else if (!l.includes(c)) l.push(c); }
     if (!plateAt(c.x, c.z) || !plateAt(A.x0, A.z0) || !plateAt(A.x1, A.z0) || !plateAt(A.x0, A.z1) || !plateAt(A.x1, A.z1)) this.g.terrain.crater(c.x, c.z, R);
-    this.cellsOf(A, (k) => { for (const q of this.grid.get(k) ?? []) if (q.x1 > A.x0 && q.x0 < A.x1 && q.z1 > A.z0 && q.z0 < A.z1) { const o = this.bent.get(q); if (o) { o.x0 = Math.min(o.x0, A.x0); o.z0 = Math.min(o.z0, A.z0); o.x1 = Math.max(o.x1, A.x1); o.z1 = Math.max(o.z1, A.z1); } else if (o === undefined) this.bent.set(q, { ...A }); } });
+    this.cellsOf(A, (k) => { for (const G of [this.grid, this.over]) for (const q of G.get(k) ?? []) if (q.x1 > A.x0 && q.x0 < A.x1 && q.z1 > A.z0 && q.z0 < A.z1) { const o = this.bent.get(q); if (o) { o.x0 = Math.min(o.x0, A.x0); o.z0 = Math.min(o.z0, A.z0); o.x1 = Math.max(o.x1, A.x1); o.z1 = Math.max(o.z1, A.z1); } else if (o === undefined) this.bent.set(q, { ...A }); } });
     for (let a = Math.floor(A.x0 / TILE); a <= Math.floor(A.x1 / TILE); a++) for (let b = Math.floor(A.z0 / TILE); b <= Math.floor(A.z1 / TILE); b++) { const k = `${a * TILE},${b * TILE}`; if (this.tiles.has(k)) this.hollow.add(k); }
   }
   /** Gives the slots of a street back. on: its flat picture returns. */
