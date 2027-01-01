@@ -8,7 +8,7 @@ import { L } from '../render/TextureLab';
 import { QuadMesh, type QuadArrays, type RGB } from '../render/GeoWriter';
 import type { Structure, StructureData } from '../destruction/Structure';
 import { makeBuilder, planBlock, type GroundQuad, type Out, type PropSpawn } from '../city/Blocks';
-import { CELL, CITIES, LAND, PITCH, ROAD, ROADS, SITES, TILE, coast, desertAt, alpineAt, field, forest, plateAt, rawHeight, roadAt, roadNear, siteAt, soil, surface, tileHeights, type City } from './Atlas';
+import { CELL, CELLS, CITIES, LAND, PITCH, ROAD, ROADS, SITES, TILE, coast, desertAt, alpineAt, field, forest, plateAt, rawHeight, roadAt, roadNear, siteAt, soil, surface, tileHeights, type City } from './Atlas';
 import { buildSite } from './Sites';
 
 /** Ground patches: 40 by 40 cells, each level twice as coarse as the one before. */
@@ -18,13 +18,15 @@ const B = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
 
 export function bakeNode(level: number, a: number, b: number): NodeData {
   const size = NODE << level, cell = CELL << level, n = NCELLS, w = n + 1, x0 = a * size, z0 = b * size, G = n + 3, H = new Float32Array(G * G);
-  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) H[j * G + i] = rawHeight(x0 + (i - 1) * cell, z0 + (j - 1) * cell);
+  // The finest level stands on the very points of its four tiles, which are kept: they are worked out once, not twice
+  const tiles = level ? null : [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => tileHeights(a * 2 + i, b * 2 + j).slice()), C1 = CELLS + 1;
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const p = i - 1, q = j - 1; if (tiles && p >= 0 && q >= 0 && p <= n && q <= n) { const u = p > CELLS ? 1 : 0, v = q > CELLS ? 1 : 0; H[j * G + i] = tiles[v * 2 + u][(q - v * CELLS) * C1 + p - u * CELLS]; } else H[j * G + i] = rawHeight(x0 + p * cell, z0 + q * cell); }
   const count = w * w + w * 4, pos = new Float32Array(count * 3), nor = new Int8Array(count * 4), tint = new Uint8Array(count * 4), splat = new Uint8Array(count * 4), mix = new Uint8Array(count * 4); let lo = 1e9, hi = -1e9;
   const inPlate = new Uint8Array(w * w);
   for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) {
     const k = j * w + i, g = (j + 1) * G + i + 1, x = x0 + i * cell, z = z0 + j * cell; let y = H[g]; const nx = H[g - 1] - H[g + 1], nz = H[g - G] - H[g + G], l = Math.hypot(nx, cell * 2, nz), ny = (cell * 2) / l;
     if (plateAt(x, z)) { inPlate[k] = 1; if (level) y = -0.7; } lo = Math.min(lo, y); hi = Math.max(hi, y); pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z; nor[k * 4] = (nx / l) * 127; nor[k * 4 + 1] = ny * 127; nor[k * 4 + 2] = (nz / l) * 127;
-    const s = soil(x, z, y, ny); if (level) { const f = forest(x, z, y), r = roadNear(x, z); s.tint[0] *= 1 - f * 0.42; s.tint[1] *= 1 - f * 0.28; s.tint[2] *= 1 - f * 0.5; if (r && r.d < cell * 0.5) for (let c = 0; c < 3; c++) s.tint[c] *= 0.8; }
+    const f = forest(x, z, y), s = soil(x, z, y, ny, f); if (level) { const r = roadNear(x, z); s.tint[0] *= 1 - f * 0.42; s.tint[1] *= 1 - f * 0.28; s.tint[2] *= 1 - f * 0.5; if (r && r.d < cell * 0.5) for (let c = 0; c < 3; c++) s.tint[c] *= 0.8; }
     tint.set([B(s.tint[0] * 127), B(s.tint[1] * 127), B(s.tint[2] * 127), 255], k * 4); splat.set([B(s.sand * 255), B(s.rock * 255), B(s.grass * 255), B(s.soil * 255)], k * 4); mix.set([B(s.litter * 255), B(s.snow * 255), B(s.grey * 255), 0], k * 4);
   }
   // A hanging edge hides the seam between two levels of detail
@@ -32,7 +34,6 @@ export function bakeNode(level: number, a: number, b: number): NodeData {
   let v = w * w; const index = new Uint32Array(n * n * 6 + n * 24); let q = 0;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * w + i; if (inPlate[k] + inPlate[k + 1] + inPlate[k + w] + inPlate[k + w + 1] < 4) index.set([k, k + w, k + 1, k + 1, k + w, k + w + 1], q); q += 6; }
   edge.forEach((e, side) => { for (let i = 0; i < w; i++) { const k = e[i], m = v + i; pos.set([pos[k * 3], pos[k * 3 + 1] - cell * 0.9, pos[k * 3 + 2]], m * 3); for (const A of [nor, tint, splat, mix]) A.set(A.subarray(k * 4, k * 4 + 4) as never, m * 4); if (i < n) { const o = e[i + 1]; if (!(inPlate[k] && inPlate[o])) /* under a city it would stand as a wall inside every crater */ index.set(side === 0 || side === 3 ? [k, o, m, o, m + 1, m] : [k, m, o, o, m, m + 1], q); q += 6; } } v += w; });
-  const tiles = level ? null : [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => tileHeights(a * 2 + i, b * 2 + j).slice());
   return { pos, nor, tint, splat, mix, index, lo, hi, tiles };
 }
 
@@ -119,6 +120,6 @@ export function bakeRoad(id: number): RoadData {
   return { mesh: m.arrays(), at: Float32Array.from(at) };
 }
 
-export const JOBS = { node: bakeNode, sector: bakeSector, site: bakeSite, far: bakeFar, verges: bakeVerges, tile: bakeTile, wood: bakeWood, road: bakeRoad };
+export const JOBS = { node: bakeNode, sector: bakeSector, site: bakeSite, far: bakeFar, verges: bakeVerges, tile: bakeTile, wood: bakeWood, road: bakeRoad, /** Heights alone, where a place is needed before its picture. */ rise: (a: number, b: number) => tileHeights(a, b).slice() };
 export type Job = keyof typeof JOBS;
 void coast;

@@ -10,7 +10,7 @@ export class Lane {
   /** dt: seconds this frame counts for. Returns whether the step changed. */
   feed(dt: number, late: boolean, easy: boolean) {
     const was = this.step; this.since += dt; if (this.since > 30) this.wait = 3;
-    this.late = late ? this.late + dt : Math.max(0, this.late - dt * 0.5); this.calm = late ? Math.max(0, this.calm - dt * 4) : easy ? this.calm + dt : this.calm;
+    this.late = late ? this.late + dt : Math.max(0, this.late - dt * 0.5); this.calm = late ? Math.max(0, this.calm - dt * 1.5) : easy ? this.calm + dt : this.calm;
     if (this.late > 0.6) { this.late = this.calm = 0; if (this.step < this.most) { if (this.since < 4) this.wait = Math.min(24, this.wait * 2); this.step++; } } // taken back too early: wait longer next time
     else if (this.calm > this.wait && this.step) { this.calm = this.late = 0; this.since = 0; this.step--; }
     return this.step !== was;

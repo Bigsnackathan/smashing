@@ -138,6 +138,8 @@ export class Game {
   }
   /** Fast travel: arrive standing, with nothing chasing you. */
   travel(p: Vector3) { const q = this.streetSpot(p.x + 21, p.z); this.response.calm(); this.player.teleport(q.x, q.y + 0.3, q.z); this.world.arrive(); this.faceOpen(p); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
+  /** The same, but the place is made ready first while you still stand where you are, so that the picture never stops. */
+  depart(p: Vector3) { p = p.clone(); const q = this.streetSpot(p.x + 21, p.z); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 0.5 }); this.world.prepare(q, () => this.travel(p)); }
   safeSpot(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.1); }
   /** Nearest place to climb out of the water. */
   shore(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.2); }
