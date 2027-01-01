@@ -321,6 +321,11 @@ export class StructuralDamageSystem {
   }
   private fold = Array.from({ length: 6 }, () => V()); private e0 = V(); private e1 = V(); private e2 = V(); private e3 = V(); private e4 = V(); private e5 = V(); private e6 = V(); private e7 = V(); private e8 = V(); private e9 = V();
   /** One bay gives up. It breaks at the fold, and both halves go on moving the way the fold was opening. */
+  /** A section on its way down comes onto someone as strong as it is heavy: it breaks round him instead of pushing him along. False once it lies still. */
+  yields(b: Block, p: Vector3) {
+    if (b.parts || b.flat || b.still > 0.3 || b.hi <= b.lo) return false; const { bays } = b.floors[b.lo] ?? { bays: [] }; this.pose(b); const lv = b.body.linvel(), y = b.lo * b.s.spec.fh - b.h / 2;
+    for (const w of bays) if (!w.gone && !w.p.shards) { const c = this.at(w.o.x + (w.p.u.x * w.p.w) / 2, y, w.o.z + (w.p.u.z * w.p.w) / 2); if (Math.hypot(c.x - p.x, c.z - p.z) < w.p.w * 0.8 && c.y - p.y < 6) { this.burst(b, w, { x: lv.x, y: lv.y, z: lv.z }); break; } } return true;
+  }
   private burst(b: Block, y: Bay, lv: { x: number; y: number; z: number }) {
     y.gone = true; const { g } = this, { p } = y, sp = b.s.spec, fh = sp.fh, st = b.floors[b.lo], head = (b.lo + 1) * fh - b.h / 2, k = this.gap(b, y.o.x + (p.u.x * p.w) / 2, y.o.z + (p.u.z * p.w) / 2), out = 0.5 * fh * Math.sqrt(1 - k * k) * y.out, speed = Math.abs(lv.y), hi = g.perf.tier > 0, mat = sp.material === 'glass' ? 'concrete' : sp.material, N = p.n.clone().applyQuaternion(this.bq);
     if (st) st.sides[y.side] *= 1 - 0.8 / Math.max(1, b.s.bays(y.side)); const push = (1.1 + speed * 0.34) * y.out, lay = p.layer;

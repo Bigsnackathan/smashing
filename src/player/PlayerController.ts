@@ -2,7 +2,7 @@ import { Euler, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { RAPIER, GROUPS, G, query, type Body, type Collider } from '../physics/PhysicsSystem';
 import { UP, V, damp } from '../core/util';
-import { Walk, Knees, Rise, weight } from './Walk';
+import { Walk, Knees, Rise, weight, Shove } from './Walk';
 import { HandTrack, Lean } from './Tracking';
 import { SEA, WRAP } from '../world/Atlas';
 
@@ -43,7 +43,7 @@ export class PlayerController {
   warps = 0;
   /** Smooth artificial turning of this frame, in radians per second. */
   turnRate = 0;
-  private lean = new Lean(); private gait = new Walk(); private knees = new Knees(); private rise = new Rise(); private tracks = [new HandTrack(), new HandTrack()]; private wasVr = false; private follow = { x: 0, z: 0 }; private heading = 0;
+  private lean = new Lean(); private gait = new Walk(); private knees = new Knees(); private rise = new Rise(); private shove = new Shove(); private pushed = { x: 0, z: 0 }; private tracks = [new HandTrack(), new HandTrack()]; private wasVr = false; private follow = { x: 0, z: 0 }; private heading = 0;
 
   constructor(private g: Game) {}
 
@@ -80,7 +80,7 @@ export class PlayerController {
   /** What he carries comes along, and nothing he was hanging from does. */
   teleport(x: number, y: number, z: number) {
     this.g.combat?.hush(); const by = V(x, y, z).sub(this.pos);
-    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null; this.warps++; this.lean.clear(); this.knees.clear(); this.rise.clear(); this.sunk = this.jam = 0; this.airTime = 0; this.place();
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null; this.warps++; this.lean.clear(); this.knees.clear(); this.rise.clear(); this.shove.clear(); this.sunk = this.jam = 0; this.airTime = 0; this.place();
     this.bring(by);
   }
   /** Hands and whatever they hold make the same jump as the body. */
@@ -192,7 +192,8 @@ export class PlayerController {
     this.tmp.set(this.headLocal.x, 0, this.headLocal.z).multiplyScalar(S).applyQuaternion(this.yq);
     if (was && this.grounded && !own) lifted += Math.max(0, got.y - 0.3 * S - Math.hypot(got.x, got.z) * 1.2); // a step up broken ground, higher than knees can take and steeper than any slope he runs up
     const same = this.warps === w0, knee = vr ? this.knees.update(this.pos.y - y0 - lifted, was && this.grounded && !own && same, 0.3 * S, raw) + this.rise.update(same ? lifted : 0, s.height * 0.5, S, raw) : 0;
-    rig.position.set(this.pos.x + this.lean.x - this.tmp.x, this.pos.y + s.lift * S + knee, this.pos.z + this.lean.z - this.tmp.z);
+    if (vr && same) this.shove.update(this.pushed.x, this.pushed.z, 0.9 * S, S, raw); else this.shove.clear();
+    rig.position.set(this.pos.x + this.lean.x + this.shove.x - this.tmp.x, this.pos.y + s.lift * S + knee, this.pos.z + this.lean.z + this.shove.z - this.tmp.z);
     if (!vr) {
       this.g.desktop.quat(cam.quaternion);
       cam.position.set(0, 1.585, 0);
@@ -252,15 +253,15 @@ export class PlayerController {
   private free(solid: number, raw: number, blocked: boolean) {
     const { world, owners } = this.g.phys, list = this.inside, up = blocked || this.jam >= 1 ? 0.08 : 0, at = this.tmp.set(this.pos.x, this.pos.y + this.capsH / 2 + up, this.pos.z); list.length = 0;
     world.intersectionsWithShape(at, NOTURN, this.col.shape, (c) => { list.push(c); return true; }, undefined, query(solid), this.col); at.y -= up; // a car lying on his head only touches it, and still holds him down
-    let wedged = false; this.away.set(0, 0, 0);
+    let wedged = false; this.away.set(0, 0, 0); this.pushed.x = this.pushed.z = 0;
     for (const c of list) {
       if (this.g.interact.isHeld(c)) continue; const o = owners.get(c.handle), k = c.contactShape(this.col.shape, at, NOTURN, up); if (!k) continue; if (k.distance > -0.02) { if (o?.type === 'prop' && k.normal1.y < -0.3) wedged = true; continue; }
-      const n = k.normal1, d = -k.distance; wedged = true; if ((o?.type === 'ground' && o.ref === null) || (o?.type === 'prop' && this.jam >= 1)) continue; // the ground itself is looked after by surface()
+      const n = k.normal1, d = -k.distance; if (o?.type === 'block' && this.g.scaling.power >= 1 && this.g.structural.yields(o.ref, this.pos)) continue; wedged = true; if ((o?.type === 'ground' && o.ref === null) || (o?.type === 'prop' && this.jam >= 1)) continue; // the ground itself is looked after by surface()
       if (n.y < -0.3) { const l = Math.hypot(n.x, n.z); if (l > 0.05) { this.away.x += (n.x / l) * d; this.away.z += (n.z / l) * d; } else if (d > 0.25) { const m = c.translation(), x = at.x - m.x, z = at.z - m.z, q = Math.hypot(x, z) || 1; this.away.x += (x / q) * d; this.away.z += (z / q) * d; } continue; } // something overhead only ever pushes sideways, never into the road
       this.away.x += n.x * d; this.away.y += n.y * d; this.away.z += n.z * d;
     }
     this.jam = wedged && blocked ? this.jam + raw : this.jam >= 1 && wedged ? this.jam : 0; // pinned under a wreck: after a second he works his way out from under it
-    const l = this.away.length(); if (l < 0.03) return; this.away.multiplyScalar(Math.min(l, 0.05 + 7 * raw) / l); this.pos.add(this.away); // quick, but seen as a shove and not as a jump
+    const l = this.away.length(); if (l < 0.03) return; this.away.multiplyScalar(Math.min(l, 0.05 + 7 * raw) / l); this.pos.add(this.away); this.pushed.x = this.away.x; this.pushed.z = this.away.z; // quick, but seen as a shove and not as a jump
   }
   /** The ground can rise under him or a tile can come late. Whatever happened, he comes back up at once. */
   private surface(raw: number) {

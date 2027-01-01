@@ -31,7 +31,7 @@ export class Giant {
   /** thighs, shins, upper arms, forearms (left first), head, and then the plates. */
   readonly parts: Prop[] = []; act: Act = 'rise'; private at = 0;
   private hip: Vector3; private vel = V(); private lean = 0.15; private roll = 0; private tips: Tip[] = []; private mark = V(); private done = 0; stagger = 0; private total = 0; private next = 0; private twist = 0;
-  private lost = Array<boolean>(9).fill(false); private hand = 1; private load: Prop | null = null; private want: Prop | null = null; private since = 0; private climbs = 6;
+  private lost = Array<boolean>(9).fill(false); private hand = 1; private load: Prop | null = null; private want: Prop | null = null; private since = 0; private climbs = 6; /** Throws since it last came close, and for how long it has been coming. */ private lobs = 0; private stride = 0;
   /** The wall it is on: the building, the way out of it, and the spot on it. */
   private wall: { s: Structure; n: Vector3; u: Vector3; o: Vector3 } | null = null; private roofY = 0;
   private look = new Quaternion(); private Q = new Quaternion();
@@ -53,7 +53,7 @@ export class Giant {
   get whole() { return this.legs + this.arms > 0; }
   /** High on a wall or a roof. */
   get up() { return this.act === 'climb' || this.act === 'top' || this.act === 'perch'; }
-  private go(a: Act) { this.act = a; this.at = 0; this.done = 0; }
+  private go(a: Act) { if (a === 'throw') this.lobs++; this.act = a; this.at = 0; this.done = 0; }
   private toast(text: string, sub?: string) { this.g.bus.emit('toast', { text, sub }); }
 
   /** Things that hang on something that has gone fall with it. */
@@ -120,8 +120,10 @@ export class Giant {
     const { g } = this, { player: p } = g, any = this.arms > 0, roll = Math.random(); this.hand = this.arm(1) && (!this.arm(0) || Math.random() < 0.5) ? 1 : 0; this.climbs--;
     // He is up on a building, or it has been a while: up it goes
     if (this.legs === 2 && this.arms === 2 && (this.climbs <= 0 || (dy > 8 && this.climbs < 4))) { this.climbs = 5; if (this.tower(dy > 8 ? p.pos : this.hip)) { this.go('goto'); return; } }
+    if (d < 12.5) this.lobs = 0;
     if (d < 6.5 && this.legs === 2 && roll < 0.35 && dy < 5) this.go('stomp'); else if (d < 12.5 && dy < 9 && any) this.go(roll < 0.6 ? 'slam' : 'sweep');
-    else if (any && d < 95) { let best: Prop | null = null, b = 1e9; for (const q of g.props.near(this.hip, 24)) if (q.type.vehicle && !q.held && !q.anchored && q.type.mass > 700 && q.type.mass < 12000 && q.name !== 'helicopter' && !g.military.units.some((u) => u.body === q) && q.pos.y - floor < 4) { const l = q.pos.distanceTo(this.hip) + (q.pos.distanceTo(p.pos) < 6 ? 30 : 0); if (l < b) { b = l; best = q; } } this.want = best; this.go(best ? 'fetch' : 'throw'); }
+    else if (this.lobs >= 2 && (this.stride += 0.5) < 9) this.u.cool = 0.5; // enough thrown: with cars all around it used to stand off for ever. Now it comes for him, and only picks up the next one if it cannot get there
+    else if (any && d < 95) { if (this.stride) this.lobs = this.stride = 0; this.lobs += 0.34; let best: Prop | null = null, b = 1e9; for (const q of g.props.near(this.hip, 24)) if (q.type.vehicle && !q.held && !q.anchored && q.type.mass > 700 && q.type.mass < 12000 && q.name !== 'helicopter' && !g.military.units.some((u) => u.body === q) && q.pos.y - floor < 4) { const l = q.pos.distanceTo(this.hip) + (q.pos.distanceTo(p.pos) < 6 ? 30 : 0); if (l < b) { b = l; best = q; } } this.want = best; this.go(best ? 'fetch' : 'throw'); }
     else this.u.cool = 0.5;
   }
   /** Picks a building that is worth climbing and will hold. */

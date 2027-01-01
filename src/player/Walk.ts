@@ -56,3 +56,13 @@ export class Rise {
   }
   clear() { this.off = this.v = 0; }
 }
+
+/** Something huge pushes him aside. The body goes at once, the view follows: it gathers speed, moves at the pace of a step and eases out. */
+export class Shove {
+  x = 0; z = 0; private v = 0;
+  update(px: number, pz: number, limit: number, scale: number, dt: number) {
+    this.x -= px; this.z -= pz; const l = Math.hypot(this.x, this.z); if (l < 1e-3) { this.clear(); return; }
+    this.v += (Math.min(1.2 * scale, l * 2.5 + 0.04) - this.v) * damp(5, dt); const k = Math.max(0, Math.min(limit, l - this.v * dt)) / l; this.x *= k; this.z *= k;
+  }
+  clear() { this.x = this.z = this.v = 0; }
+}

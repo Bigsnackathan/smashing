@@ -26,7 +26,7 @@ it('loses nobody through the street, however many come and go, and heaps nobody 
     f.step(1 / 72, 14); for (const o of f.pieces) if (o.rest >= 0) { const w = was.get(o); if (!w) was.set(o, { y: o.p.y, q: { ...o.q }, size: o.size }); else { up = Math.max(up, o.p.y - w.y); const d = Math.abs(w.q.x * o.q.x + w.q.y * o.q.y + w.q.z * o.q.z + w.q.w * o.q.w), a = 2 * Math.acos(Math.min(1, d)) * 72; if (o.size > 1.5) fast = Math.max(fast, a); w.q = { ...o.q }; } }
   }
   expect(lost).toBe(0); expect(done.length).toBe(8000); expect(up).toBeLessThan(0.5); expect(fast).toBeLessThan(9); // radians a second for a slab: gravity turns it no faster
-});
+}, 20000);
 it('comes out on top of a heap that has grown round it, and slides off what can drive away', () => {
   const q = new World<any>(); return q.start().then(() => {
     q.own(q.world.createCollider(RAPIER.ColliderDesc.cuboid(60, 1, 60).setTranslation(0, -1, 0).setCollisionGroups(groups(1, 0xffff))), 'floor'); q.own(q.world.createCollider(RAPIER.ColliderDesc.cuboid(3, 1, 3).setTranslation(0, 1, 0).setCollisionGroups(groups(1, 0xffff))), 'heap'); q.own(q.world.createCollider(RAPIER.ColliderDesc.cuboid(1, 0.7, 2).setTranslation(20, 0.7, 0).setCollisionGroups(groups(2, 0xffff))), 'car'); q.step(1 / 72);

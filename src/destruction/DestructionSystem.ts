@@ -392,6 +392,7 @@ export class DestructionSystem {
   private ride() { for (let i = this.riding.length - 1; i >= 0; i--) { const { o, up } = this.riding[i]; o.p.y = Math.max(o.p.y, this.g.ground.heightAt(o.p.x, o.p.z) + up); this.g.shards.setBody(o.ref.slot, o.p, o.q); if (!this.grows(o.p)) { this.riding.splice(i, 1); this.rest(o); } } }
   private grows(p: { x: number; y: number; z: number }) { return this.g.ground.rising.some((m) => Math.hypot(m.x - p.x, m.z - p.z) < m.r * 1.15 && p.y < m.y + m.h + 1); }
   private rest(o: LoosePiece<LooseRef>) {
+    if (!o.ref.slot && this.grows(o.p)) { this.g.shards.free(o.ref.range); return; } // nothing to lift it by, and the heap would bury it
     if (o.ref.slot && this.grows(o.p)) { this.riding.push({ o, up: o.half * 0.5 }); return; }
     const own = o.on?.type, low = this.g.ground.heightAt(o.p.x, o.p.z);
     if (own !== 'structure' && own !== 'landmark' && o.p.y < low + o.half * 0.4 && low - o.p.y < 7) o.p.y = low + o.half * 0.5; // never under the street
@@ -458,7 +459,7 @@ export class DestructionSystem {
   private resting(d: Debris) { return !!this.g.phys.ray(d.body.translation(), DOWN, d.size * 0.6 + 0.35, 5, d.body); } // on the ground or on other rubble; a car or a falling section it lies on moves away
   /** A resting piece becomes part of the static world: same look, no simulation cost. */
   private settle(i: number) {
-    const d = this.debris[i], t = d.body.translation(), r = d.body.rotation();
+    const d = this.debris[i], t = d.body.translation(), r = d.body.rotation(); if (this.grows(t)) { this.lighten(i); return; } // it rides up with the heap instead of being buried by it
     if (t.y > this.g.ground.heightAt(t.x, t.z) + 0.6 + d.size * 0.4 && !this.held(t, d.size)) { // it lay on other pieces that are gone now
       const o = this.loose.add(t, V(0, -0.5, 0), V(1, 0, 1), d.p.n, d.p.t / 2, d.area, { range: d.range, slot: d.slot }); Object.assign(o.q, r); this.g.phys.removeBody(d.body); this.debris.splice(i, 1); return;
     }
