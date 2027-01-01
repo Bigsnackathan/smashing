@@ -31,7 +31,7 @@ export class CombatSystem {
 
   constructor(private g: Game) {
     const lo = g.perf.tier === 0;
-    this.crowd = new HumanoidRenderer(g.perf.people + 30, lo ? 5 : 9, lo ? 9 : 15, !lo); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 4 : 8;
+    this.crowd = new HumanoidRenderer(g.perf.people + 30, lo ? 5 : 9, lo ? 9 : 15, !lo); this.maxEnemies = lo ? 8 : 13; g.ragdolls.max = lo ? 8 : 10;
     const lg = new BufferGeometry(); lg.setAttribute('position', new Float32BufferAttribute(new Float32Array(240), 3)); lg.setDrawRange(0, 0);
     this.lines = new LineSegments(lg, new LineBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false })); this.lines.frustumCulled = false;
     g.render.scene.add(...this.crowd.meshes, this.lines); this.gear = new Gear(g.render.scene, (p) => { const h = g.phys.ray({ x: p.x, y: p.y + 0.3, z: p.z }, { x: 0, y: -1, z: 0 }, 2, G.STATIC), low = g.ground.heightAt(p.x, p.z); return h ? Math.max(low, p.y + 0.3 - h.t) : low; }, 9.81);
@@ -181,7 +181,7 @@ export class CombatSystem {
     if (c) this.g.bus.emit('awe', { p: at.clone(), n: c, strength: Math.min(1, k) });
   }
   /** Freezes the body that was struck for a moment, and nothing else. The hands and the view never wait. */
-  pause(n: Npc, t: number) { if (n.ragdoll || !n.down) n.r.hold = Math.max(n.r.hold, Math.min(0.14, t)); }
+  pause(n: Npc, t: number) { if (!n.down) n.r.hold = Math.max(n.r.hold, Math.min(0.14, t)); }
   /** A blow that throws the hero back. In a headset only the player moves the view, so there it arrives in the hands. */
   shove(v: Vector3) { this.g.player.knock(v); }
   /** Both fists held up in front of the face: blows glance off, and one caught early throws the attacker back. */
@@ -236,8 +236,9 @@ export class CombatSystem {
     else if (n.r.reel > 0 && n.r.drop && !n.ragdoll && eff < 9) n.r.drop.add(vel);
     else if (eff > 1.8 || ko || n.ragdoll) {
       n.r.reel = 0; n.r.drop = null;
-      if (blow && blow.hold > 0) { const L = n.r.launch, spin = clamp(blow.side * eff * 0.8, -14, 14); if (L) { L.vel.addScaledVector(vel, 0.6); L.spin = clamp(L.spin + spin, -16, 16); } else n.r.launch = { vel, at: at.clone(), spin }; n.r.hold = Math.min(0.14, Math.max(n.r.hold, blow.hold)); if (!n.down) n.go('stagger'); }
-      else { n.r.launch = null; n.r.hold = 0; this.knock(n, vel, at); }
+      // Only someone on his feet takes the blow standing. Whoever is limp already flies on: what hits him adds to the way he was going
+      if (blow && blow.hold > 0 && !n.ragdoll) { const L = n.r.launch, spin = clamp(blow.side * eff * 0.8, -14, 14); if (L) { L.vel.addScaledVector(vel, 0.6); L.spin = clamp(L.spin + spin, -16, 16); } else n.r.launch = { vel, at: at.clone(), spin }; n.r.hold = Math.min(0.14, Math.max(n.r.hold, blow.hold)); if (!n.down) n.go('stagger'); }
+      else { n.r.launch = null; n.r.hold = 0; this.knock(n, vel, at); if (blow && n.ragdoll && Math.abs(blow.side * eff) > 1.3) n.ragdoll.spin(clamp(blow.side * eff * 0.8, -14, 14)); }
     } else { if (n.state !== 'leap') n.go(n.hostile ? 'stagger' : 'flee'); n.vel.addScaledVector(dir, eff); if (blow) n.r.hold = Math.max(n.r.hold, blow.hold * 0.7); }
     if (fresh) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); this.g.transform.addRage(0.05); if (n.kind === 'brute' || this.combo > 6) for (const q of this.npcs) if ((q.kind === 'thug' || q.kind === 'runner') && !q.down && q.pos.distanceTo(n.pos) < 18 && Math.random() < 0.35) q.go('flee'); } // seeing their best man fall is enough for some
   }
@@ -245,7 +246,9 @@ export class CombatSystem {
   private release(n: Npc) {
     const L = n.r.launch; n.r.launch = null; n.r.hold = 0; if (!L) return; this.knock(n, L.vel, L.at); if (n.ragdoll && Math.abs(L.spin) > 1) n.ragdoll.spin(L.spin);
   }
-  knock(n: Npc, vel: Vector3, at?: Vector3) { if (n.puppet && !this.g.coop.folk.claim(n)) return; if (n.ice > 0) this.g.powers.ices.free(n, vel.clone().normalize()); n.met = null; n.rush.set(0, 0, 0); if (!n.down) this.gear.drop(n, vel); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
+  /** must: whatever it costs, he goes limp now. Without it, and with too many limp already, he reels and goes down when there is room. */
+  knock(n: Npc, vel: Vector3, at?: Vector3, must = false) { if (n.puppet && !this.g.coop.folk.claim(n)) return; if (!must && !this.g.ragdolls.room(n)) { if (n.state !== 'stagger') n.go('stagger'); n.r.launch = null; n.r.reel = Math.max(n.r.reel, 0.03 + Math.random() * 0.1); if (!n.r.drop || n.r.drop.length() < vel.length()) n.r.drop = vel.clone(); n.r.wait = true; return; }
+    n.r.wait = false; n.r.reel = 0; n.r.drop = null; if (n.ice > 0) this.g.powers.ices.free(n, vel.clone().normalize()); n.met = null; n.rush.set(0, 0, 0); if (!n.down) this.gear.drop(n, vel); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
   blast(c: Vector3, r: number, dv: number) {
     for (const n of this.npcs) { const d = n.pos.clone().setY(n.pos.y + 0.9).sub(c), l = d.length(); if (l > r) continue; d.divideScalar(l || 1); d.y = Math.max(0.3, d.y); this.struck(n, d.normalize(), dv * (1 - l / r) + 1, c, true); }
   }
@@ -255,7 +258,7 @@ export class CombatSystem {
     for (const n of this.npcs) { const d = n.pos.distanceTo(p); if (d > r || n.down) continue; if (n.hostile) { if (n.state === 'idle' || n.state === 'walk') n.aware = 1; } else { if (n.state !== 'flee' && Math.random() < 0.3) this.g.bus.emit('scream', { p: n.pos.clone() }); n.go('flee'); n.fear = 5 + Math.random() * 5; n.target.copy(p); } }
   }
   rouse(n: Npc) { for (const o of this.npcs) if (o.hostile && o !== n && o.pos.distanceTo(n.pos) < 16) o.aware = 1; }
-  seize(n: Npc): any { this.knock(n, V(0, 0.5, 0)); n.aware = 1; const b = n.ragdoll?.bodies[1] ?? null; if (b) for (const x of n.ragdoll!.bodies) for (let k = 0; k < x.numColliders(); k++) x.collider(k).setCollisionGroups(GROUPS.held); return b; }
+  seize(n: Npc): any { this.knock(n, V(0, 0.5, 0), undefined, true); n.aware = 1; const b = n.ragdoll?.bodies[1] ?? null; if (b) for (const x of n.ragdoll!.bodies) for (let k = 0; k < x.numColliders(); k++) x.collider(k).setCollisionGroups(GROUPS.held); return b; }
   thrown(n: Npc, v: Vector3) { if (!n.ragdoll) return; n.thrown = true; n.byPlayer = true; for (const b of n.ragdoll.bodies) { b.setLinvel(v, true); for (let k = 0; k < b.numColliders(); k++) b.collider(k).setCollisionGroups(GROUPS.ragdoll); } }
   beginGetup(n: Npc) {
     n.r.clear(); n.flinch.set(0, 0, 0); n.sink = 0; n.from = newPose(); n.pose.p.forEach((p, i) => { n.from!.p[i].copy(p); n.from!.q[i].copy(n.pose.q[i]); });
@@ -284,7 +287,7 @@ export class CombatSystem {
   private crash(n: Npc, b: Owner, v: Vector3, sp: number) {
     const r = n.ragdoll!; r.numb = 0.15; n.rush.set(0, 0, 0); const go = v.clone(), dir = go.clone().normalize();
     this.g.bus.emit('debrisHit', { p: n.pose.p[1].clone(), energy: 60 * sp * sp, material: 'flesh' });
-    if (n.hostile && n.byPlayer) { n.hp -= sp * 1.6; if (n.hp <= 0 && !n.ko) { n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); } }
+    if (n.hostile && n.byPlayer) { n.hp -= sp * 1.6; if (n.hp <= 0) this.beaten(n); }
     if (b.type === 'structure' || b.type === 'landmark') this.splat(n, go, dir, sp, b.type === 'structure' ? b.ref.spec.material : b.ref.mat);
     else if (b.type === 'prop') { const q = b.ref as Prop; if (sp > 7 && !q.held) { this.g.props.hit(q, n.pose.p[1].clone().addScaledVector(dir, 0.3), dir, 75 * n.scale ** 3 * sp * sp, n.byPlayer); if (q.type.mass > 150) this.g.bus.emit('splat', { p: n.pose.p[1].clone(), dir, strength: clamp(sp / 20, 0.3, 1.5), speed: sp, material: q.type.mat, through: false }); } }
     else if (b.type === 'npc' && b.ref !== n) { this.struck(b.ref, dir.clone().setY(Math.max(dir.y, 0.15)).normalize(), sp * 0.7 * n.scale, n.pose.p[1].clone(), n.byPlayer); this.g.bus.emit('splat', { p: n.pose.p[1].clone(), dir, strength: clamp(sp / 20, 0.3, 1.5), speed: sp, material: 'flesh', through: false }); }
@@ -334,20 +337,24 @@ export class CombatSystem {
       }
       if (n.r.reel > 0 && !n.down) { // out on his feet
         n.t += dt; n.r.reel -= dt; n.vel.multiplyScalar(Math.exp(-3 * dt)); if (n.r.drop) this.g.ai.move(n, n.r.drop.clone().setY(0).normalize(), 1.1, n.yaw, dt); poseNpc(n, dt); n.r.apply(n, dt);
-        if (n.r.reel <= 0) { const v = n.r.drop; n.r.drop = null; if (v) this.knock(n, v.setY(0).setLength(clamp(v.length(), 1.6, 3.2)), n.pose.p[2].clone()); } this.bodyOf(n, d); continue;
+        if (n.r.reel <= 0) { const v = n.r.drop; n.r.drop = null; if (v) this.knock(n, n.r.wait ? v.clampLength(0, 30) : v.setY(0).setLength(clamp(v.length(), 1.6, 3.2)), n.pose.p[2].clone()); } this.bodyOf(n, d); continue;
       }
       if (n.state === 'ragdoll') {
         n.t += dt; const held = this.g.interact.held(0)?.ref === n || this.g.interact.held(1)?.ref === n;
         const r = n.ragdoll;
         if (r && !held) this.ahead(n, dt);
-        if (r && !held && n.hostile && n.hp <= 0 && (r.standing || n.t > 7)) { n.thrown = false; n.go('ko'); } // the beaten stay beaten, however they came to lie
-        else if (r && !held) { if (r.standing || n.t > 12) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
-        if (!n.ragdoll && (n.state as string) === 'ragdoll') { if (n.hostile && n.hp <= 0) n.go('ko'); else this.beginGetup(n); } // its body was needed elsewhere: the beaten stay beaten
-      } else if (n.state === 'ko') { n.t += dt; if (!n.ragdoll && n.t < 5) this.sag(n, dt); if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
+        if (r && !held && n.hostile && r.stuck > 6 && n.hp > 0) { n.hp = 0; this.beaten(n); } // nobody fights on from under a car
+        const calm = !!r && r.onFloor && r.vel.x ** 2 + r.vel.y ** 2 + r.vel.z ** 2 < 2;
+        if (r && !held && n.hostile && n.hp <= 0 && (r.standing || (n.t > 7 && calm))) { n.thrown = false; n.go('ko'); } // the beaten stay beaten, however they came to lie
+        else if (r && !held) { if (r.standing || (n.t > 12 && calm && !r.pinned)) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && !r.pinned && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
+        if (!n.ragdoll && (n.state as string) === 'ragdoll') ragdolls.start(n, V()); // nobody hangs in the air without a body
+      } else if (n.state === 'ko') { n.t += dt; if (n.ragdoll && n.t > 5 && n.ragdoll.age < 25 && !n.ragdoll.pinned && n.ragdoll.rest < 0.3) n.t = 5; // still on the move
+        if (!n.ragdoll && n.t < 4.5 && (Math.floor(n.t * 3) !== Math.floor((n.t - dt) * 3)) && !this.lies(n)) ragdolls.start(n, V()); // the ground he lay on is gone
+        if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
       else if (n.state === 'getup') {
         n.t += dt; 
 poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
-        if (n.t > n.blend) { n.from = null; this.gear.take(n); if (n.hostile) { n.go('chase'); n.cool = 1; n.dazed = n.hp < KINDS[n.kind].hp * 0.6 ? 1.6 : 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
+        if (n.t > n.blend) { this.gear.take(n); if (n.hostile) { n.go('chase'); n.cool = 1; n.dazed = n.hp < KINDS[n.kind].hp * 0.6 ? 1.6 : 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
       } else { if (n.hostile) this.g.coop.asPrey(n.pos, () => this.g.ai.update(n, dt)); else this.g.people.think(n, dt, d); poseNpc(n, dt); n.r.apply(n, dt); }
       this.bodyOf(n, d);
       if (n.gone || (n.hostile && d > 240 && n.kind !== 'rival' && !(this.g.coop.on && n.pos.distanceTo(this.g.coop.friend.pos) < 240))) { n.gone = true; this.dismiss(n); }
@@ -366,11 +373,9 @@ poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
     this.crowd.end(); this.gear.update(dt, this.order);
   }
   private dismiss(n: Npc) { this.g.ragdolls.stop(n); if (n.body) { this.g.phys.removeBody(n.body); n.body = null; } this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
-  /** Someone knocked out whose body had to be given up in mid air still comes down. */
-  private sag(n: Npc, dt: number) {
-    const y = this.g.ground.heightAt(n.pose.p[0].x, n.pose.p[0].z); let low = 9; for (const p of n.pose.p) low = Math.min(low, p.y - y); if (low < 0.14) { for (let i = 0; i < n.pose.p.length; i++) { const p = n.pose.p[i], top = y + 0.16; if (p.y > top) p.y += (top - p.y) * Math.min(1, dt * 5); } return; }
-    n.vy = Math.max(-12, Math.min(0, n.vy) - 14 * dt); const f = Math.max(-low + 0.13, n.vy * dt); for (const p of n.pose.p) p.y += f;
-  }
+  /** Something solid is under at least part of someone who lies there without a body of his own. */
+  private lies(n: Npc) { const { phys, ground } = this.g; return n.pose.p.some((p, i) => (i < 3 || i > 6) && (p.y - ground.heightAt(p.x, p.z) < 0.35 || !!phys.ray({ x: p.x, y: p.y + 0.1, z: p.z }, { x: 0, y: -1, z: 0 }, 0.45, G.STATIC | G.PROP))); }
+  private beaten(n: Npc) { if (n.ko) return; n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); }
   /** Flames eat at whoever is on fire. Civilians beat them out and only get a fright. */
   private scorch(n: Npc, dt: number) {
     n.burn -= dt; if (Math.random() < dt * 14) this.g.fx.flame(n.pose.p[1].clone().add(V((Math.random() - 0.5) * 0.4, Math.random() * 0.5, (Math.random() - 0.5) * 0.4)), 0.5);

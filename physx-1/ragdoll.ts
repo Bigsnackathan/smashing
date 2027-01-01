@@ -60,14 +60,14 @@ export class Ragdoll {
   private m: number[] = []; private I: number[] = []; private sub: number[][] = []; private own: JointDef[] = [];
   private goal: Vec[] = []; private bend: number[] = []; private tone: number[] = [];
   private floorY = 0; private balance = 0; private riseT = -1; private wound: Vec | null = null; private woundPart = 1; private pain = 0; private clock = Math.random() * 9; private yaw = 0;
-  /** Where each bone hangs on its parent, in the parent's space. */ private at: Vec[] = []; private look: number[] = []; private groups: number; private slack: { on: boolean; t: number; again: number; open: number }[] = [];
+  /** Where each bone hangs on its parent, in the parent's space. */ private at: Vec[] = []; private look: number[] = []; private slack: { on: boolean; t: number; again: number; open: number }[] = [];
   private steps: { at: Vec; from: Vec; to: Vec; t: number }[] = []; private stepWait = 0; private steady = 0; private holds: (Hold | null)[] = [null, null]; private grabbed = 0; private stepsTaken = 0;
 
   constructor(readonly world: World, readonly plan: BodyPlan, pose: PoseLike, readonly o: RagdollOptions) {
     const s = (this.scale = o.scale ?? 1), W = world.world, v = o.velocity ?? v3(), total = plan.parts.reduce((a, p) => a + p.mass, 0), k = (o.mass ?? total * s * s * s) / total;
     // Small bones hung between heavy ones make a solver jitter, so each bone turns a little more sluggishly than its bare capsule would
     const inertia = (i: number, m: number, l: number, r: number) => m * ((l * l) / 12 + (r * r) / 3) * (i === plan.pelvis ? 6 : i === plan.chest ? 3 : 2.2);
-    this.n = plan.parts.length; this.groups = o.groups; let M = 0; const start = this.join(pose, v);
+    this.n = plan.parts.length; let M = 0; const start = this.join(pose, v);
     plan.parts.forEach((d, i) => {
       const { p, q, v, w } = start[i], l = len(d.end) * s, r = d.r * s, m = d.mass * k, I = inertia(i, m, l, r); M += m;
       const b = W.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q).setLinvel(v.x, v.y, v.z).setAngvel(w).setLinearDamping(0.02).setAngularDamping(0.35).setAdditionalSolverIterations(o.solverIterations ?? 10));
@@ -90,7 +90,7 @@ export class Ragdoll {
   }
   /** The pose it is given, put together so that every bone starts exactly where its parent ends, and moves as one body. */
   private join(pose: PoseLike, v: Vec) {
-    const { plan, o } = this, s = this.scale, out = plan.parts.map((_, i) => ({ p: v3(pose.p[i].x, pose.p[i].y, pose.p[i].z), q: { ...pose.q[i] } as Quat, v: v3(v.x, v.y, v.z), w: o.turning?.[i] ? v3(o.turning[i].x, o.turning[i].y, o.turning[i].z) : v3() })); let mx = 0, my = 0, mz = 0, M = 0;
+    const { plan, o } = this, s = this.scale, out = plan.parts.map((_, i) => ({ p: v3(pose.p[i].x, pose.p[i].y, pose.p[i].z), q: { x: pose.q[i].x, y: pose.q[i].y, z: pose.q[i].z, w: pose.q[i].w } as Quat, v: v3(v.x, v.y, v.z), w: o.turning?.[i] ? v3(o.turning[i].x, o.turning[i].y, o.turning[i].z) : v3() })); let mx = 0, my = 0, mz = 0, M = 0;
     for (const j of plan.joints) { // parents come first in a plan
       const a = plan.parts[j.child].pivot, b = plan.parts[j.parent].pivot, c = out[j.child], p = out[j.parent]; this.at[j.child] = v3((a.x - b.x) * s, (a.y - b.y) * s, (a.z - b.z) * s);
       if (j.kind === 'hinge') { const h = clamp(hinge(p.q, c.q), j.min!, j.max!) / 2; c.q = mul(p.q, { x: Math.sin(h), y: 0, z: 0, w: Math.cos(h) }); }
@@ -149,9 +149,8 @@ export class Ragdoll {
       if (w > 50) { const k = 50 / w, a = this.W[i]; set(a, a.x * k, a.y * k, a.z * k); this.bodies[i].setAngvel(a, true); }
     }
   }
-  /** Which groups this body belongs to and touches from now on, for when it is picked up or let go. */
-  collide(groups: number) { this.groups = groups; this.shells(); }
-  private shells() { const off = new Set<number>(); this.slack.forEach((l, i) => { if (l.on) for (const k of this.sub[i]) off.add(k); }); this.bodies.forEach((b, i) => { const g = off.has(i) ? (this.groups & 0xffff0000) >>> 0 : this.groups; for (let k = 0; k < b.numColliders(); k++) b.collider(k).setCollisionGroups(g); }); }
+  /** Slack limbs touch nothing; the others touch what the hips touch, which a game may change when it picks the body up. */
+  private shells() { const off = new Set<number>(), all = this.bodies[this.plan.pelvis].collider(0).collisionGroups(); this.slack.forEach((l, i) => { if (l.on) for (const k of this.sub[i]) off.add(k); }); this.bodies.forEach((b, i) => { const g = off.has(i) ? (all & 0xffff0000) >>> 0 : all; for (let k = 0; k < b.numColliders(); k++) b.collider(k).setCollisionGroups(g); }); }
   /**
    * A bone that hits the ground at speed is stopped there by the solver's own sweep, after the joints were solved, while the others finish
    * their step. So the body is put together again at once, around the same middle; left to the joints, that gap comes back as spin.
