@@ -13,6 +13,8 @@ interface Held {
   /** Where the hand wanted it in the last frame, and for how long it has been hopelessly far from there. */
   want: Vector3 | null; far: number;
 }
+/** How much of his arm's speed a thing takes along, 1 for a pebble: the arm also has to get the thing itself moving, and a stronger one minds its weight less. */
+export const heft = (mass: number, lift: number) => 1 / Math.sqrt(1 + mass / (1080 * (lift / 2600) ** 0.38));
 /** Something just let go. It passes through the hand and body that threw it until it is clear of them. */
 interface Freed { h: Held; t: number }
 const fresh = (kind: Held['kind'], ref: any, body: Body, mass: number): Held => ({ kind, ref, body, mass, age: 0, local: V(), rot: new Quaternion(), grip: V(), want: null, far: 0 });
@@ -104,9 +106,9 @@ export class ObjectInteractionSystem {
     if (dropped) v = run;
     else if (this.g.vr.active) {
       // The swing of the arm, amplified by strength and limited by mass. Something put down gently stays where it is put.
-      const k = s.throwBoost * clamp(1.25 - h.mass / (s.liftLimit * 1.4), 0.45, 1.2), S = s.rigScale;
+      const k = Math.max(1, s.throwBoost * 1.5 * heft(h.mass, s.liftLimit)), S = s.rigScale;
       v = hv.clone().multiplyScalar(1 + (k - 1) * smooth(0.7 * S, 1.8 * S, sp)).add(run);
-    } else v = p.gaze.clone().multiplyScalar([9, 26, 40][Math.round(s.power)] * clamp(1.2 - h.mass / (s.liftLimit * 1.3), 0.4, 1)).add(V(0, 2.5, 0)).add(run);
+    } else v = p.gaze.clone().multiplyScalar([9.5, 36, 64][Math.round(s.power)] * heft(h.mass, s.liftLimit)).add(V(0, 2.5, 0)).add(run);
     h.body.setLinvel(v.clampLength(0, 75), true);
     if (h.kind === 'npc') this.g.combat.thrown(h.ref, v);
     this.regroup(h, GROUPS.held); this.freed.push({ h, t: 0 });
@@ -169,18 +171,26 @@ export class ObjectInteractionSystem {
         const size = h.kind === 'prop' ? Math.max(...(h.ref as Prop).type.half) : 0.6;
         target.copy(p.eye).addScaledVector(p.gaze, 0.9 * s.scale + size * 1.05).add(V(0, size > 1 ? 0.35 * s.scale : -0.1, 0));
       }
-      const t = h.body.translation(), q = h.body.rotation(), heavy = clamp(h.mass / s.liftLimit, 0, 1), gap = target.clone().sub(V(t.x, t.y, t.z));
+      const open = h.kind === 'npc' ? this.strain(h.ref) : 0, t = h.body.translation(), q = h.body.rotation(), heavy = clamp(h.mass / s.liftLimit, 0, 1), gap = target.clone().sub(V(t.x, t.y, t.z));
       // Behind a wall that will not break, or torn away: nobody holds on for ever
       h.far = gap.length() > 1.6 * s.scale + 0.4 ? h.far + raw : 0; if (h.far > 0.6) { this.release(i, true); if (two) this.release(1, true); continue; }
       const rate = Math.min(1 / Math.max(dt, 1e-3), (26 - heavy * 17) * (raw / Math.max(dt, 1e-4)) ** 0.5), ease = Math.min(1, h.age * 4 + 0.25);
       // It also gets the speed of the place it is wanted at, so light things sit in the hand and only heavy ones trail behind
       const go = h.want ? target.clone().sub(h.want).sub(move).multiplyScalar(1 - heavy).add(move).multiplyScalar(Math.max(0, 1 - rate * dt) / dt) : V(); h.want = (h.want ?? V()).copy(target);
-      h.body.setLinvel(gap.multiplyScalar(rate * ease).add(go).clampLength(0, 60 + move.length() / dt), true);
+      const pull = gap.multiplyScalar(rate * ease).add(go).clampLength(0, 60 + move.length() / dt);
+      if (open > 0) { const was = h.body.linvel(); pull.lerp(V(was.x, was.y, was.z), open); } // caught on something: the pull gives way before his joints do
+      h.body.setLinvel(pull, true);
       const dq = rot.multiply(quat(q).invert()); if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w);
       const a = 2 * Math.acos(clamp(dq.w, -1, 1)), sn = Math.sqrt(1 - dq.w * dq.w), k = sn > 1e-3 ? (a / sn) * rate * 0.8 : 0;
       h.body.setAngvel(V(dq.x, dq.y, dq.z).multiplyScalar(k).clampLength(0, 22), true);
       if (h.mass > 400 && Math.random() < raw * 9) this.g.haptics.pulse(i, 0.08 + heavy * 0.25, 30);
     }
+  }
+  /** How much the joints of someone who is held are being pulled open, from 0 (not at all) to 1 (about to tear). */
+  private strain(n: Npc) {
+    const r = n.ragdoll; if (!r) return 0; let worst = 0;
+    for (const j of r.plan.joints) { const a = r.bodies[j.parent], b = r.bodies[j.child]; if (!a || !b) continue; const t = a.translation(), c = b.translation(), P = r.plan.parts[j.parent].pivot, C = r.plan.parts[j.child].pivot; worst = Math.max(worst, V(C.x - P.x, C.y - P.y, C.z - P.z).multiplyScalar(r.scale).applyQuaternion(quat(a.rotation())).add(t as Vector3).distanceTo(c as Vector3) / r.scale); }
+    return clamp((worst - 0.04) / 0.16, 0, 0.95);
   }
   /** Held in both hands, a thing lines up with the line between them, like a barbell or a steering wheel. */
   private between(a: Held, b: Held, rot: Quaternion, target: Vector3) {

@@ -45,3 +45,14 @@ export class Knees {
   }
   clear() { this.off = this.rate = 0; }
 }
+
+/** Ground that comes up under someone, such as a heap landing at his feet, lifts the feet at once. The view follows at the pace of someone climbing, and never with a jolt. */
+export class Rise {
+  /** How far the view is still below where it belongs. */
+  off = 0; private v = 0;
+  update(up: number, limit: number, scale: number, dt: number) {
+    this.off = clamp(this.off + Math.max(0, up), 0, limit); if (!this.off) return (this.v = 0);
+    this.v += (Math.min(1.1 * scale, this.off * 3 + 0.04) - this.v) * damp(7, dt); this.off = Math.max(0, this.off - this.v * dt); return -this.off;
+  }
+  clear() { this.off = this.v = 0; }
+}

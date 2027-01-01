@@ -121,8 +121,18 @@ export class Game {
   }
 
   blockCenter(i: number, j: number) { return V(roadAt(i) + PITCH / 2, 0, roadAt(j) + PITCH / 2); }
-  /** Closest point on a pavement in a city, the ground itself in the country, and the nearest land out at sea. */
-  streetSpot(x: number, z: number): Vector3 {
+  /** Is somebody standing here in a wall, a pier or a pillar, or all but touching one? */
+  private walled(p: Vector3) {
+    for (const s of this.destruct?.near(p, 0.8) ?? []) if (s.spec.kind !== 'highway' && s.contains(p.clone().setY(p.y + 1), 0.6)) return true; // a building that has only just been set down is not in the physics world yet
+    let hit = false; this.phys.overlapSphere({ x: p.x, y: p.y + 1.25, z: p.z }, 0.9, G.STATIC, (o) => { if (o.type !== 'ground') hit = true; }); return hit;
+  }
+  /** The place itself wherever it is free, otherwise the nearest one that is. */
+  private aside(p: Vector3) {
+    if (!this.walled(p)) return p; for (let r = 1.5; r < 30; r += 1.5) for (let k = 0; k < 8; k++) { const a = k * 0.7854 + r, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, q = V(x, plateAt(x, z) ? p.y : this.ground.heightAt(x, z), z); if (Math.abs(q.y - p.y) < 2 && !this.walled(q)) return q; } return p;
+  }
+  /** Closest free point on a pavement in a city, the ground itself in the country, and the nearest land out at sea. */
+  streetSpot(x: number, z: number): Vector3 { return this.aside(this.pavement(x, z)); }
+  private pavement(x: number, z: number): Vector3 {
     let c = plateAt(x, z); if (!c) { const h = this.ground.heightAt(x, z); if (h > -2) return V(x, h, z); const q = this.landNear(x, z); if (!q) return V(9, 0, 9); c = plateAt(q.x, q.z); if (!c) return q; x = q.x; z = q.z; }
     const e = cityRect(c), i = Math.floor((clamp(x, e.x0, e.x1 - 1) + HALF) / PITCH), j = Math.floor((clamp(z, e.z0, e.z1 - 1) + HALF) / PITCH), a = roadAt(i), b = roadAt(j), m = ROAD / 2 + 3.2, lx = clamp(x - a, m, PITCH - m), lz = clamp(z - b, m, PITCH - m);
     const dx = Math.min(lx - m, PITCH - m - lx), dz = Math.min(lz - m, PITCH - m - lz);
@@ -137,7 +147,7 @@ export class Game {
     q.yaw = yaw - turned; this.desktop.yaw = yaw; this.desktop.pitch = 0.05;
   }
   /** Fast travel: arrive standing, with nothing chasing you. */
-  travel(p: Vector3) { const q = this.streetSpot(p.x + 21, p.z); this.response.calm(); this.player.teleport(q.x, q.y + 0.3, q.z); this.world.arrive(); this.faceOpen(p); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
+  travel(p: Vector3) { const q = this.streetSpot(p.x + 21, p.z); this.response.calm(); this.player.teleport(q.x, q.y + 0.3, q.z); this.world.arrive(); const f = this.aside(q); if (f !== q) this.player.teleport(f.x, f.y + 0.3, f.z); this.faceOpen(p); this.bus.emit('power', { kind: 'blink', p: this.player.pos.clone(), k: 1 }); }
   safeSpot(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.1); }
   /** Nearest place to climb out of the water. */
   shore(p: Vector3) { const q = this.streetSpot(p.x, p.z); return q.setY(q.y + 0.2); }
@@ -172,7 +182,7 @@ export class Game {
     const { coop } = this; coop.tee = true; this.transform.update(raw); this.suit.update(raw); this.jump.update(raw); this.speed.update(pdt);
     this.player.update(pdt, raw); this.combat.pre(raw); this.interact.update(dt, raw); this.powers.update(dt, raw);
     this.world.update(raw); this.traffic.update(dt); this.people.update(dt); this.combat.update(dt); this.rival.update(dt); coop.shout = true; this.military.update(dt); this.response.update(dt); coop.shout = false; this.clap.update(dt); coop.before(raw);
-    const n = dt > 1 / 45 ? 2 : 1;
+    const n = dt > 1 / 45 ? 2 : 1; this.player.pace(dt, pdt, raw);
     for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const r of this.ragdolls.list) r.settle(); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat, this.destruct]) if (this.phys.live(c)) { coop.tee = s === this.props || s === this.combat; s.contact(c); } }
     coop.tee = true; this.props.update(dt); coop.tee = false; this.destruct.update(dt); coop.tee = true; this.ground.update(dt); coop.tee = false; this.structural.update(dt); this.landmarks.update(dt); this.react.update(dt); this.cityView.update(dt);
     this.challenges.update(dt, raw); this.avatar.update(raw); coop.tee = true; this.hammer.update(dt, raw); coop.tee = false; coop.after(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);

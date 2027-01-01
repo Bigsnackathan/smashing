@@ -2,7 +2,7 @@ import { Euler, Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { RAPIER, GROUPS, G, query, type Body, type Collider } from '../physics/PhysicsSystem';
 import { UP, V, damp } from '../core/util';
-import { Walk, Knees, weight } from './Walk';
+import { Walk, Knees, Rise, weight } from './Walk';
 import { HandTrack, Lean } from './Tracking';
 import { SEA, WRAP } from '../world/Atlas';
 
@@ -43,7 +43,7 @@ export class PlayerController {
   warps = 0;
   /** Smooth artificial turning of this frame, in radians per second. */
   turnRate = 0;
-  private lean = new Lean(); private gait = new Walk(); private knees = new Knees(); private tracks = [new HandTrack(), new HandTrack()]; private wasVr = false; private follow = { x: 0, z: 0 }; private heading = 0;
+  private lean = new Lean(); private gait = new Walk(); private knees = new Knees(); private rise = new Rise(); private tracks = [new HandTrack(), new HandTrack()]; private wasVr = false; private follow = { x: 0, z: 0 }; private heading = 0;
 
   constructor(private g: Game) {}
 
@@ -80,7 +80,7 @@ export class PlayerController {
   /** What he carries comes along, and nothing he was hanging from does. */
   teleport(x: number, y: number, z: number) {
     this.g.combat?.hush(); const by = V(x, y, z).sub(this.pos);
-    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null; this.warps++; this.lean.clear(); this.knees.clear(); this.sunk = this.jam = 0; this.airTime = 0; this.place();
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.prevHead = null; this.warps++; this.lean.clear(); this.knees.clear(); this.rise.clear(); this.sunk = this.jam = 0; this.airTime = 0; this.place();
     this.bring(by);
   }
   /** Hands and whatever they hold make the same jump as the body. */
@@ -135,7 +135,8 @@ export class PlayerController {
     const f = this.follow; this.lean.ask(step.x, step.z, vr ? s.radius * 0.45 : 0, Math.hypot(this.vel.x, this.vel.z) > 0.3, raw, f);
     const want = V(this.vel.x * dt + f.x, (this.climbing ? 0 : vy0 + this.vel.y) * 0.5 * dt, this.vel.z * dt + f.z).add(this.g.interact.climbDelta); // half way between old and new speed, so a leap is as high at 72 frames as at 120
     const all = G.STATIC | G.BLOCK | (s.power < 1.5 && !this.g.powers.kit?.through ? G.PROP : 0), solid = this.jam < 1 ? all : all & ~G.PROP;
-    this.kcc.computeColliderMovement(this.col, want, undefined, query(solid), (c) => !this.g.interact.isHeld(c));
+    const { world } = phys, step0 = world.timestep; world.timestep = Math.max(1e-4, dt); // it pushes things at his speed, and works that out from the world's last step: in a held moment that was eight times too short
+    this.kcc.computeColliderMovement(this.col, want, undefined, query(solid), (c) => !this.g.interact.isHeld(c)); world.timestep = step0;
     const got = V().copy(this.kcc.computedMovement() as Vector3), was = this.grounded, vy = this.vel.y;
     this.grounded = this.kcc.computedGrounded() && this.vel.y <= 0.5;
     // On flat ground the solver sometimes returns almost no movement although nothing is in the way
@@ -149,9 +150,9 @@ export class PlayerController {
         const y = this.g.ground.heightAt(this.pos.x + got.x, this.pos.z + got.z) + 0.03; if (this.pos.y + got.y < y && this.pos.y > y - 1) got.y = y - this.pos.y;
       }
     }
-    const y0 = this.pos.y, w0 = this.warps; this.pos.x += got.x; this.pos.y += got.y; this.pos.z += got.z;
+    const y0 = this.pos.y, w0 = this.warps; this.pos.x += got.x; this.pos.y += got.y; this.pos.z += got.z; const y1 = this.pos.y;
     this.free(all, raw, (wl > 0.4 * raw || this.wish.lengthSq() > 0.09) && Math.hypot(got.x, got.z) < Math.max(wl * 0.1, 1e-4)); // held still, his speed never builds up, so what counts is that he wants to walk
-    const back = this.lean.settle(f.x, f.z, want.x - got.x, want.z - got.z, s.radius * 0.8), fx = f.x * (1 - back), fz = f.z * (1 - back);
+    let lifted = this.pos.y - y1; const back = this.lean.settle(f.x, f.z, want.x - got.x, want.z - got.z, s.radius * 0.8), fx = f.x * (1 - back), fz = f.z * (1 - back);
     if (dt > 0 && !this.climbing) { // what stopped the stick slows you down, what stopped your own step does not
       const lx = Math.abs(want.x - got.x), lz = Math.abs(want.z - got.z);
       if (lx > Math.abs(want.x) * 0.5 + 1e-4 && Math.abs(this.vel.x) > 1e-3) this.vel.x = ((got.x - fx) / dt) * 0.8;
@@ -172,7 +173,7 @@ export class PlayerController {
       if (!fast) { this.vel.x *= Math.exp(-1.2 * dt); this.vel.z *= Math.exp(-1.2 * dt); }
       if (fast && Math.random() < 0.5) this.g.fx.dust(this.pos.clone(), 1, 1.4, V(0, 1.6, 0), 'glass', 0xe8f2f6, 0.6);
       if (this.wet > 6 && s.power < 0.5) { this.wet = 0; const q = this.g.shore(this.pos); this.teleport(q.x, q.y, q.z); this.g.bus.emit('toast', { text: 'BACK ON DRY LAND' }); }
-    } else { if (floor > SEA) this.wet = 0; this.surface(raw); }
+    } else { if (floor > SEA) this.wet = 0; const y = this.pos.y; this.surface(raw); lifted += this.pos.y - y; }
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y + this.capsH / 2, z: this.pos.z });
 
     // Footsteps
@@ -189,7 +190,8 @@ export class PlayerController {
     // Rig: the head stays above the capsule, scale grows from the feet
     rig.scale.setScalar(S); rig.quaternion.copy(this.yq);
     this.tmp.set(this.headLocal.x, 0, this.headLocal.z).multiplyScalar(S).applyQuaternion(this.yq);
-    const knee = vr ? this.knees.update(this.pos.y - y0, was && this.grounded && !own && this.warps === w0, 0.3 * S, raw) : 0;
+    if (was && this.grounded && !own) lifted += Math.max(0, got.y - 0.3 * S - Math.hypot(got.x, got.z) * 1.2); // a step up broken ground, higher than knees can take and steeper than any slope he runs up
+    const same = this.warps === w0, knee = vr ? this.knees.update(this.pos.y - y0 - lifted, was && this.grounded && !own && same, 0.3 * S, raw) + this.rise.update(same ? lifted : 0, s.height * 0.5, S, raw) : 0;
     rig.position.set(this.pos.x + this.lean.x - this.tmp.x, this.pos.y + s.lift * S + knee, this.pos.z + this.lean.z - this.tmp.z);
     if (!vr) {
       this.g.desktop.quat(cam.quaternion);
@@ -222,6 +224,8 @@ export class PlayerController {
     }
   }
   private handWarps = 0;
+  /** Just before the world moves on by dt: body and hands meet it at the speed they really have, however slowly it runs. */
+  pace(dt: number, pdt: number, raw: number) { const { phys } = this.g; phys.pace(this.body, dt, pdt); for (const h of this.hands) phys.pace(h.body, dt, raw); }
   /** A blow that would throw the body back. It never moves a tracked head: there the hands feel it instead. */
   knock(v: Vector3) { if (this.g.vr.active) this.g.haptics.pulse('both', Math.min(1, 0.3 + v.length() * 0.08), 120); else this.vel.add(v); }
 
