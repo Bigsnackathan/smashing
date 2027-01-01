@@ -31,7 +31,7 @@ const look = (n: SkyName, film: boolean) => pack(film ? { ...LOOKS[n], ...FILM[n
 
 /** The hour and the weather. Changes blend over half a minute when time is left to run. */
 export class Sky {
-  readonly dome: Mesh; name: SkyName = 'golden'; private moving = false; private step = 0; private t = 0; private from: number[]; private to: number[]; private envT = 0; private env: WebGLRenderTarget | null = null; private envScene = new Scene(); private pm: PMREMGenerator;
+  readonly dome: Mesh; name: SkyName = 'golden'; private moving = false; private step = 0; private t = 0; private from: number[]; private to: number[]; private envT = 0; private envScene = new Scene(); private pm: PMREMGenerator;
   private mat: ShaderMaterial; private rain: Mesh; private bolt = 9; flash = 0; onThunder: (() => void) | null = null;
   readonly clouds: Clouds; private eye = new Vector3(0, 20, 0);
   constructor(r: WebGLRenderer, private scene: Scene, private sun: DirectionalLight, private hemi: HemisphereLight) {
@@ -58,9 +58,13 @@ export class Sky {
   get state(): [boolean, SkyName, number, number] { return [this.moving, this.name, this.step, Math.round(this.t * 10) / 10]; }
   follow([moving, name, step, t]: [boolean, SkyName, number, number]) { if (moving !== this.moving || name !== this.name) this.set(name); this.moving = moving; this.step = step; if (Math.abs(this.t - t) > 4) this.t = t; }
   /** The graphics chip has lost its memory: what was drawn into it once has to be drawn again. */
-  renew() { this.clouds.grow(); this.bake(); }
+  renew() { this.clouds.grow(); this.envs = [null, null]; this.bake(); }
   /** The light that comes from the whole sky, clouds included. */
-  private bake() { if (this.film) this.clouds.fresh(this.eye); const old = this.env; this.env = this.pm.fromScene(this.envScene, 0.01); this.scene.environment = this.env.texture; old?.dispose(); }
+  private bake() {
+    // One for the page and one for the game: going from one to the other does not make them again, which would stop the picture
+    const k = this.film ? 1 : 0, key = this.from === this.to ? this.name : '', old = this.envs[k]; if (!old || !key || old.key !== key) { if (this.film) this.clouds.fresh(this.eye); this.envs[k] = { key, map: this.pm.fromScene(this.envScene, 0.01) }; old?.map.dispose(); } this.scene.environment = this.envs[k]!.map.texture;
+  }
+  private envs: ({ key: string; map: WebGLRenderTarget } | null)[] = [null, null];
   private show(v: number[]) {
     const c = (i: number, o: Color) => o.setRGB(v[i], v[i + 1], v[i + 2]), u = this.mat.uniforms; SUN.set(v[0], v[1], v[2]).normalize(); uSky.set([SUN.x, SUN.y, SUN.z, v[8]]); uHaze.set([v[29], v[30], v[31], v[9]]); uGlow.set([v[26], v[27], v[28], v[5]]); uFog.set(v.slice(38, 42));
     c(11, this.sun.color); this.sun.intensity = v[3]; c(14, this.hemi.color); c(17, this.hemi.groundColor); this.hemi.intensity = this.fill = v[4]; (this.scene.fog as FogExp2).density = v[6]; this.exposure = v[7]; this.scene.environmentIntensity = this.film ? 0.44 + v[8] * 0.12 : 0.55 + v[8] * 0.35;

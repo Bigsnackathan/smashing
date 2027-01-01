@@ -175,7 +175,7 @@ export class DestructionSystem {
     if (burst) this.g.fx.chips(p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h * 0.6).addScaledVector(p.n, 0.3), p.n.clone().multiplyScalar(2), 3, 0.14, p.s.spec.material as Mat, p.w * 0.6);
   }
   /** Reinforcing bars left bent and bare along the broken edge of a panel. */
-  private rebar(p: Panel) {
+  rebar(p: Panel) {
     if (p.rebar || !p.shards || p.kind === 'slab' && p.floor === p.s.spec.ny || p.s.spec.material === 'wood' || p.s.spec.material === 'metal') return;
     const ends: [number, number, number][] = [], alive = (x: number, y: number) => p.shards!.some((s) => s.alive && inside(s.pts, x, y)), n = this.g.perf.tier ? 5 : 3;
     for (let i = 0; i < n; i++) { const x = ((i + 0.3 + this.rng.next() * 0.4) / n) * p.w; let was = alive(x, 0.06); for (let y = 0.22; y < p.h; y += 0.16) { const is = alive(x, y); if (is !== was) { ends.push([x, y, was ? 1 : -1]); was = is; } } }

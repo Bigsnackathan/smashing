@@ -5,6 +5,7 @@ import { Object3D, PerspectiveCamera, Vector3 } from 'three';
 import { Bus, V, clamp } from './util';
 import { RenderSystem } from '../render/Renderer';
 import { loadSurfaces } from '../render/TextureLab';
+import { Distant } from '../perf/Distant';
 import { ShardMesh } from '../render/ShardMesh';
 import { Effects } from '../render/Effects';
 import { G, PhysicsSystem } from '../physics/PhysicsSystem';
@@ -70,7 +71,7 @@ export class Game {
   scaling = new CharacterScalingSystem(); player!: PlayerController; transform!: TransformationSystem; suit!: SuitSystem; hammer!: HammerSystem; avatar!: Avatar;
   slowmo!: SlowMotionSystem; jump!: SuperJumpSystem; speed!: SuperSpeedSystem;
   city!: CityLayout; chunks: QuadMesh[] = []; cityView!: CitySystem; props!: PropSystem; traffic!: TrafficSystem; people!: PeopleSystem;
-  shards!: ShardMesh; destruct!: DestructionSystem; structural!: StructuralDamageSystem; ground!: GroundSystem; react!: WorldReaction;
+  shards!: ShardMesh; distant!: Distant; destruct!: DestructionSystem; structural!: StructuralDamageSystem; ground!: GroundSystem; react!: WorldReaction;
   interact!: ObjectInteractionSystem; combat!: CombatSystem; ai!: EnemyAI; rival!: Rival; ragdolls!: RagdollSystem;
   fx!: Effects; audio!: AudioSystem; hud!: Hud; rescues!: Rescues; challenges!: Challenges;
   clap!: ThunderClap; military!: Military; response!: Response; glow!: Glow; powers!: PowerSystem; menu!: Menu; readonly settings = new Settings();
@@ -89,7 +90,7 @@ export class Game {
     await progress('Building the city', 0.35); this.city = generateCity(); this.terrain.attach(this); this.chunks = this.city.chunks;
     this.player = new PlayerController(this); this.interact = new ObjectInteractionSystem(this);
     const c = this.blockCenter(5, 6); this.player.init(c.x, c.z - MIRROR_Z + 7.5, 0);
-    this.shards = new ShardMesh(tex, this.perf.shardVerts); this.render.scene.add(this.shards.mesh);
+    this.shards = new ShardMesh(tex, this.perf.shardVerts); this.render.scene.add(this.shards.mesh); this.distant = new Distant(this);
     this.fx = new Effects(this, this.perf.tier ? 1 : 0.55); this.render.scene.add(this.fx.group);
     this.glow = new Glow(this.perf.tier ? 420 : 230); this.render.scene.add(this.glow.group); this.powers = new PowerSystem(this); this.menu = new Menu(this);
     this.transform = new TransformationSystem(this); this.suit = new SuitSystem(this); this.slowmo = new SlowMotionSystem(this); this.jump = new SuperJumpSystem(this); this.speed = new SuperSpeedSystem(this);
@@ -188,7 +189,7 @@ export class Game {
     for (let i = 0; i < n; i++) { if (n > 1) this.phys.glide(i, n); this.ragdolls.step(dt / n); this.phys.step(dt / n); for (const r of this.ragdolls.list) r.settle(); for (const c of this.phys.contacts) for (const s of [this.structural, this.landmarks, this.props, this.combat, this.destruct]) if (this.phys.live(c)) { coop.tee = s === this.props || s === this.combat; s.contact(c); } }
     coop.tee = true; this.props.update(dt); coop.tee = false; this.destruct.update(dt); coop.tee = true; this.ground.update(dt); coop.tee = false; this.structural.update(dt); this.landmarks.update(dt); this.react.update(dt); this.cityView.update(dt);
     this.challenges.update(dt, raw); this.avatar.update(raw); coop.tee = true; this.hammer.update(dt, raw); coop.tee = false; coop.after(raw); this.fx.update(dt, raw); this.glow.update(dt, raw, this.player.eye); this.menu.update(raw); if (!this.attract) this.guide.update(raw); this.hud.update(raw); this.audio.update(raw);
-    this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.render.air.update(raw, this.player.eye, this.perf.volume); this.director.update(raw); this.input.clearEdges();
+    this.distant.update(raw); this.shards.flush(); this.render.follow(this.player.pos); this.render.sky.update(raw, this.player.eye); this.lights.update(raw); this.render.air.update(raw, this.player.eye, this.perf.volume); this.director.update(raw); this.input.clearEdges();
   }
   /** True until the first time someone presses play. */
   private attract = true; private calmStart = false; private still = new PerspectiveCamera(36, 1, 0.1, 7000); private kick = 0;
