@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 
 
-const all = ['coop', 'coopvr', 'transform', 'destruction', 'abilities', 'clap', 'world', 'army', 'combat', 'activities', 'quest', 'vr', 'tracking', 'powers', 'armor', 'armorvr', 'hammer', 'giant', 'grapple', 'grapplevr', 'rush', 'size', 'sizebig', 'ice', 'iceride', 'rival', 'rivals', 'rescue', 'rescuevr', 'response', 'open', 'machines', 'brawl', 'fists', 'foes', 'damage', 'looks', 'soak', 'collapse', 'sound'], want = process.argv.slice(2), list = want.length ? want : all;
+const all = ['coop', 'coopvr', 'transform', 'destruction', 'abilities', 'clap', 'world', 'army', 'combat', 'activities', 'quest', 'vr', 'tracking', 'powers', 'armor', 'armorvr', 'hammer', 'giant', 'grapple', 'grapplevr', 'rush', 'size', 'sizebig', 'ice', 'iceride', 'rival', 'rivals', 'rescue', 'rescuevr', 'response', 'open', 'machines', 'brawl', 'fists', 'foes', 'damage', 'looks', 'soak', 'collapse', 'sound', 'physics'], want = process.argv.slice(2), list = want.length ? want : all;
 
 
 let bad = 0;

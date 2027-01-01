@@ -20,6 +20,10 @@ describe('impacts', () => {
     let e = 0, s = 0; for (let i = 0; i < 90; i++) { w.step(DT); for (const c of w.contacts) if (c.energy > e) { e = c.energy; s = c.speed; } }
     expect(s).toBeGreaterThan(5.8); expect(s).toBeLessThan(6.7); expect(e / (0.5 * 100 * s * s)).toBeCloseTo(1, 1);
   });
+  it('moves what is led by hand at its own speed when the world is held', async () => {
+    const w = await world(), b = w.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 3, 0)), took = 1 / 72, dt = took * 0.1; w.own(w.world.createCollider(RAPIER.ColliderDesc.ball(0.2), b), 'hand'); let x = 0, top = 0;
+    for (let i = 0; i < 10; i++) { x += 6 * took; b.setNextKinematicTranslation({ x, y: 3, z: 0 }); w.pace(b, dt, took); w.step(dt); top = Math.max(top, b.linvel().x); expect(b.translation().x).toBeCloseTo(x, 4); } expect(top).toBeGreaterThan(5.9); expect(top).toBeLessThan(6.1);
+  });
   it('does not let fast things through thin walls', async () => {
     const w = await world(); w.own(w.world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, 5, 5).setTranslation(5, 5, 0)), 'wall');
     const b = w.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 2, 0).setLinvel(120, 0, 0)); w.own(w.world.createCollider(RAPIER.ColliderDesc.ball(0.1), b), 'shot'); w.track(b, 0.1);
