@@ -8,7 +8,8 @@ import { PAINTS, dent, makePropTypes, propMaterial, type Dent, type PropType, ty
 export interface Prop {
   id: number; name: string; type: PropType; pos: Vector3; quat: Quaternion; color: Color;
   body: Body | null; anchored: boolean; hp: number; slot: number; lod: string; cell: string;
-  unique: InstancedMesh | null; gone: boolean; held: boolean; burning: number;
+  /** Set when it is not the size it was made in. */
+  size?: number; unique: InstancedMesh | null; gone: boolean; held: boolean; burning: number;
   thrownAt: Vector3 | null; thrownByPlayer: boolean; explosive: boolean;
   /** Set while the traffic system drives it. */
   driven: boolean; lastHit: number;
@@ -274,7 +275,13 @@ export class PropSystem {
 
   // ------------------------------------------------------------------ frame
   private m = new Matrix4(); private one = V(1, 1, 1); private off = new Vector3();
-  matrix(p: Prop, out: Matrix4) { this.off.set(0, -p.type.cy, 0).applyQuaternion(p.quat).add(p.pos); return out.compose(this.off, p.quat, this.one); }
+  matrix(p: Prop, out: Matrix4) { this.off.set(0, -p.type.cy, 0).applyQuaternion(p.quat).add(p.pos); return out.compose(this.off, p.quat, p.size ? this.fit.setScalar(p.size) : this.one); }
+  private fit = V();
+  /** Makes one thing another size, 1 being the size it was made in. Its weight, its toughness and its body follow. */
+  resize(p: Prop, size: number) {
+    const k = size / (p.size ?? 1), t = p.type, held = p.held, v = this.loosen(p).linvel(), was = { x: v.x, y: v.y, z: v.z }, up = (p.type.vehicle ? t.cy : t.half[1]) * (k - 1); this.drop(p); p.size = size;
+    p.type = { ...t, half: [t.half[0] * k, t.half[1] * k, t.half[2] * k], cy: t.cy * k, mass: Math.max(0.4, t.mass * k ** 3), hp: t.hp * k * k, anchor: 0 }; p.pos.y += up; const b = this.wake(p); b.setLinvel(was, true); b.wakeUp(); this.relocate(p); this.sync(p); if (held) { p.held = false; this.g.interact.forget(p); }
+  }
   /** Grows a kind's bounds to hold p. They shrink again at the next refresh. */
   private bound(m: InstancedMesh, p: Prop) { const b = m.boundingSphere; if (!b) return; if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere!; b.radius = Math.max(b.radius, b.center.distanceTo(p.pos) + s.radius + s.center.length() + Math.abs(p.type.cy)); }
   /** Shows a new colour. */

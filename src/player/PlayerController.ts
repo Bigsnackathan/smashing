@@ -17,6 +17,8 @@ export interface Hand {
 interface Motion { v: Vector3[]; t: number[]; i: number }
 const RING = 16, SWING = 0.13;
 
+/** A giant shrugs off what would floor a man. */
+const s0 = (g: Game) => (g.powers.type === 'bone' ? Math.max(0.8, g.scaling.scale) : 1);
 const NOTURN = { x: 0, y: 0, z: 0, w: 1 };
 /** Body of the player: capsule movement, gravity, room-scale tracking, hands and the camera rig. */
 export class PlayerController {
@@ -262,7 +264,7 @@ export class PlayerController {
   hurt(amount: number, dir: Vector3) {
     if (this.downed > 0 || this.g.powers.guards(dir, amount)) return;
     amount = this.g.combat.glance(dir, amount); if (amount <= 0) return;
-    const armor = this.g.powers.green ? [1, 0.22, 0.07][Math.round(this.g.scaling.power)] : this.g.suit.kid ? 1 : this.g.powers.def.armor;
+    const armor = this.g.powers.green ? [1, 0.22, 0.07][Math.round(this.g.scaling.power)] : this.g.suit.kid ? 1 : this.g.powers.def.armor / (s0(this.g) ** 0.7);
     amount *= this.g.settings.hurt; this.health -= amount * armor; this.lastHurt = 0; this.hurtFlash = Math.min(1, this.hurtFlash + 0.3 + amount * armor * 0.02);
     this.g.transform.addRage(amount * 0.012);
     this.g.bus.emit('playerHurt', { amount: amount * armor, dir });

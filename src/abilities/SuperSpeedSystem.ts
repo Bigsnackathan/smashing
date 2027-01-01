@@ -42,7 +42,7 @@ export class SuperSpeedSystem {
       if (Math.abs(h.n.y) > 0.7 && !(d.y > 0.5)) return; // floors and roofs are the landing system's job
       const st = h.owner.ref as Structure, e = 0.5 * s.mass * v * v * (1 + s.power * 2);
       const at = c.clone().addScaledVector(d, h.t + r);
-      const n = this.g.destruct.damage(st, at, d, Math.max(s.height * 0.62, this.g.destruct.radiusFor(e, st.spec.material)), true);
+      const n = this.g.destruct.damage(st, at, d, Math.min(5.5, Math.max(s.height * 0.62, this.g.destruct.radiusFor(e, st.spec.material))), true);
       this.g.bus.emit('impact', { p: at, energy: e, material: st.spec.material, byPlayer: true });
       this.g.haptics.pulse('both', 1, 140); p.shake = Math.min(1.4, p.shake + 0.8);
       if (n) p.vel.multiplyScalar(clamp(1 - 0.24 / s.power, 0.6, 0.94));

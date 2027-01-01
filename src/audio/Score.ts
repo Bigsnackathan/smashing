@@ -5,7 +5,7 @@ import type { Mixer } from './Mixer';
 
 export type Mood = 'calm' | 'tension' | 'fight' | 'aftermath';
 /** Each hero plays in their own key. */
-const ROOT: Record<PowerType, number> = { green: 36.71, red: 32.7, blue: 41.2, purple: 46.25, steel: 43.65, amber: 49, pink: 51.91 };
+const ROOT: Record<PowerType, number> = { green: 36.71, red: 32.7, blue: 41.2, purple: 46.25, steel: 43.65, amber: 49, pink: 51.91, bone: 34.65 };
 const st = (n: number) => 2 ** (n / 12);
 const BASS = [0, 0, 3, 0, 0, 7, 5, 3], CHORDS = [[0, 7, 12, 15], [-4, 3, 8, 12], [-2, 5, 10, 14], [0, 7, 10, 15]];
 /** The hero's theme, as [semitones, beats held]. Horns shout it in a fight; afterwards one quiet voice remembers it. */

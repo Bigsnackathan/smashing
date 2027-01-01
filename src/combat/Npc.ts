@@ -29,7 +29,7 @@ const HAIRS = [0x1b1310, 0x3a2416, 0x6b4a2a, 0x9a7a45, 0x777777], SHIRTS = [0x9c
 export class Npc {
   static next = 1;
   readonly id = Npc.next++;
-  pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; readonly scale: number; look: Look; pose: Pose = newPose();
+  pos = V(); vel = V(); yaw = 0; state: NpcState = 'idle'; t = 0; hp: number; scale: number; look: Look; pose: Pose = newPose();
   phase = Math.random() * 6; body: Body | null = null; ragdoll: Ragdoll | null = null; from: Pose | null = null;
   target = V(); home = V(); cool = 0; think = Math.random() * 0.4; side = Math.random() < 0.5 ? 1 : -1; hitDone = false; avoid = 0; aware = 0; seen = false; ko = 0; gone = false;
   /** How fast its body was flying a moment ago. */ readonly rush = V(); /** The last thing it flew into. */ met: unknown = null; leaving = false; /** The push of recent blows, still working its way through the body. */ readonly flinch = V(); /** Where to hide while the gun cools down. */ cover: Vector3 | null = null; vy = 0; /** Standing on something above the street. */ high = false; jink = 0; burst = 0; burn = 0; shocked = 0; thrown = false; byPlayer = false; squad = -1; fear = 0; /** Pose numbers on springs, and how fast they move. */ readonly sm = new Float32Array(18); readonly smv = new Float32Array(18); fresh = true; readonly gait = new Gait(); path: Vector3[] = []; far = false; lean = 0; /** How far a trailing foot holds the hips down. */ sink = 0; blend = 1.15;

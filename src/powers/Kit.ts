@@ -11,6 +11,8 @@ export interface Kit {
   readonly through?: boolean;
   /** Does not break through walls by running at them. */
   readonly climbs?: boolean;
+  /** Both triggers mean something else to this hero unless his fists are up. On a keyboard his biggest move has a key of its own. */
+  readonly ownsBoth?: boolean;
   /** Put on, or taken off for someone else. */
   become(on: boolean): void;
   /** Movement. True when it has set the velocity itself. */

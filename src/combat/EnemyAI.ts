@@ -144,7 +144,7 @@ g.combat.shove(v.clone().multiplyScalar(7 / (1 + g.scaling.power * 1.4)));
     const o = n.pos.clone().setY(n.pos.y + 1.6 * n.scale), t = p.pos.clone().setY(p.pos.y + s.height * 0.7), r = t.sub(o), l = r.length();
     n.seen = d < 55 && !phys.ray(o, r.divideScalar(l), Math.max(0.1, l - s.radius - 0.2), G.STATIC);
     const facing = -Math.sin(n.yaw) * dir.x - Math.cos(n.yaw) * dir.z;
-    if ((n.state === 'idle' || n.state === 'walk') && p.downed <= 0 && ((n.seen && (facing > 0.2 || d < 7) && d < 30 + s.power * 10) || n.aware > 0)) {
+    if ((n.state === 'idle' || n.state === 'walk') && p.downed <= 0 && ((n.seen && (this.g.scaling.scale > 0.4 || d < 3) && (facing > 0.2 || d < 7) && d < 30 + s.power * 10) || n.aware > 0)) {
       n.aware = 1; n.go('alert'); this.g.bus.emit('enemyShout', { p: n.pos.clone(), pitch: n.kind === 'brute' ? 0.65 : 1 }); this.g.combat.rouse(n);
     }
     // Whiskers: slide around obstacles

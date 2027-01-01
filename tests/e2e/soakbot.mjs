@@ -38,7 +38,7 @@ export const bot = ([seed,where])=>{ let s=seed; Math.random=()=>{s=(s+0x6d2b79f
   *fight(){for(let k=0;k<3;k++)if(game.combat.npcs.length<18)game.combat.spawn(['thug','runner','brute','gunner','leaper'][Math.floor(R()*5)],P.pos.x+(R()-.5)*14,P.pos.z+(R()-.5)*14,7).aware=1;yield* wait(1);yield* A.punch();},
   *boom(){for(const p of game.props.near(P.pos,30))if(p.type.vehicle&&!p.gone){game.props.explode(p);break;}yield* wait(.5);},
   *break(){const L=[...game.destruct.near(P.pos,40)].filter(s=>s.spec.kind==='building');const s=L[Math.floor(R()*L.length)];if(s)for(let k=0;k<4;k++){game.destruct.damage(s,V(s.spec.x+(R()-.5)*s.w,s.spec.y+1.5,s.spec.z+s.d/2),V(0,0,-1),2.5,true);yield* wait(.15);}yield* wait(2);},
-  *hero(){{const L=['green','red','blue','purple','steel','amber','pink'];game.settings.set('power',L[Math.floor(R()*L.length)]);};yield* wait(.2);},
+  *hero(){{const L=['green','red','blue','purple','steel','amber','pink','bone'];game.settings.set('power',L[Math.floor(R()*L.length)]);};yield* wait(.2);},
   *down(){P.health=1;game.settings.set('response','peaceful');P.hurt(500,V(0,0,1));B.acts.down=(B.acts.down??0)+(P.downed>0?1:0);yield* wait(3);},
   *travel(){if(R()<.5)return;const p=PL[Math.floor(R()*PL.length)];game.travel(V(...p));yield* wait(.5);},
   *slow(){game.input.slowmo=true;yield* wait(1.5);game.input.slowmo=true;yield* wait(.6);},
