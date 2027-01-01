@@ -1,11 +1,12 @@
 import { Comic } from '../render/Comic';
 import { COVER } from '../ui/cover';
 import { THEME } from '../ui/theme';
-import { type InstancedMesh, PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { Bus, V, clamp } from './util';
 import { RenderSystem } from '../render/Renderer';
 import { loadSurfaces } from '../render/TextureLab';
 import { Distant } from '../perf/Distant';
+import { WarmUp } from '../perf/WarmUp';
 import { ShardMesh } from '../render/ShardMesh';
 import { Effects } from '../render/Effects';
 import { G, PhysicsSystem } from '../physics/PhysicsSystem';
@@ -97,38 +98,29 @@ export class Game {
     this.cityView = new CitySystem(this, tex);
     this.destruct = new DestructionSystem(this); this.structural = new StructuralDamageSystem(this); this.ground = new GroundSystem(this); this.landmarks = new LandmarkSystem(this);
     await progress('Meeting the locals', 0.5); await Promise.all([people.load(this.perf.tier ? 512 : 256), armor.load()]);
-    await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.render.sort = (eye, gaze, half) => { const c = this.render.sun.shadow.camera; this.props.face(eye, gaze, half); this.shards.face(eye, gaze, half, c.matrixWorldInverse.elements, c.right); }; this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.rival = new Rival(this); this.people = new PeopleSystem(this);
+    await progress('Filling the streets', 0.55); this.props = new PropSystem(this); this.render.sort = (eye, gaze, half) => { this.world?.seal(); const c = this.render.sun.shadow.camera; this.props.face(eye, gaze, half); this.shards.face(eye, gaze, half, c.matrixWorldInverse.elements, c.right); }; this.ragdolls = new RagdollSystem(this); this.ai = new EnemyAI(this); this.rival = new Rival(this); this.people = new PeopleSystem(this);
     this.combat = new CombatSystem(this); this.traffic = new TrafficSystem(this); this.clap = new ThunderClap(this); this.military = new Military(this); this.response = new Response(this);
     this.coop = new Coop(this); this.react = new WorldReaction(this); this.ground.init(); this.world = new WorldStream(this, tex); this.landmarks.init(); for (const p of this.city.pads) this.phys.staticBox(p.x, (p.y0 + p.y1) / 2, p.z, p.hx, (p.y1 - p.y0) / 2, p.hz, { type: 'ground', ref: 'pad' }); this.destruct.init(); this.props.init(); this.combat.init(); await progress('Raising the mountains', 0.6); this.world.init(); this.world.arrive();
     this.phys.staticBox(c.x, 2.2, c.z - MIRROR_Z - 2.6, 2.9, 2.2, 2.65, { type: 'ground', ref: 'booth' });
     await progress('Sculpting the hero', 0.7); this.avatar = new Avatar(this); this.avatar.addMirror(c.z - MIRROR_Z, c.x - 2.6, c.x + 2.6); this.hammer = new HammerSystem(this);
     await progress('Tuning sound', 0.88); this.audio = new AudioSystem(this); this.hud = new Hud(this); this.rescues = new Rescues(this); this.challenges = new Challenges(this); this.guide = new Guide(this);
     this.lights = new NightLights(this); this.director = new Director(this); const { sky } = this.render; sky.onThunder = () => this.bus.emit('power', { kind: 'thunder', p: this.player.pos.clone().add(V(200, 120, 90)), k: 0.8 }); sky.set(this.settings.v.sky); this.settings.on((k) => { if (k === 'sky') sky.set(this.settings.v.sky); if (k === 'power') this.showOff(); });
-    this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); await this.warmUp();
+    this.powers.become(this.settings.v.power); this.perf.apply(); await progress('Warming up', 0.95); await this.warmUp(progress); this.warm = new WarmUp(this.render);
     this.calmStart = true; await progress('Ready', 1);
   }
 
   /** Runs the costly code paths once behind the loading bar, so the first punch does not stutter. */
-  private async warmUp() {
+  /** Draws every material once behind the start page. */
+  warm!: WarmUp;
+  private async warmUp(progress: (t: string, k: number) => void | Promise<void>) {
     const p = this.player.pos.clone(), at = V(p.x, 420, p.z), slabs = this.destruct.debris;
     this.destruct.loosePlate(at, V(1, 0, 0), V(0, 1, 0), V(0, 0, 1), 9, 9, 0.3, 0, 0, 'concrete', [1, 1, 1], 14, V(), 1, 1);
     this.fx.dust(at, 1, 1, V(), 'concrete'); this.fx.ring(at, 1, 0.1); this.props.warm(); this.destruct.warm(); this.ground.warm();
     const man = this.combat.spawn('thug', p.x + 3, p.z + 2, 7); // someone falls over where nobody sees it
-    for (let i = 0; i < 70; i++) { if (i === 4) this.ragdolls.start(man, V(3, 4, 0)); if (i === 60) { this.ragdolls.stop(man); man.gone = true; } this.update(1 / 72); this.destruct.update(0); }
-    await this.warmDraw();
+    for (let i = 0; i < 70; i++) { if (i % 10 === 9) await progress('Warming up', 0.95 + i * 0.0007); if (i === 4) this.ragdolls.start(man, V(3, 4, 0)); if (i === 60) { this.ragdolls.stop(man); man.gone = true; } this.update(1 / 72); this.destruct.update(0); }
     for (const d of slabs) { this.shards.free(d.range); this.shards.freeSlot(d.slot); this.phys.removeBody(d.body); }
     slabs.length = 0; for (const o of this.destruct.loose.pieces.splice(0)) this.destruct.loose.onLost(o); this.shards.flush(); this.time = 0; this.player.teleport(p.x, p.y, p.z);
     this.render.follow(this.player.pos);
-  }
-
-  /** Every material is really drawn once, with its shadow, through the whole film: a graphics chip makes a program ready only when it is first used, and that can take a second. */
-  private async warmDraw() {
-    const { render } = this, { renderer, scene, camera } = render, back: (() => void)[] = []; scene.traverse((o) => {
-      const m = o as InstancedMesh, { frustumCulled, count } = m, visible = m.visible || render.rests(m); o.visible = true; o.frustumCulled = false; if (m.isInstancedMesh && !count) m.count = 1; // an empty pool: its one place holds nothing that could be seen
-      back.push(() => { o.visible = visible; o.frustumCulled = frustumCulled; if (m.isInstancedMesh && !count) m.count = count; });
-    });
-    try { await Promise.race([renderer.compileAsync(scene, camera), new Promise((f) => setTimeout(f, 8000))]); render.view = null; // the chip's driver may work on several at once while the page stays alive
-       for (const shadows of [true, false]) { renderer.shadowMap.needsUpdate = shadows; render.draw(this.perf.rich); } } finally { for (const f of back) f(); }
   }
 
   blockCenter(i: number, j: number) { return V(roadAt(i) + PITCH / 2, 0, roadAt(j) + PITCH / 2); }

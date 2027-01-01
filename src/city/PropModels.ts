@@ -4,7 +4,7 @@ import { giantParts } from './GiantModels';
 import { uClock } from '../render/Film';
 
 export interface PropType {
-  geo: BufferGeometry; /** Cheap stand-in for distance. */ far?: BufferGeometry; half: [number, number, number]; cy: number; mass: number; mat: Mat;
+  geo: BufferGeometry; /** Cheap stand-in for distance. */ far?: BufferGeometry; /** The same with hardly any triangles, for where it is a few dots wide. */ dim?: BufferGeometry; half: [number, number, number]; cy: number; mass: number; mat: Mat;
   /** Energy that tears it off its footing. 0 means it was never fixed. */
   anchor: number; view: number; vehicle?: boolean; hp: number; round?: boolean; breaks?: boolean; colR?: number;
   /** Part of something that walks: its plating soaks up blows, and it cannot be plucked off while that holds. */
@@ -159,9 +159,9 @@ function limb(b: B, pts: Vector3[], r: number[], n: number) {
   for (let i = 0; i < ring.length - 1; i++) for (let j = 0; j < n; j++) for (const [x, y] of [[i, j], [i, j + 1], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i + 1, j]]) { const [p, o] = ring[x][y]; b.p.push(p.x, p.y, p.z); b.n.push(o.x, o.y, o.z); b.c.push(k.r, k.g, k.b); b.m.push(...WOOD); }
 }
 /** Clumps of leaves: a dark heart in each and sprays of leaves around it. mid is the height that the crown bulges out from. */
-function foliage(b: B, clumps: [Vector3, number][], r: Rng, detail = 1, mid = 4.8, leaf = 1, LEAF = LEAVES, heart = 0x3a5a22) {
+function foliage(b: B, clumps: [Vector3, number][], r: Rng, detail = 1, mid = 4.8, leaf = 1, LEAF = LEAVES, heart = 0x3a5a22, round = 1) {
   clumps.forEach(([c, R], i) => { // a dark heart, so that the crown is not see-through
-    const g = new IcosahedronGeometry(1, detail ? 1 : 1), p = g.attributes.position, n = g.attributes.normal; for (let k = 0; k < p.count; k++) { const h = 0.82 + 0.3 * Math.abs(Math.sin(p.getX(k) * 4 + p.getY(k) * 5 + p.getZ(k) * 3 + i)); n.setXYZ(k, p.getX(k), p.getY(k), p.getZ(k)); p.setXYZ(k, p.getX(k) * h, p.getY(k) * h, p.getZ(k) * h); }
+    const g = new IcosahedronGeometry(round ? 1 : 1.1, round), p = g.attributes.position, n = g.attributes.normal; for (let k = 0; k < p.count; k++) { const h = 0.82 + 0.3 * Math.abs(Math.sin(p.getX(k) * 4 + p.getY(k) * 5 + p.getZ(k) * 3 + i)); n.setXYZ(k, p.getX(k), p.getY(k), p.getZ(k)); p.setXYZ(k, p.getX(k) * h, p.getY(k) * h, p.getZ(k) * h); }
     const q = detail ? 0.62 : 0.9; b.add(g, detail ? heart : LEAF[i % 3], BUSH, c.x, c.y, c.z, 0, r.next() * 6, 0, R * q, R * q * 0.78, R * q, 0.2);
   });
   const per = detail ? 17 : 5; clumps.forEach(([c, R]) => { for (let i = 0; i < per; i++) { // sprays of leaves, some of them hanging
@@ -170,11 +170,11 @@ function foliage(b: B, clumps: [Vector3, number][], r: Rng, detail = 1, mid = 4.
   } });
 }
 /** A street tree: a leaning trunk that forks into limbs, each carrying its own clumps of leaves with sky between them. */
-function tree(seed: number, detail = 1) {
+function tree(seed: number, detail = 1, round = 1) {
   const b = new B(), r = new Rng(seed), top = V(0.1, 2.5, -0.06), clumps: [Vector3, number][] = [];
   limb(b, detail ? [V(0, -0.1, 0), V(0.05, 0.9, 0.03), V(-0.03, 1.8, 0.02), top] : [V(0, -0.1, 0), top], detail ? [0.23, 0.155, 0.135, 0.125] : [0.18, 0.13], detail ? 8 : 4);
   for (let i = 0; i < 6; i++) { const a = i * 1.047 + r.range(-0.25, 0.25), out = i === 5 ? 0.25 : r.range(1.15, 1.75), y = i === 5 ? 6.5 : 4.0 + (i % 3) * 0.72 + r.range(-0.2, 0.2), end = V(Math.cos(a) * out, y, Math.sin(a) * out), mid = top.clone().lerp(end, 0.5).add(V(Math.cos(a) * 0.12, -0.18, Math.sin(a) * 0.12)); if (detail) limb(b, [top.clone().add(V(0, -0.12, 0)), mid, end], [0.085, 0.055, 0.022], 5); clumps.push([end, i === 5 ? 1.0 : r.range(0.92, 1.18)]); } clumps.push([V(0.1, 5.1, 0), 1.2]);
-  foliage(b, clumps, r, detail); return b.build();
+  foliage(b, clumps, r, detail, 4.8, 1, LEAVES, 0x3a5a22, round); return b.build(); // the leaves are the same in all forms, only the ball behind them has fewer corners
 }
 /** One flat blade of green between two edges, bent along the way. pts run from the stem to the tip. */
 function frond(b: B, pts: Vector3[], side: Vector3, half: number, up: Vector3, col: Color) {
@@ -225,7 +225,7 @@ export function makePropTypes(): Record<string, PropType> {
   const P = (n: string, geo: B, half: [number, number, number], cy: number, mass: number, mat: Mat, anchor: number, view: number, hp = 1e9, o: Partial<PropType> = {}) => (t[n] = { geo: geo.build(), half, cy, mass, mat, anchor, view, hp, ...o });
   P('lamp', new B().cyl(0x3d4246, METAL, 0, 3, 0, 0.06, 0.1, 6, 8).cyl(0x33373a, METAL, 0, 0.25, 0, 0.16, 0.2, 0.5, 8).box(0x3d4246, METAL, 0, 5.95, -0.75, 0.08, 0.08, 1.6).box(0x2c3033, METAL, 0, 5.92, -1.6, 0.26, 0.1, 0.6).box(0xffe3b0, GLOW, 0, 5.86, -1.6, 0.2, 0.03, 0.5), [0.1, 3, 0.1], 3, 160, 'metal', 5000, 130);
   P('trafficlight', new B().cyl(0x2c3033, METAL, 0, 2.6, 0, 0.08, 0.11, 5.2, 8).box(0x2c3033, METAL, 0, 5.1, -2.2, 0.1, 0.1, 4.4).box(0x16181a, MATTE, 0, 4.7, -4.1, 0.34, 0.95, 0.3).box(0x3a0d08, MATTE, 0, 5.0, -4.26, 0.2, 0.2, 0.04).box(0x6b5510, MATTE, 0, 4.7, -4.26, 0.2, 0.2, 0.04).box(0x1ba04c, SIGNAL, 0, 4.4, -4.26, 0.2, 0.2, 0.04), [0.12, 2.6, 0.12], 2.6, 260, 'metal', 7000, 150);
-  t.tree = { geo: tree(4), far: tree(4, 0), half: [0.24, 2.6, 0.24], cy: 2.6, mass: 420, mat: 'wood', anchor: 9000, view: 210, hp: 1e9 };
+  t.tree = { geo: tree(4), far: tree(4, 0), dim: tree(4, 0, 0), half: [0.24, 2.6, 0.24], cy: 2.6, mass: 420, mat: 'wood', anchor: 9000, view: 210, hp: 1e9 };
   { const b = new B().cyl(0x5a4433, MATTE, 0, 0.22, 0, 0.17, 0.27, 0.5, 8); for (let i = 0; i < 9; i++) { const a = i * 0.698, h = 0.18 + ((i * 7) % 5) * 0.09; b.add(new ConeGeometry(0.05, h, 4), i % 2 ? 0xc49a63 : 0xa67c4a, MATTE, Math.cos(a) * 0.12, 0.46 + h / 2, Math.sin(a) * 0.12, Math.sin(a) * 0.25, a, -Math.cos(a) * 0.25); } P('stump', b.cyl(0xc9a26a, MATTE, 0, 0.47, 0, 0.13, 0.16, 0.05, 8), [0.2, 0.25, 0.2], 0.25, 160, 'wood', 40000, 90); }
   { const b = new B(), W = 1.28, H = 6.4, CREAM = 0xf3e9d2, DARK = 0x1d2023, LACQUER: Fin = [0, 0.3, 0.05, 0]; // a tram car: its front is -Z like every vehicle
     b.box(0xffffff, PAINT, 0, 1.0, 0, W * 2, 1.0, H * 2 - 0.5).box(CREAM, LACQUER, 0, 2.92, 0, W * 2, 0.44, H * 2 - 0.5).box(DARK, GLASS, 0, 2.1, 0, W * 2 - 0.1, 1.24, H * 2 - 0.6).box(0xc9ccd0, METAL, 0, 3.24, 0, W * 2 - 0.3, 0.2, H * 2 - 0.9).box(DARK, MATTE, 0, 0.44, 0, W * 2 - 0.5, 0.3, H * 2 - 1.4).box(CREAM, LACQUER, 0, 1.47, 0, W * 2 + 0.04, 0.09, H * 2 - 0.48);

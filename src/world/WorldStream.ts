@@ -8,7 +8,7 @@ import type { GroundQuad, PropSpawn } from '../city/Blocks';
 import type { Surfaces } from '../render/TextureLab';
 import { cityMaterial, terrainMaterial } from '../render/CityMaterial';
 import { QuadMesh } from '../render/GeoWriter';
-import { uPass } from '../render/Film';
+import { SUN, uPass } from '../render/Film';
 import { SEA, CITIES, LAND, PLACES, PLATE, ROADS, SITES, TILE, cityRect, hasTile, placeAt, putTile, roadAt, type Place } from './Atlas';
 import { JOBS, LEVELS, NODE, SPAN, WOOD, farBox, type FarData, type Job, type NodeData, type RoadData, type SectorData, type TreeData } from './Baker';
 import type { Node } from './Terrain';
@@ -91,7 +91,7 @@ export class WorldStream {
 
   /** Skylines, roads and the coarse ground: always there, whatever the distance. */
   init() {
-    const { g } = this, { scene } = g.render, add = (q: QuadMesh, mat = this.city) => { const m = new Mesh(q.geo, mat); m.matrixAutoUpdate = false; m.receiveShadow = true; scene.add(m); return m; };
+    const { g } = this, { scene } = g.render, add = (q: QuadMesh, mat = this.city) => { const m = q.attach(new Mesh(q.geo, mat), () => false); m.matrixAutoUpdate = false; m.receiveShadow = true; scene.add(m); return m; }; this.shut(g.city.structures);
     for (const c of CITIES) if (c.id) for (let a = 0; a * 8 < c.i1 - c.i0; a++) for (let b = 0; b * 8 < c.j1 - c.j0; b++) this.ask<FarData>('far', [c.id, a, b], (d) => { const q = QuadMesh.from(d.mesh); q.geo.boundingSphere!.radius += 1; const f: Far = { q, mesh: add(q), parts: new Map(d.parts.map(([k, s, n]) => [k, [s, n]])) }; this.far.push(f); for (const k of f.parts.keys()) if (this.sectors.get(k)) this.skyline(k, false); });
     this.ask('verges', [], (d: SectorData['mesh']) => { const q = QuadMesh.from(d); add(q); g.ground.pave(q); });
     const rm = this.city.clone() as MeshStandardMaterial; rm.onBeforeCompile = this.city.onBeforeCompile; rm.customProgramCacheKey = this.city.customProgramCacheKey; rm.polygonOffset = true; rm.polygonOffsetFactor = -2; rm.polygonOffsetUnits = -4;
@@ -134,7 +134,7 @@ export class WorldStream {
     if (now && this.gentle && away > 30) { this.steps.push(() => this.open(key, d, false)); return; }
     const { g } = this; if (this.sectors.get(key) || !this.sectors.has(key)) return; const chunk = this.free.pop() ?? g.chunks.length, q = QuadMesh.from(d.mesh), mesh = q.attach(new Mesh(q.geo, this.city), () => uPass[0] > 0); g.chunks[chunk] = q; mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; g.render.scene.add(mesh); this.skyline(key, false);
     const list = d.structures.map((s) => Structure.revive(s, chunk)), gone = this.fallen.get(key); d.structures.forEach((s, i) => { if (s.above) { list[i].above = list[i + s.above]; list[i + s.above].below = list[i]; } });
-    const s: Sector = { key, chunk, mesh, structures: [], ground: d.ground, props: [], x: d.x, z: d.z, r: d.r }; this.sectors.set(key, s); list.forEach((st, i) => { (st as { home?: [string, number] }).home = [key, i]; if (gone?.has(i)) { q.toggle(st.quad0, st.quad1 - st.quad0, false); q.drop(st.fine0, st.fine1 - st.fine0); st.top = 0; } else s.structures.push(st); });
+    const s: Sector = { key, chunk, mesh, structures: [], ground: d.ground, props: [], x: d.x, z: d.z, r: d.r }; this.sectors.set(key, s); list.forEach((st, i) => { (st as { home?: [string, number] }).home = [key, i]; if (gone?.has(i)) { q.toggle(st.quad0, st.quad1 - st.quad0, false); q.drop(st.fine0, st.fine1 - st.fine0); st.top = 0; } else s.structures.push(st); }); this.shut(s.structures);
     const alive = (f: () => void) => () => { if (this.sectors.get(key) === s) f(); }, jobs: (() => void)[] = [];
     jobs.push(() => { for (const x of s.ground) x.chunk = chunk; g.ground.add(s.ground); }); for (let i = 0; i < s.structures.length; i += 8) { const part = s.structures.slice(i, i + 8); jobs.push(() => { for (const x of part) { g.city.structures.push(x); g.destruct.raise(x); } }); }
     for (const x of s.structures) { const id = this.idOf(x), m = this.scars.get(id); if (m) jobs.push(() => { g.destruct.restore(x, m, id); this.scars.delete(id); }); }
@@ -184,7 +184,10 @@ export class WorldStream {
     for (const [k, d] of this.ready) { const put = (a: number, b: number, h: Float32Array) => { if (!hasTile(a, b)) putTile(a, b, h); }, [job, q] = k.split(':'); if (job === 'rise') { const [a, b] = q.split(',').map(Number); put(a, b, d as Float32Array); } if (job === 'node') { const [, a, b] = q.split(',').map(Number); (d as NodeData).tiles?.forEach((h, i) => put(a * 2 + (i & 1), b * 2 + (i >> 1), h)); } } // heights first: everything else stands on them
     this.t += 0.01; this.eye.value.copy(this.g.player.pos); this.patches(true); this.g.terrain.solid(this.g.player.pos, 170, 99); this.g.ground.solid(this.g.player.pos, 170, 999); this.flush(); this.blocks(true); this.country(true); this.nearby(true); this.trip = null; this.ready.clear();
   }
-  private turn = 0;
+  private turn = 0; private whole = new WeakSet<Structure>();
+  /** A house is closed until somebody breaks into it: then the backs of its walls can be seen, in the very same picture. Called before every picture. */
+  seal() { const { g } = this; QuadMesh.sun.copy(SUN); for (const s of g.destruct.active) if (this.whole.delete(s)) g.chunks[s.chunk].seal(s.quad0, s.quad1 - s.quad0, false); }
+  private shut(l: Structure[]) { for (const s of l) if (s.spec.kind === 'building' && !s.spec.skeleton && s.spec.roof !== 'deck' && !s.active && s.top > 0 && this.g.chunks[s.chunk]?.geo) { this.whole.add(s); this.g.chunks[s.chunk].seal(s.quad0, s.quad1 - s.quad0, true); } }
   /** Which small parts are drawn follows the player, one neighbourhood a frame. */
   private nearby(all = false) { const { x, y, z } = this.g.player.eye, l = this.g.chunks; for (let i = 0; i < l.length; i++) { const q = l[(this.turn = (this.turn + 1) % l.length)]; if (q.geo && q.lod(x, y, z) && !all) return; } }
   flush() { for (const f of [...this.soon.splice(0), ...this.steps.splice(0)]) f(); }

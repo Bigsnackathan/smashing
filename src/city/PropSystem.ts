@@ -345,7 +345,7 @@ export class PropSystem {
   /** Props that have appeared since the last frame. */
   private fresh: Prop[] = [];
   /** Which mesh draws a prop at this squared distance; null when it is too far to see. */
-  private look(p: Prop, d2: number, lod: number) { const v = p.type.view * lod; return p.unique || d2 >= v * v ? null : p.type.far && d2 > (this.g.perf.tier ? 3844 : 1296) ? p.name + '@' : p.name; }
+  private look(p: Prop, d2: number, lod: number) { const v = p.type.view * lod; return p.unique || d2 >= v * v ? null : p.type.far && d2 > (this.g.perf.tier ? 3844 : 1296) ? p.type.dim && d2 > (this.g.perf.tier ? 19600 : 8100) ? p.name + '@@' : p.name + '@' : p.name; }
   /** Puts a prop in the mesh that suits its distance from c, which may be none, and gives it a body if it is close. */
   private judge(p: Prop, c: Vector3, lod: number) {
     const d2 = (p.pos.x - c.x) ** 2 + (p.pos.z - c.z) ** 2, n = this.look(p, d2, lod); if (d2 < 48 * 48 && !p.body) this.wake(p);
@@ -355,7 +355,7 @@ export class PropSystem {
   }
   /** Room for more of one kind. In a headset knee-high things get a contact patch instead of a shadow (Contact). */
   private grow(n: string, t: PropType, near: boolean) {
-    const old = this.meshes[n], mesh = new InstancedMesh(near ? t.geo : t.far!, this.mat, Math.max(16, Math.ceil((old?.list.length ?? 0) * 1.6))); mesh.receiveShadow = near; mesh.castShadow = near && (this.g.perf.tier > 0 || !low(t) && n !== 'gianthead' && n !== 'giantslab'); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE); mesh.boundingSphere = new Sphere(); mesh.count = 0;
+    const old = this.meshes[n], mesh = new InstancedMesh(near ? t.geo : n.endsWith('@@') ? t.dim! : t.far!, this.mat, Math.max(16, Math.ceil((old?.list.length ?? 0) * 1.6))); mesh.receiveShadow = near; mesh.castShadow = near && (this.g.perf.tier > 0 || !low(t) && n !== 'gianthead' && n !== 'giantslab'); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE); mesh.boundingSphere = new Sphere(); mesh.count = 0;
     if (old) { mesh.instanceMatrix.array.set(old.mesh.instanceMatrix.array); mesh.instanceColor!.array.set(old.mesh.instanceColor!.array); mesh.boundingSphere.copy(old.mesh.boundingSphere!); this.group.remove(old.mesh); old.mesh.dispose(); }
     this.group.add(mesh); const e: Drawn = { mesh, list: old?.list ?? [], moved: true, seen: 1e9 }; this.meshes[n] = e;
     // Reflections look the other way and shadows fall from behind, so those still draw every one

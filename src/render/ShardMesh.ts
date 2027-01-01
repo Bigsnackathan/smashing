@@ -224,6 +224,7 @@ export class ShardMesh {
   /** The same for the sun: the side of a piece towards it throws the whole shadow. */
   private dark = (l: Lot, s: Sight, I: Uint32Array, n: number) => {
     const e = s.sun, { nor: N, dead: D, data: W } = this, all = !!l.body, R = l.rad + s.move + 1, lx = e[2], ly = e[6], lz = e[10]; if (!all && (Math.abs(e[0] * l.x + e[4] * l.y + e[8] * l.z + e[12]) > s.reach + R || Math.abs(e[1] * l.x + e[5] * l.y + e[9] * l.z + e[13]) > s.reach + R)) return n;
+    if (!all && l.rad < 0.02 * (Math.hypot(l.x - s.x, l.y - s.y, l.z - s.z) - 4)) return n; // the shadow of a brick thirty metres off is smaller than a dot of the shadow picture is at a slant
     for (let i = l.r.start, end = i + l.r.count; i < end; i += 3) { const m = i * 4; if (D[i / 3] || (!all && N[m] * lx + N[m + 1] * ly + N[m + 2] * lz < -12 && W[m] !== L.METAL && W[m] !== L.PLASTER)) continue; I[n++] = i; I[n++] = i + 1; I[n++] = i + 2; }
     return n;
   };

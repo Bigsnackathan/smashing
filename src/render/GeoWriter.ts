@@ -1,4 +1,5 @@
-import { BufferAttribute, BufferGeometry, Sphere, Vector3, type Mesh } from 'three';
+import { BufferAttribute, BufferGeometry, Sphere, Vector3, type Camera, type Mesh } from 'three';
+import { inView } from './Sight';
 
 export type RGB = [number, number, number];
 /** How far away small parts are drawn, in metres. The shader has let them sink into the wall by then. */
@@ -31,15 +32,38 @@ export class QuadMesh {
   /** Takes groups of small parts away for good. */
   drop(from: number, n = 1) { for (let i = from; i < from + n; i++) this.parts[i * 8 + 1] = 0; this.stale = true; }
   private ball: number[] = []; private stale = true; private room = 0; private shown = 0; private x = 1e9; private y = 0; private z = 0;
-  /** Small parts are left out of shadows and reflections. */
-  attach(m: Mesh, mirrored: () => boolean) { const g = this.geo, set = (on: boolean) => g.setDrawRange(0, (this.coarse + (on ? this.shown : 0)) * 6); set(false); if (!this.room) return m; m.onBeforeRender = () => set(!mirrored()); m.onBeforeShadow = () => set(false); return m; }
-  /** Picks the small parts for an eye at this place. True if that took work. */
+  /** Small parts are left out of shadows and reflections. So is, each time, everything that lies outside the picture. */
+  attach(m: Mesh, mirrored: () => boolean) {
+    const g = this.geo, set = (from: number, quads: number) => g.setDrawRange(from, quads * 6), b = this.ball, in_ = (cam: Camera) => inView(cam, b[4] - 1, 2 * b[1] - b[8] - 1, b[5] - 1, b[6] + 1, b[8] + 1, b[7] + 1);
+    m.onBeforeRender = (_r, _s, cam) => { const e = cam.matrixWorld.elements; if (!in_(cam)) g.setDrawRange(1e9, 0); else if (mirrored()) set(0, this.coarse); else if (this.faced >= 0 && Math.hypot(e[12] - this.x, e[13] - this.y, e[14] - this.z) < this.slack) set(this.base, this.faced + this.shown); else set(0, this.coarse + this.shown); };
+    m.onBeforeShadow = (_r, _o, _c, cam) => { if (!in_(cam)) g.setDrawRange(1e9, 0); else if (this.sunny >= 0) set(this.base + (this.coarse + this.room) * 6, this.sunny); else set(0, this.coarse); }; return m;
+  }
+  /** Where the sun is, for all of them. */
+  static sun = new Vector3(0, 1, 0);
+  /** Walls of a house nobody has broken into: 1 for each quad whose back can never be seen. */
+  private closed: Uint8Array | null = null;
+  /** Behind all quads and the small parts lies a second list, with only the walls that face the eye, and a third with those that face the sun. They hold while the eye is less than `slack` from where they were made. */
+  private faced = -1; private sunny = -1; private slack = 0; private lit = new Vector3(); private spots = [new Int32Array(0), new Int32Array(0)];
+  private get base() { return (this.coarse + (this.whole ? this.room : 0)) * 6; }
+  /** Says whether a run of walls belongs to a house that is closed all round. Broken ones are drawn from both sides: one looks into them. */
+  seal(q: number, n: number, on: boolean) { if (on) this.closed ??= new Uint8Array(this.coarse); if (!this.closed || n <= 0) return; this.closed.fill(on ? 1 : 0, q, q + n); this.stale = true; if (!on) this.faced = this.sunny = -1; }
+  /** Picks the small parts and the walls for an eye at this place. True if that took work. */
   lod(x: number, y: number, z: number) {
-    if (!this.room) return false; const b = this.ball, away = Math.hypot(Math.max(0, b[4] - x, x - b[6]), Math.max(0, y - b[8]), Math.max(0, b[5] - z, z - b[7])); if (away > 125) { this.shown = 0; this.x = 1e9; if (away > 165 && this.whole) this.load(false); return false; }
-    if (!this.whole) this.load(true);
-    if (!this.stale && Math.hypot(x - this.x, y - this.y, z - this.z) < 2.5) return false; this.stale = false; this.x = x; this.y = y; this.z = z; const P = this.parts, I = this.index; let i = this.coarse * 6, n = 0;
-    for (let k = 0; k < P.length; k += 8) { const c = P[k + 1]; if (!c) continue; const dx = x - P[k + 2], dy = y - P[k + 3], dz = z - P[k + 4]; if (dx * dx + dy * dy + dz * dz > P[k + 7] * P[k + 7] || dx * P[k + 5] + dz * P[k + 6] < -3 || n + c > this.room) continue; n += c; for (let v = (this.coarse + P[k]) * 4, e = v + c * 4; v < e; v += 4) { I[i++] = v; I[i++] = v + 1; I[i++] = v + 2; I[i++] = v; I[i++] = v + 2; I[i++] = v + 3; } }
-    this.shown = n; if (n) { const a = this.geo.index!; a.addUpdateRange(this.coarse * 6, n * 6); a.needsUpdate = true; } return true;
+    const b = this.ball, away = Math.hypot(Math.max(0, b[4] - x, x - b[6]), Math.max(0, y - b[8]), Math.max(0, b[5] - z, z - b[7])), near = away <= 125 && this.room > 0; if (!near) { this.shown = 0; if (away > 165 && this.whole) this.load(false); if (!this.closed) { this.x = 1e9; return false; } }
+    if (near && !this.whole) this.load(true); const sun = QuadMesh.sun, turned = this.sunny >= 0 && this.lit.dot(sun) < 0.9996, step = away <= 125 ? 2.5 : away * 0.2;
+    if (!this.stale && !turned && Math.hypot(x - this.x, y - this.y, z - this.z) < step) return false; this.stale = false; this.x = x; this.y = y; this.z = z; const P = this.parts, I = this.index; let i = this.coarse * 6, n = 0;
+    if (near) for (let k = 0; k < P.length; k += 8) { const c = P[k + 1]; if (!c) continue; const dx = x - P[k + 2], dy = y - P[k + 3], dz = z - P[k + 4]; if (dx * dx + dy * dy + dz * dz > P[k + 7] * P[k + 7] || dx * P[k + 5] + dz * P[k + 6] < -3 || n + c > this.room) continue; n += c; for (let v = (this.coarse + P[k]) * 4, e = v + c * 4; v < e; v += 4) { I[i++] = v; I[i++] = v + 1; I[i++] = v + 2; I[i++] = v; I[i++] = v + 2; I[i++] = v + 3; } }
+    this.shown = n; const a = this.geo.index!; if (n) { a.addUpdateRange(this.coarse * 6, n * 6); a.needsUpdate = true; } if (!this.closed) return true;
+    this.slack = away <= 125 ? 4 : away * 0.25; const at = this.base, [A, S] = this.spots; i = this.turn(at, A, x, y, z, 1, -this.slack - 1); this.faced = (i - at) / 6; I.copyWithin(i, this.coarse * 6, (this.coarse + n) * 6); a.addUpdateRange(at, (this.faced + n) * 6); a.needsUpdate = true;
+    // Shadows reach fifty metres. What a closed house throws is thrown by the walls in the light, and the road lies under everything
+    if (this.whole && away < 60) { this.lit.copy(sun); const o = at + (this.coarse + this.room) * 6, e = this.turn(o, S, sun.x, sun.y, sun.z, 0, -0.03); this.sunny = (e - o) / 6; a.addUpdateRange(o, e - o); } else this.sunny = -1; return true;
+  }
+  /** Lists the walls that face a point, or a direction if k is 0. What lies flat always counts: the small boxes on a house have no floor, and from the street one sees the back of their lid. */
+  private turn(i: number, spots: Int32Array, x: number, y: number, z: number, k: number, least: number) {
+    const { pos: P, nor: N } = this.all, C = this.closed!, I = this.index; for (let q = 0, n = this.coarse; q < n; q++) {
+      const s = q * 6, o = q * 12, m = q * 16; spots[q] = -1; if (I[s] === I[s + 1]) continue; if (C[q] && Math.abs(N[m + 1]) < 12) { if ((N[m] * (x - P[o] * k) + N[m + 1] * (y - P[o + 1] * k) + N[m + 2] * (z - P[o + 2] * k)) / 127 < least) continue; } else if (!k && N[m + 1] > 120 && P[o + 1] < 0.03 && P[o + 1] > -0.5) continue;
+      spots[q] = i; for (let j = 0; j < 6; j++) I[i++] = I[s + j];
+    } return i;
   }
   geo!: BufferGeometry;
   private index!: Uint32Array;
@@ -83,7 +107,7 @@ export class QuadMesh {
   private fill(a: QuadArrays) {
     this.coarse = a.coarse; this.ball = a.ball; this.parts = a.parts; this.room = Math.min(a.quads - a.coarse, 12000);
     const g = (this.geo = new BufferGeometry()); this.all = a;
-    this.index = new Uint32Array((a.coarse + this.room) * 6); for (let q = 0; q < a.coarse; q++) this.restore(q);
+    this.index = new Uint32Array((a.coarse * 3 + this.room * 2) * 6); this.spots = [0, 1].map(() => new Int32Array(a.coarse).fill(-1)); for (let q = 0; q < a.coarse; q++) this.restore(q);
     this.load(false); g.boundingSphere = new Sphere(new Vector3(a.ball[0], a.ball[1], a.ball[2]), a.ball[3]);
     return g;
   }
@@ -92,14 +116,17 @@ export class QuadMesh {
   private load(whole: boolean) {
     this.whole = whole; const g = this.geo, a = this.all, n = whole ? a.quads : a.coarse; g.dispose();
     g.setAttribute('position', new BufferAttribute(a.pos.subarray(0, n * 12), 3)); g.setAttribute('normal', new BufferAttribute(a.nor.subarray(0, n * 16), 4, true)); g.setAttribute('aUv', new BufferAttribute(a.uv.subarray(0, n * 8), 2)); g.setAttribute('aTint', new BufferAttribute(a.tint.subarray(0, n * 16), 4, true)); g.setAttribute('aData', new BufferAttribute(a.data.subarray(0, n * 16), 4));
-    g.setIndex(new BufferAttribute(this.index.subarray(0, (a.coarse + (whole ? this.room : 0)) * 6), 1));
+    g.setIndex(new BufferAttribute(this.index.subarray(0, whole ? this.index.length : a.coarse * 12), 1)); g.setDrawRange(0, a.coarse * 6); this.faced = this.sunny = -1; this.stale = true;
   }
   private restore(q: number) { const i = q * 6, v = q * 4, x = this.index; x[i] = x[i + 3] = v; x[i + 1] = v + 1; x[i + 2] = x[i + 4] = v + 2; x[i + 5] = v + 3; }
   /** Shows or hides a run of quads. */
   toggle(q: number, n: number, on: boolean) {
-    if (on) for (let i = q; i < q + n; i++) this.restore(i); else this.index.fill(0, q * 6, (q + n) * 6);
-    const a = this.geo.index!; a.addUpdateRange(q * 6, n * 6); a.needsUpdate = true;
+    if (on) for (let i = q; i < q + n; i++) this.restore(i); else this.index.fill(0, q * 6, (q + n) * 6); const a = this.geo.index!; a.addUpdateRange(q * 6, n * 6); a.needsUpdate = true;
+    if (on) { this.faced = this.sunny = -1; this.stale = true; } else for (let i = q; i < q + n; i++) this.forget(i);
   }
+  /** Takes a quad out of the lists that were made from the first. */
+  private forget(q: number) { const a = this.geo.index!; if (this.faced >= 0) this.out(a, this.spots[0][q]); if (this.sunny >= 0) this.out(a, this.spots[1][q]); }
+  private out(a: BufferAttribute, i: number) { if (i < 0 || i === undefined) return; this.index.fill(0, i, i + 6); a.addUpdateRange(i, 6); }
 
   /** Marks a quad as cracked, sooted or dark. See WOUND in CityMaterial. */
   wound(q: number, w: number) {
@@ -121,6 +148,6 @@ export class QuadMesh {
     this.index.fill(0, i, i + 6);
     const a = this.geo.index!;
     a.addUpdateRange(i, 6);
-    a.needsUpdate = true;
+    a.needsUpdate = true; this.forget(q);
   }
 }

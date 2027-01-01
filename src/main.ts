@@ -13,14 +13,17 @@ let done = 0;
 const progress = async (t: string, k: number) => { msg.textContent = t; done = k; repaint(); await new Promise((r) => setTimeout(r, 16)); };
 let last = 0;
 
+/** Is every program ready? */
+let warm = false;
 function loop(t: number, frame?: XRFrame) {
   const raw = Math.min(0.1, Math.max(0.001, (t - last) / 1000)); last = t;
   const t0 = performance.now();
   if (game.vr.away) game.vr.idle(game.input); // the headset's own menu is up, or it is off the head
   else if (!game.paused) game.update(raw, frame); else game.preview(raw);
+  if (!warm && !game.vr.active) warm = game.warm.step(); // behind the start page, a piece a frame
   game.draw(); game.perf.frame(raw, performance.now() - t0);
 }
-function play(vr: boolean) { game.begin(); game.paused = false; game.audio.start(); $('start').classList.add('off'); $('hud').classList.toggle('on', !vr); game.desktop.enabled = !vr; }
+function play(vr: boolean) { if (!warm) { warm = true; game.warm.finish(); } game.begin(); game.paused = false; game.audio.start(); $('start').classList.add('off'); $('hud').classList.toggle('on', !vr); game.desktop.enabled = !vr; }
 function menu() { deB.lastChild!.textContent = 'Keep playing'; $('tale').lastChild!.textContent = 'The city is holding its breath.'; $('start').classList.remove('off'); $('hud').classList.remove('on'); game.desktop.enabled = false; game.paused = true; }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, o: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e; };
