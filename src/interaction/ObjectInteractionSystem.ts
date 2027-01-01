@@ -195,7 +195,7 @@ export class ObjectInteractionSystem {
     this.climb[i] = null;
     if (c.ref.type === 'landmark') { this.g.destruct.strike(c.anchor, c.n, 90000 * this.g.scaling.power, true); this.g.haptics.pulse(i, 1, 140); return; }
     const before = new Set(this.g.destruct.debris);
-    this.g.destruct.damage(c.ref.ref, c.anchor, c.n, 0.55 + this.g.scaling.power * 0.28, true);
+    this.g.destruct.sudden(() => this.g.destruct.damage(c.ref.ref, c.anchor, c.n, 0.55 + this.g.scaling.power * 0.28, true));
     this.g.bus.emit('impact', { p: c.anchor, energy: 40000, material: c.ref.ref.spec.material, byPlayer: true });
     this.g.haptics.pulse(i, 1, 140);
     const piece = this.g.destruct.debris.filter((q) => !before.has(q)).sort((a, b) => b.area - a.area)[0];

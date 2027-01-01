@@ -45,6 +45,8 @@ export interface Panel {
   wound: number;
   /** Its window is about to go. */
   due?: boolean;
+  /** Pieces that have broken free and are about to leave. */
+  going?: number;
 }
 
 export interface Slab { y: number; panels: Panel[]; split: boolean; whole: Range | null; col: Collider | null }

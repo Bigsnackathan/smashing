@@ -96,6 +96,8 @@ export class ShardMesh {
     this.dirty.push({ start: s, count });
     return { start: s, count };
   }
+  /** Opens part of a range again, to write the same number of vertices anew. */
+  reopen(start: number, count: number) { this.w = start; this.end = start + count; this.dirty.push({ start, count }); }
   vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, layer: number, c: RGB, rnd: number, body: number, glass = 0) {
     const i = this.w++;
     if (i >= this.end) throw new Error('ShardMesh range overflow');

@@ -3,6 +3,21 @@ import { hash2 } from './math';
 /** Any seeded random source. */
 export interface Rng { next(): number; range(a: number, b: number): number }
 
+/** How a material comes apart. */
+export interface Break {
+  /** Speed at which the break runs outwards from a blow, in metres a second. Far below the speed of sound in the stuff, so that the eye can follow it. */
+  front: number;
+  /** Length of a piece across the panel against its height: wood splits along its boards. */
+  grain: number;
+  /** Number of pieces against concrete's. */
+  detail: number;
+  /** Seconds the last pieces at the rim of a hole hold on, at most. */
+  cling: number;
+}
+export const BREAKS: Record<string, Break> = {
+  glass: { front: 90, grain: 1, detail: 1.1, cling: 0.12 }, concrete: { front: 34, grain: 1, detail: 0.95, cling: 0.7 }, brick: { front: 28, grain: 1.35, detail: 1.15, cling: 0.55 },
+  wood: { front: 22, grain: 3, detail: 0.95, cling: 0.45 }, metal: { front: 18, grain: 1, detail: 0.5, cling: 0.3 }, asphalt: { front: 34, grain: 1, detail: 1, cling: 0.3 },
+};
 /** One irregular piece of a panel, in panel space (x along u, y along v). */
 export interface Shard {
   pts: number[];            // x0, y0, x1, y1, ... counter-clockwise
@@ -57,7 +72,10 @@ export function solidStrips(w: number, h: number, wins: readonly (readonly numbe
  * Voronoi fracture with sites crowded around the impact, so pieces are small at the breach and large further out.
  * Straight fracture lines get a matching kink on both sides, which keeps pieces irregular but gap-free.
  */
-export function fracture(w: number, h: number, wins: readonly (readonly number[])[], ix: number, iy: number, r: number, rng: Rng, detail = 1): Shard[] {
+export function fracture(w: number, h: number, wins: readonly (readonly number[])[], ix: number, iy: number, r: number, rng: Rng, detail = 1, grain = 1): Shard[] {
+  if (grain !== 1) { // broken as a squeezed panel, then drawn out again along the grain
+    const k = 1 / Math.sqrt(grain), list = fracture(w * k, h / k, wins, ix * k, iy / k, r, rng, detail); for (const s of list) { s.cx /= k; s.cy *= k; for (let i = 0; i < s.pts.length; i += 2) { s.pts[i] /= k; s.pts[i + 1] *= k; } } return list;
+  }
   const sites: [number, number][] = [];
   const near = Math.round(6 * detail), far = Math.round(Math.min(14, 4 + (w * h) / 3.2) * detail);
   for (let i = 0; i < near; i++) { const a = (i / near) * 6.283 + rng.range(-0.5, 0.5), d = r * rng.range(0.15, 0.95); sites.push([ix + Math.cos(a) * d, iy + Math.sin(a) * d]); }
