@@ -59,7 +59,7 @@ export class Ragdoll {
   private n: number; private P: Vec[] = []; private Q: Quat[] = []; private C: Vec[] = []; private U: Vec[] = []; private W: Vec[] = []; private F: Vec[] = []; private T: Vec[] = [];
   private m: number[] = []; private I: number[] = []; private sub: number[][] = []; private own: JointDef[] = [];
   private goal: Vec[] = []; private bend: number[] = []; private tone: number[] = [];
-  private floorY = 0; private balance = 0; private riseT = -1; private wound: Vec | null = null; private woundPart = 1; private pain = 0; private clock = Math.random() * 9; private yaw = 0;
+  /** Height of the floor under the hips, or far below them where there is none. */ floorY = 0; private balance = 0; private riseT = -1; private wound: Vec | null = null; private woundPart = 1; private pain = 0; private clock = Math.random() * 9; private yaw = 0;
   /** Where each bone hangs on its parent, in the parent's space. */ private at: Vec[] = []; private look: number[] = []; private slack: { on: boolean; t: number; again: number; open: number }[] = [];
   private steps: { at: Vec; from: Vec; to: Vec; t: number }[] = []; private stepWait = 0; private steady = 0; private holds: (Hold | null)[] = [null, null]; private grabbed = 0; private stepsTaken = 0;
 
