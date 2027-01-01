@@ -90,7 +90,7 @@ export class PropSystem {
   wake(p: Prop): Body {
     if (p.body) return p.body;
     const { phys } = this.g, t = p.type;
-    const d = p.anchored ? RAPIER.RigidBodyDesc.fixed() : p.driven ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.08).setAngularDamping(0.5).setCcdEnabled(t.mass < 9000);
+    const d = p.anchored ? RAPIER.RigidBodyDesc.fixed() : p.driven ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.08).setAngularDamping(0.5).setCcdEnabled(t.mass < 9000).setAdditionalSolverIterations(t.mass > 300 ? HEAVY : 0);
     const b = phys.world.createRigidBody(d.setTranslation(p.pos.x, p.pos.y, p.pos.z).setRotation(p.quat));
     const [x, y, z] = t.half;
     // half and cy describe the bodywork of a car: its box has to reach down to where the tyres stand, or the wheels sink into the road
@@ -235,6 +235,12 @@ export class PropSystem {
     this.blast(at, r * 1.5, r * 1.9, true, p);
     this.g.combat.blast(at, r * 1.5, r * 1.6);
     const d = this.g.player.pos.distanceTo(at); if (d < r * 1.4) this.g.player.hurt((1 - d / (r * 1.4)) * 60, this.g.player.pos.clone().sub(at).normalize());
+  }
+  /** Pushes a thing off at dv metres per second along dir, a little to one side of its middle so that it tumbles. What it weighs is the caller's business. */
+  shove(p: Prop, dir: Vector3, dv: number) {
+    if (p.gone || p.held || p.anchored || p.driven || (p.ghost && this.g.coop.things.rigid(p))) return; const b = this.loosen(p), m = p.type.mass, h = p.type.half;
+    b.applyImpulseAtPoint(dir.clone().multiplyScalar(dv * m), V((Math.random() - 0.5) * h[0] * 0.5, (Math.random() - 0.2) * h[1] * 0.6, (Math.random() - 0.5) * h[2] * 0.3).applyQuaternion(p.quat).add(p.pos), true);
+    p.thrownByPlayer = true; if (!p.thrownAt) p.thrownAt = p.pos.clone();
   }
   /** Radial shove. Strong ones also break light objects off their footing. */
   blast(c: Vector3, r: number, dv: number, damage: boolean, skip?: Prop) {
@@ -427,5 +433,7 @@ export class PropSystem {
   }
 }
 const DOWN = { x: 0, y: -1, z: 0 };
+/** More rounds for the solver wherever something heavy lies in the heap. With the usual three, a pile of cars that lands makes speed out of nothing: a car could jump up at 13 m/s. */
+const HEAVY = 5;
 /** Stands for being flattened by something enormous. */
 const FLAT: Dent = { p: V(), dir: V(), r: -1, depth: 0 };
