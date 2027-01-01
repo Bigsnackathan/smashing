@@ -41,6 +41,7 @@ Pick a power and a look on the start page, or in VR from the menu (Y). The choic
 | **Grapple** (gold) | Lines of hard light from both wrists: point up at a building and hold a trigger to swing, let go and use the other hand, press A to zip to the hold. On a car, a person or a wall the same line yanks it out, swings it round and throws it. Dive (right stick down), tie people up (clap), tear a whole street into one knot (fists above your head and both triggers) |
 | **Speed** (magenta) | Click the left stick and the world slows to a crawl while you do not. Run up buildings and over the roof, across water, past traffic. Tap a trigger to dart at someone, hold it for a flurry that lands all at once, run in a tight circle to raise a whirlwind, and stop time altogether (fists above your head and both triggers) |
 | **Size** (bone) | Hold both triggers and pull your hands apart to grow, push them together to shrink: as small as a can (nobody notices you), your own size, as big as a house, and taller than the roofs around you. The right trigger is a shrink ray for people and cars, the left one makes things bigger. A giant's steps flatten cars, his fist takes the front off a building, and both triggers with your fists above your head are a quake |
+| **Ice** (pale blue) | Hold a trigger and a stream of cold freezes people, cars, walls, streets and water; tap it for an ice lance. Whatever is frozen shatters at the next blow, people and cars slip on the iced street, and water freezes under your feet. Hold A and look where you want to go: a ramp of ice grows ahead of you and you ride it. Both triggers with your fists above your head freeze the whole block |
 
 **The storm hammer** lies in the first plaza. Only the lightning hero can lift it; for anyone else it will not move. Grip and swing it, let go to throw it through a building, squeeze an empty hand to call it back from anywhere, hold it up to charge it with lightning. On a keyboard: Y lifts, throws and calls. An original design, built in code (`src/powers/HammerSystem.ts`).
 
@@ -118,7 +119,7 @@ URL options: `?quality=low` or `?quality=high` forces a detail level, `?debug` e
 | PlayerController | `player/PlayerController.ts` | Capsule movement, view, hands, health |
 | VRController | `player/VRController.ts` | WebXR session and Touch controllers |
 | DesktopInput | `player/DesktopInput.ts` | Keyboard and mouse driving the same simulated hands |
-| PowerSystem, FireSystem, Glow | `powers/` | The heroes, spreading fire, flames and lightning; LineSystem swings, yanks and ties up; RushSystem slows the world and runs up walls; SizeSystem grows and shrinks him and everything else; SuitSystem calls and dismisses the armor |
+| PowerSystem, FireSystem, Glow | `powers/` | The heroes, spreading fire, flames and lightning; LineSystem swings, yanks and ties up; RushSystem slows the world and runs up walls; SizeSystem grows and shrinks him and everything else; IceSystem freezes, shatters and lays the ramp; SuitSystem calls and dismisses the armor |
 | Response | `combat/Response.ts` | Who comes, how strong, and when they rest |
 | Menu, Settings | `ui/Menu.ts`, `core/Settings.ts` | In-VR panel and saved choices |
 | TransformationSystem | `player/TransformationSystem.ts` | Trigger logic, three timed sequences, clothing damage, rage |

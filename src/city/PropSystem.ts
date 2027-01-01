@@ -112,7 +112,7 @@ export class PropSystem {
   /** An impact of the given energy at a point on this object. */
   hit(p: Prop, at: Vector3, dir: Vector3, energy: number, byPlayer: boolean, push = true) {
     if (p.gone) return;
-    const t = p.type;
+    const t = p.type; energy *= this.g.powers.ices.crack(p, energy, dir);
     if (p.anchored && energy < t.anchor) { if (energy > 200) this.g.bus.emit('impact', { p: at, energy, material: t.mat, byPlayer }); return; }
     if (t.limb && p.driven && t.mat === 'concrete' && !byPlayer) { if (energy < 200000) return; energy = 60000; } // masonry it brings down on itself; a whole storey still counts
     if (t.limb && p.driven) energy = Math.min(energy, 170000); if (p.armor > 0 && p.driven && (p.armor -= energy) > 0) { if (t.mat === 'concrete') { this.g.bus.emit('impact', { p: at.clone(), energy, material: 'concrete', byPlayer }); this.g.fx.chips(at, dir.clone().multiplyScalar(-6), 12, 0.2, 'concrete', 0.5); this.g.fx.dust(at, 2, 1.2, dir.clone().multiplyScalar(-1), 'concrete'); } else { this.g.bus.emit('vehicleHit', { p: at.clone(), energy }); this.dentProp(p, at, dir, energy); this.g.fx.chips(at, dir.clone().multiplyScalar(-4), 6, 0.08, 'metal'); } return; }

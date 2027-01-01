@@ -469,7 +469,7 @@ export class DestructionSystem {
   }
 
   damage(s: Structure, p: Vector3, dir: Vector3, R: number, byPlayer: boolean): number {
-    if (R < 0.12) return 0;
+    if (R < 0.12) return 0; if (R > 0.5) R *= this.g.powers.ices.brittle(s, p, R);
     this.activate(s);
     if (byPlayer) s.byPlayer = true;
     const sp = s.spec, hit: Panel[] = [], glass: Panel[] = [];

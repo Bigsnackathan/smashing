@@ -18,7 +18,7 @@ export const GROUPS = {
 };
 
 /** Whoever owns a collider. Systems resolve hits through this table instead of through scene lookups. */
-export interface Owner { type: 'ground' | 'structure' | 'prop' | 'npc' | 'shard' | 'block' | 'player' | 'hand' | 'ragdoll' | 'landmark' | 'chunk'; ref: any; part?: any }
+export interface Owner { type: 'ground' | 'structure' | 'prop' | 'npc' | 'shard' | 'block' | 'player' | 'hand' | 'ragdoll' | 'landmark' | 'chunk' | 'ice'; ref: any; part?: any }
 export type Contact = Impact<Owner>;
 
 /** SMASHING's use of the Physx-1 world: its collision groups, its static boxes, and velocities as three.js vectors. */

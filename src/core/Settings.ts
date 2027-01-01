@@ -1,4 +1,4 @@
-export type PowerType = 'green' | 'red' | 'blue' | 'purple' | 'steel' | 'amber' | 'pink' | 'bone';
+export type PowerType = 'green' | 'red' | 'blue' | 'purple' | 'steel' | 'amber' | 'pink' | 'bone' | 'ice';
 export type ResponseRate = 'peaceful' | 'relaxed' | 'normal' | 'intense';
 export type Difficulty = 'easy' | 'normal' | 'hard';
 export interface SettingsData { power: PowerType; response: ResponseRate; difficulty: Difficulty; turn: 'snap' | 'smooth'; comfort: 'off' | 'light' | 'strong'; hair: number; tone: number; shirt: number; pants: number; tips: 'on' | 'off'; music: 'on' | 'off'; sky: 'auto' | 'day' | 'golden' | 'sunset' | 'night' | 'storm' }

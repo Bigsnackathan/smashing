@@ -48,9 +48,10 @@ export class Flashes {
   }
 }
 /** The light each hero gives off. */
-const HERO = { green: [0.42, 1.25, 0.3], red: [1.4, 0.68, 0.24], blue: [0.45, 0.75, 1.3], purple: [0.9, 0.5, 1.4], steel: [0.4, 1.2, 1.0], amber: [1.35, 0.95, 0.3], pink: [1.4, 0.4, 0.85], bone: [1.2, 1.02, 0.7] };
+const HERO = { green: [0.42, 1.25, 0.3], red: [1.4, 0.68, 0.24], blue: [0.45, 0.75, 1.3], purple: [0.9, 0.5, 1.4], steel: [0.4, 1.2, 1.0], amber: [1.35, 0.95, 0.3], pink: [1.4, 0.4, 0.85], bone: [1.2, 1.02, 0.7], ice: [0.45, 1.05, 1.3] };
 /** Reach in metres, colour, strength, seconds. */
 const COLOR: Record<string, [number, number, number, number, number, number]> = {
+  iceShot: [9, 0.5, 0.86, 1, 2.4, 0.2], iceFreeze: [11, 0.5, 0.86, 1, 2.6, 0.35], iceBreak: [10, 0.6, 0.9, 1, 3, 0.2], iceSlide: [12, 0.5, 0.86, 1, 2.4, 0.4], iceBurst: [44, 0.5, 0.86, 1, 7, 1],
   sizeUp: [26, 1, 0.9, 0.65, 4, 0.8], sizeDown: [14, 1, 0.9, 0.65, 3, 0.6], sizeLess: [8, 1, 0.9, 0.65, 2.4, 0.25], sizeMore: [10, 1, 0.9, 0.65, 2.4, 0.25], sizeQuake: [36, 1, 0.9, 0.65, 5, 0.5],
   rushOn: [18, 1, 0.3, 0.62, 3.5, 0.4], rushDart: [11, 1, 0.3, 0.62, 3, 0.22], rushFreeze: [40, 1, 0.4, 0.7, 5, 0.9], rushThaw: [34, 1, 0.4, 0.7, 7, 0.4],
   lineShot: [6, 1, 0.78, 0.3, 1.6, 0.14], lineYank: [9, 1, 0.78, 0.3, 2.4, 0.2], lineKnot: [26, 1, 0.78, 0.3, 4, 1.2], lineSlam: [34, 1, 0.8, 0.35, 7, 0.4],

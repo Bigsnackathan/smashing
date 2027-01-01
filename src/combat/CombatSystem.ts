@@ -220,6 +220,7 @@ export class CombatSystem {
   /** dv is the speed the hit would give an average adult. blow tells how a fist landed, and makes the body take it before it flies. */
   struck(n: Npc, dir: Vector3, dv: number, at: Vector3, byPlayer: boolean, blow?: Blow) {
     if (n.state === 'ko' && !n.ragdoll) return;
+    if (n.ice > 0) { dv = dv * 1.6 + 5; blow = undefined; this.g.powers.ices.free(n, dir); } // what is frozen stiff cannot give
     // A riot shield turns a frontal blow aside until something heavy enough comes along
     const front = n.kind === 'shield' && !n.down && n.shocked <= 0 && dir.x * Math.sin(n.yaw) + dir.z * Math.cos(n.yaw) > 0.35 && dv < 24; if (front) { this.g.fx.chips(at, dir.clone().multiplyScalar(-3), 5, 0.05, 'metal'); this.g.bus.emit('impact', { p: at.clone(), energy: 3000, material: 'metal', byPlayer: false }); }
     const eff = dv * KINDS[n.kind].resist * (front ? 0.3 : 1), where = !blow || front ? 1 : blow.zone === 'head' ? 1.15 : blow.zone === 'arm' || blow.zone === 'leg' ? 0.85 : 1; n.byPlayer = byPlayer; n.aware = 1;
@@ -240,7 +241,7 @@ export class CombatSystem {
   private release(n: Npc) {
     const L = n.r.launch; n.r.launch = null; n.r.hold = 0; if (!L) return; this.knock(n, L.vel, L.at); if (n.ragdoll && Math.abs(L.spin) > 1) n.ragdoll.spin(L.spin);
   }
-  knock(n: Npc, vel: Vector3, at?: Vector3) { n.met = null; n.rush.set(0, 0, 0); if (!n.down) this.gear.drop(n, vel); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
+  knock(n: Npc, vel: Vector3, at?: Vector3) { if (n.ice > 0) this.g.powers.ices.free(n, vel.clone().normalize()); n.met = null; n.rush.set(0, 0, 0); if (!n.down) this.gear.drop(n, vel); this.g.ragdolls.start(n, vel, at); n.go('ragdoll'); }
   blast(c: Vector3, r: number, dv: number) {
     for (const n of this.npcs) { const d = n.pos.clone().setY(n.pos.y + 0.9).sub(c), l = d.length(); if (l > r) continue; d.divideScalar(l || 1); d.y = Math.max(0.3, d.y); this.struck(n, d.normalize(), dv * (1 - l / r) + 1, c, true); }
   }
@@ -321,7 +322,7 @@ export class CombatSystem {
     this.linePts.length = 0; this.busy = 0; for (const n of this.npcs) if (n.state === 'attack' || n.state === 'charge' || n.state === 'leap') this.busy++; this.pace(dt); this.director(dt); ragdolls.update();
     for (const n of [...this.npcs]) {
       n.shocked = Math.max(0, n.shocked - dt); if (n.burn > 0) this.scorch(n, dt);
-      const d = n.pos.distanceTo(p.pos); n.far = d > 45;
+      const d = n.pos.distanceTo(p.pos); n.far = d > 45; if (n.ice > 0) { n.ice = Math.max(0, n.ice - dt); n.vel.set(0, 0, 0); this.bodyOf(n, d); continue; }
       if (n.ragdoll) { const c = n.pose.p[0]; n.pos.set(c.x, c.y - 0.2, c.z); }
       if (n.r.hold > 0) { // the hit still holds it: nothing moves but the shudder
         n.r.hold -= dt; if (n.ragdoll) for (const b of n.ragdoll.bodies) { b.setLinvel(ZERO, true); b.setAngvel(ZERO, true); } else { poseNpc(n, 1e-6); n.r.apply(n, dt); }
