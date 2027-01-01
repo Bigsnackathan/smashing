@@ -135,7 +135,8 @@ export class PlayerController {
     const f = this.follow; this.lean.ask(step.x, step.z, vr ? s.radius * 0.45 : 0, Math.hypot(this.vel.x, this.vel.z) > 0.3, raw, f);
     const want = V(this.vel.x * dt + f.x, (this.climbing ? 0 : vy0 + this.vel.y) * 0.5 * dt, this.vel.z * dt + f.z).add(this.g.interact.climbDelta); // half way between old and new speed, so a leap is as high at 72 frames as at 120
     const all = G.STATIC | G.BLOCK | (s.power < 1.5 && !this.g.powers.kit?.through ? G.PROP : 0), solid = this.jam < 1 ? all : all & ~G.PROP;
-    this.kcc.computeColliderMovement(this.col, want, undefined, query(solid), (c) => !this.g.interact.isHeld(c));
+    const { world } = phys, step0 = world.timestep; world.timestep = Math.max(1e-4, dt); // it pushes things at his speed, and works that out from the world's last step: in a held moment that was eight times too short
+    this.kcc.computeColliderMovement(this.col, want, undefined, query(solid), (c) => !this.g.interact.isHeld(c)); world.timestep = step0;
     const got = V().copy(this.kcc.computedMovement() as Vector3), was = this.grounded, vy = this.vel.y;
     this.grounded = this.kcc.computedGrounded() && this.vel.y <= 0.5;
     // On flat ground the solver sometimes returns almost no movement although nothing is in the way
@@ -222,6 +223,8 @@ export class PlayerController {
     }
   }
   private handWarps = 0;
+  /** Just before the world moves on by dt: body and hands meet it at the speed they really have, however slowly it runs. */
+  pace(dt: number, pdt: number, raw: number) { const { phys } = this.g; phys.pace(this.body, dt, pdt); for (const h of this.hands) phys.pace(h.body, dt, raw); }
   /** A blow that would throw the body back. It never moves a tracked head: there the hands feel it instead. */
   knock(v: Vector3) { if (this.g.vr.active) this.g.haptics.pulse('both', Math.min(1, 0.3 + v.length() * 0.08), 120); else this.vel.add(v); }
 

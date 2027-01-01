@@ -94,6 +94,16 @@ export class World<O = any> {
     if (i === n - 1) L.length = 0;
   }
 
+  /**
+   * Bodies moved by hand, when the world runs slower than the hand that moves them: dt of the world passes while the body makes
+   * a movement that took `took`. Divided by the slow step that would be many times its speed, and with a mass without limit
+   * behind it. So it starts that much nearer to its goal: it arrives in the same place, with the speed it really has.
+   */
+  pace(b: Body, dt: number, took: number) {
+    if (!(dt < took * 0.999) || dt <= 0) return; const p = b.translation(), t = b.nextTranslation(), k = 1 - dt / took; if (p.x === t.x && p.y === t.y && p.z === t.z) return;
+    b.setTranslation(v3(p.x + (t.x - p.x) * k, p.y + (t.y - p.y) * k, p.z + (t.z - p.z) * k), true); b.setNextKinematicTranslation(t);
+  }
+
   step(dt: number) {
     if (dt <= 0) { this.contacts.length = 0; return; } // a frozen frame has no collisions, and must not repeat the last ones
     const t0 = performance.now(); this.world.timestep = Math.min(dt, 1 / 30);
@@ -119,7 +129,15 @@ export class World<O = any> {
   private measure(c: Impact<O>) {
     const ba = c.ca.parent(), bb = c.cb.parent(), ta = ba && this.tracks.get(ba.handle), tb = bb && this.tracks.get(bb.handle); if (!ta && !tb) return;
     let found = false; const { n, p } = this;
-    this.world.contactPair(c.ca, c.cb, (m, flipped) => { const k = m.numSolverContacts(); if (found || !k) return; set(p, 0, 0, 0); for (let i = 0; i < k; i++) { const q = m.solverContactPoint(i); if (q) set(p, p.x + q.x / k, p.y + q.y / k, p.z + q.z / k); } m.normal(n); if (flipped) set(n, -n.x, -n.y, -n.z); found = true; }); // the middle of the touching face, so a flat landing counts in full
+    this.world.contactPair(c.ca, c.cb, (m, flipped) => {
+      const k = m.numSolverContacts(), j = m.numContacts(); if (found || !(k || j)) return; set(p, 0, 0, 0); found = true;
+      if (k) for (let i = 0; i < k; i++) { const q = m.solverContactPoint(i); if (q) set(p, p.x + q.x / k, p.y + q.y / k, p.z + q.z / k); } // the middle of the touching face, so a flat landing counts in full
+      else { // the solver had nothing to push against, because the two slid past each other or already part, but where and how they touched is known all the same
+        for (let i = 0; i < j; i++) { const q = m.localContactPoint1(i); if (q) set(p, p.x + q.x / j, p.y + q.y / j, p.z + q.z / j); }
+        const f = flipped ? c.cb : c.ca, o = f.translation(), r = f.rotation(), x = 2 * (r.y * p.z - r.z * p.y), y = 2 * (r.z * p.x - r.x * p.z), z = 2 * (r.x * p.y - r.y * p.x); set(p, o.x + p.x + r.w * x + r.y * z - r.z * y, o.y + p.y + r.w * y + r.z * x - r.x * z, o.z + p.z + r.w * z + r.x * y - r.y * x);
+      }
+      m.normal(n); if (flipped) set(n, -n.x, -n.y, -n.z);
+    });
     if (!found) { // the bodies already parted again: use the line between them
       const a = c.ca.translation(), b = c.cb.translation(); if (ta && tb) set(n, b.x - a.x, b.y - a.y, b.z - a.z); else { const v = (ta ?? tb)!.v; set(n, v.x, v.y, v.z); if (!ta) set(n, -n.x, -n.y, -n.z); }
       const l = len(n) || 1; set(n, n.x / l, n.y / l, n.z / l); const q = (ta ?? tb)!.b.translation(); set(p, q.x, q.y, q.z);
