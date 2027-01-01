@@ -2,7 +2,7 @@
 import { LIMITS, watch } from './watch.mjs';
 import { open } from './harness.mjs';
 
-export async function play(seed, pics, kit, plateau) {
+export async function play(seed, pics, kit, plateau, name = 'vr') {
   pics = false; // a picture from another camera inside a session hangs the emulator
   const g = await open({ vr: true, width: 320, height: 180, query: '&quality=low', args: ['--enable-precise-memory-info', '--js-flags=--expose-gc'] }), t0 = Date.now();
   try {
@@ -16,7 +16,12 @@ export async function play(seed, pics, kit, plateau) {
       game.perf.frame = () => {}; W.ground = 40; window.grow = (s) => K.stage(s);
     });
     const click = () => g.page.evaluate(() => (document.getElementById('vr').offsetParent ? document.getElementById('vr') : [...document.querySelectorAll('button')].find((b) => /vr/i.test(b.id + b.textContent))).click());
-    const laps = 7; for (let lap = 0; lap < laps; lap++) {
+    if (name === 'wreck') { // what a wrecked city costs to draw: five houses down around a crossing, and a look all the way round
+      await click(); await g.page.waitForFunction(() => game.vr.active, null, { timeout: 20000 });
+      await g.ev(async () => { const P = game.player, V = W.V, yaw = P.yaw; W.ground = 0; await frames(20); game.settings.set('power', 'green'); grow(1); game.travel(V(20, 0, 60)); await frames(40); const round = async (what) => { W.phase = what; let top = [0, 0]; for (let k = 0; k < 8; k++) { P.yaw = yaw + k * 0.7854; await frames(2); both.length = 0; on = 2; await frames(3); for (const b of both) { top[0] = Math.max(top[0], b[0]); top[1] = Math.max(top[1], b[1]); } } W.M[what + ', draw calls of both eyes'] = top[0]; W.M[what + ', triangles of both eyes'] = top[1]; if (top[0] > 260) W.note('more draw calls than the headset may have, ' + what, top[0], 'at most 260'); if (top[1] > 9e5) W.note('more triangles than the headset may have, ' + what, top[1], 'at most 900000'); };
+        await round('whole city'); W.phase = 'five fall'; const L = K.houses(P.pos.x, P.pos.z, 130, 3).slice(0, 5); for (const S of L) { K.fall(S); await frames(12); } for (const S of K.houses(P.pos.x, P.pos.z, 130, 3).slice(0, 6)) for (let k = 0; k < 4; k++) { K.wall(S, 3, 9e5, 2); await frames(4); } for (let k = 0; k < 6; k++) game.combat.slam(V(P.pos.x + k * 6 - 15, 0, P.pos.z + 8), 1.3); await round('while it falls'); await frames(600); await round('wrecked city'); });
+    }
+    const laps = name === 'wreck' ? 0 : 7; for (let lap = 0; lap < laps; lap++) {
       await g.ev((l) => { W.phase = 'visit ' + l; D.position.set(0, l % 3 === 2 ? 1.15 : 1.7, 0); home(); }, lap); await click(); await g.page.waitForFunction(() => game.vr.active, null, { timeout: 20000 });
       await g.ev(async (lap) => {
         const V = W.V, P = game.player, heroes = ['green', 'red', 'amber', 'ice', 'purple', 'blue', 'bone']; await frames(40); const eye = (P.eye.y - P.pos.y) / game.scaling.scale; if (Math.abs(eye - 1.585) > 0.1) W.note('height is wrong after entering', eye, 'lap ' + lap);
@@ -34,7 +39,7 @@ export async function play(seed, pics, kit, plateau) {
       await g.ev(() => D.activeSession?.end?.()); await g.page.waitForFunction(() => !game.vr.active, null, { timeout: 8000 }).catch(() => {}); await g.page.waitForTimeout(150);
       await g.ev((lap) => { home(); if (game.vr.active || !game.paused) W.note('leaving the session does not pause', 1, lap); const I = game.input; if (I.jump || I.move.x || I.move.y || I.hands.some((h) => h.trigger || h.grip)) W.note('something stays pressed after leaving', 1, [I.jump, I.move.x, I.move.y, I.hands.map((h) => [h.trigger, h.grip])]); if (game.menu.open && lap % 2) W.note('menu still open', 1, lap); game.player.teleport(20, 0.2, 60); on = 1; W.sample('visit ' + lap); }, lap);
     }
-    const r = await g.ev(() => { const calls = Math.max(...both.map((b) => b[0])), tris = Math.max(...both.map((b) => b[1])); if (calls > 260) W.note('more draw calls than the headset may have, both eyes', calls, 'at most 260'); if (tris > 9e5) W.note('more triangles than the headset may have, both eyes', tris, 'at most 900000'); W.M['draw calls, both eyes'] = Math.max(...both.map((b) => b[0])); W.M['triangles, both eyes'] = Math.max(...both.map((b) => b[1])); return { ...W.result(), pics: W.pics }; }); plateau(r.series, r); for (const e of g.errors) ((r.faults['browser error'] ??= { n: 0, worst: 1, at: null, ex: [] }).n++, r.faults['browser error'].ex.length < 4 && r.faults['browser error'].ex.push(e.slice(0, 500)));
-    if (r.pics) (await import('./stress.mjs')).savePics('vr', r); return { name: 'vr', seed, pass: !Object.keys(r.faults).length, cut: false, load: g.loadMs, wall: +((Date.now() - t0) / 1000).toFixed(1), ...r };
+    const r = await g.ev((wreck) => { if (wreck) return { ...W.result(), pics: null }; const calls = Math.max(...both.map((b) => b[0])), tris = Math.max(...both.map((b) => b[1])); if (calls > 260) W.note('more draw calls than the headset may have, both eyes', calls, 'at most 260'); if (tris > 9e5) W.note('more triangles than the headset may have, both eyes', tris, 'at most 900000'); W.M['draw calls, both eyes'] = Math.max(...both.map((b) => b[0])); W.M['triangles, both eyes'] = Math.max(...both.map((b) => b[1])); return { ...W.result(), pics: W.pics }; }, name === 'wreck'); plateau(r.series, r); for (const e of g.errors) ((r.faults['browser error'] ??= { n: 0, worst: 1, at: null, ex: [] }).n++, r.faults['browser error'].ex.length < 4 && r.faults['browser error'].ex.push(e.slice(0, 500)));
+    if (r.pics) (await import('./stress.mjs')).savePics('vr', r); return { name, seed, pass: !Object.keys(r.faults).length, cut: false, load: g.loadMs, wall: +((Date.now() - t0) / 1000).toFixed(1), ...r };
   } finally { await g.close(); }
 }
