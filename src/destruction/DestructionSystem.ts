@@ -39,7 +39,7 @@ export class DestructionSystem {
   constructor(private g: Game) {}
 
   init() {
-    const L = (this.loose = new LooseField<LooseRef>(this.g.phys, 1, -6, 2)); L.look = this.g.perf.tier ? 5 : 8; L.holds = (o) => o?.type !== 'prop'; L.expels = (o) => o?.type !== 'structure' && o?.type !== 'landmark'; L.onHit = (o, w, v) => this.pelt(o, w, v); L.onRest = (o) => this.rest(o); L.onLost = (o) => { if (this.g.ground.heightAt(o.p.x, o.p.z) > -4 && this.g.player.pos.distanceTo(o.p as Vector3) < 140) { o.p.y = -9; o.on = null; Object.assign(o.q, o.to); this.rest(o); return; } this.g.shards.free(o.ref.range); this.g.shards.freeSlot(o.ref.slot); };
+    const L = (this.loose = new LooseField<LooseRef>(this.g.phys, 1, -6, 2)); L.look = this.g.perf.tier ? 5 : 8; L.holds = (o) => o?.type !== 'prop'; L.expels = (o) => o?.type !== 'structure' && o?.type !== 'landmark'; L.onHit = (o, w, v) => this.pelt(o, w, v); L.onRest = (o) => this.rest(o); L.onLost = (o) => { this.g.shards.free(o.ref.range); this.g.shards.freeSlot(o.ref.slot); };
     for (const s of this.g.city.structures) this.raise(s);
   }
   private cells = new Map<string, Structure[]>();
@@ -339,7 +339,7 @@ export class DestructionSystem {
   private born = 0;
   spawnDebris(p: Panel, s: Shard, vel: Vector3, glass = false, turn?: Vector3): Debris | null {
     const mat = p.s.spec.material as Mat;
-    const c = p.o.clone().addScaledVector(p.u, s.cx).addScaledVector(p.v, s.cy).addScaledVector(p.n, -p.t / 2);
+    const c = p.o.clone().addScaledVector(p.u, s.cx).addScaledVector(p.v, s.cy).addScaledVector(p.n, -p.t / 2); this.surface(c);
     if (s.area < 0.1) { this.g.fx.chips(c, vel, 3, 0.09, mat); return null; }
     // Spread the cost: in a frame that already made many bodies, small pieces become chips and only slabs stay solid
     const cap = this.g.perf.tier ? 44 : 18;
@@ -374,10 +374,12 @@ export class DestructionSystem {
   private spin(p: Panel, v: Vector3, area: number) { const k = clamp(0.9 / Math.sqrt(area), 0.45, 2.2), R = this.rng, a = this.tv.copy(p.n).cross(v).multiplyScalar(-0.28 * k), j = 1.7 * k; return { x: clamp(a.x + R.range(-j, j), -9, 9), y: clamp(a.y + R.range(-j, j), -9, 9), z: clamp(a.z + R.range(-j, j), -9, 9) }; }
   private tv = V();
   private flung = 0; private waiting: [Panel, Shard, Vector3, Vector3, boolean, Vector3 | undefined][] = [];
+  /** A falling section that tilts reaches into the ground with one corner. What breaks off down there comes out on top of it, or it would fall for ever. */
+  private surface(c: Vector3) { const y = this.g.ground.cut(c.x, c.z); if (c.y < y + 0.05 && c.y > y - 12) c.y = y + 0.12; }
   /** Debris beyond what the solver can carry: flies, lands and piles up all the same. */
   private fling(p: Panel, s: Shard, c: Vector3, vel: Vector3, glass: boolean, turn?: Vector3) {
     const { g } = this, sm = g.shards, mat = p.s.spec.material as Mat; if (this.flung++ >= (g.perf.tier ? 260 : 90)) { if (this.waiting.length < 6000) this.waiting.push([p, s, c, vel, glass, turn]); else g.fx.chips(c, vel, 4, 0.14, mat); return; }
-    const count = prismVerts(s.pts.length / 2), slot = sm.slotsLeft > 200 ? sm.takeSlot() : 0; this.makeRoom(count); const range = sm.begin(count); if (!range) { sm.freeSlot(slot); g.fx.chips(c, vel, 4, 0.16, mat); return; }
+    this.surface(c); const count = prismVerts(s.pts.length / 2), slot = sm.slotsLeft > 200 ? sm.takeSlot() : 0; this.makeRoom(count); const range = sm.begin(count); if (!range) { sm.freeSlot(slot); g.fx.chips(c, vel, 4, 0.16, mat); return; }
     this.writePrism(p, s, slot, c, glass ? 1 : 0); const r = this.rng, j = turn ? 0.3 : 0.8, o = this.loose.add(c, vel.clone().add(V(r.range(-j, j), r.range(-0.3, 0.5), r.range(-j, j))), turn ?? (this.spin(p, vel, s.area) as Vector3), p.n, p.t / 2, s.area, { range, slot });
     if (slot) { sm.setBody(slot, c, ID); return; }
     this.loose.pieces.pop(); if (this.loose.drop(o)) this.rest(o); else sm.free(range);
@@ -442,7 +444,7 @@ export class DestructionSystem {
   /** A resting piece becomes part of the static world: same look, no simulation cost. */
   private settle(i: number) {
     const d = this.debris[i], t = d.body.translation(), r = d.body.rotation();
-    if (t.y > this.g.ground.heightAt(t.x, t.z) + 2 && !this.held(t, d.size)) { // it lay on other pieces that are gone now
+    if (t.y > this.g.ground.heightAt(t.x, t.z) + 0.6 + d.size * 0.4 && !this.held(t, d.size)) { // it lay on other pieces that are gone now
       const o = this.loose.add(t, V(0, -0.5, 0), V(1, 0, 1), d.p.n, d.p.t / 2, d.area, { range: d.range, slot: d.slot }); Object.assign(o.q, r); this.g.phys.removeBody(d.body); this.debris.splice(i, 1); return;
     }
     this.g.shards.bake(d.range, t, new Quaternion(r.x, r.y, r.z, r.w));
@@ -452,13 +454,15 @@ export class DestructionSystem {
   }
   addRubble(r: Range | null, x: number, z: number, heap?: Rubble['heap']) { if (!r) return; if (heap) heap.n++; this.rubble.push({ r, x, y: 0, z, on: null, area: 1e3, half: 0, heap }); }
   private forgetRubble(u: Rubble) { this.g.shards.free(u.r); if (!u.heap) this.loose.clear(u, Math.sqrt(u.area)); const h = u.heap; if (h && --h.n < h.of * 0.35 && h.mound) { this.g.ground.flatten(h.mound); h.mound = null; } } // no invisible hills
-  /** Keeps the vertex pool below its limit by forgetting rubble a little at a time: the furthest of a handful picked at random, and never any that lies around the player. What then finds no room has to do without. */
+  /** Keeps the vertex pool below its limit by forgetting rubble a little at a time: the furthest of a handful picked at random, from the top of a heap rather than its foot, and never any that lies around the player. What then finds no room has to do without. */
   makeRoom(count: number) {
-    const a = this.g.shards.alloc, L = this.rubble, c = this.g.player.pos; let tries = 160;
-    while ((a.used + count > a.capacity * 0.95 || !a.fits(count)) && L.length && tries-- > 0) {
-      let best = -1, far = NEAR * NEAR; for (let k = 0; k < 10; k++) { const i = Math.floor(this.rng.next() * L.length), u = L[i], d = (u.x - c.x) ** 2 + (u.z - c.z) ** 2; if (d > far) { far = d; best = i; } }
-      if (best < 0) continue; const u = L[best]; L[best] = L[L.length - 1]; L.pop(); this.forgetRubble(u);
-    }
+    const a = this.g.shards.alloc; for (let n = 0; n < 8 && (a.used + count > a.capacity * 0.97 || !a.fits(count)); n++) if (!this.clear(20)) return;
+  }
+  private clear(tries: number): number {
+    let n = 0; const L = this.rubble, c = this.g.player.pos; while (L.length && tries-- > 0) {
+      let best = -1, far = NEAR * NEAR; for (let k = 0; k < 10; k++) { const i = Math.floor(this.rng.next() * L.length), u = L[i], e = (u.x - c.x) ** 2 + (u.z - c.z) ** 2, d = e > NEAR * NEAR ? e * (1 + Math.max(0, u.y) * 0.2) : 0; if (d > far) { far = d; best = i; } }
+      if (best < 0) continue; const u = L[best]; L[best] = L[L.length - 1]; L.pop(); this.forgetRubble(u); n++;
+    } return n;
   }
 
   // ------------------------------------------------------------------ impacts
@@ -700,6 +704,7 @@ export class DestructionSystem {
 
   update(dt: number) {
     this.born = this.flung = this.burst = 0; this.pelts = this.g.perf.tier ? 6 : 3; this.hitBudget = this.g.perf.tier ? 5 : 2; if (this.riding.length) this.ride(); if (dt > 0) { this.crackOn(dt); this.spreadOut(dt); this.advance(dt); this.popGlass(dt); } for (const s of this.edges) { this.edges.delete(s); if (s.active) this.trimEdges(s); if (!this.g.perf.tier) break; }
+    { const a = this.g.shards.alloc; if (a.used > a.capacity * 0.86) this.clear(this.g.perf.tier ? 30 : 14); } // a few at a time and ahead of need
     for (const w of this.waiting.splice(0, this.g.perf.tier ? 200 : 70)) this.fling(...w); if (dt > 0) { this.loose.step(dt, this.g.phys.gravity); for (const o of this.loose.pieces) this.g.shards.setBody(o.ref.slot, o.p, o.q); } { let n = this.g.perf.tier ? 5 : 2; for (const d of this.toSplit) { if (n-- <= 0) break; this.toSplit.delete(d); this.splitDebris(d); } if (this.toSplit.size > 30) this.toSplit.clear(); }
     for (let i = this.lifted.length - 1; i >= 0; i--) { const q = this.lifted[i]; q.t -= dt; const on = this.debris.includes(q.d); if (on && Math.random() < dt * 6) { const t = q.d.body.translation(); this.g.glow.mote(V(t.x, t.y, t.z), V(0, 0.4, 0), 0.5, 0.05, 0.4, 0xe2c2ff, 0x5a1fc0, 0, 0); } if (q.t <= 0 || !on) { if (on) q.d.body.setGravityScale(1, true); this.lifted.splice(i, 1); } }
     { const d = this.debris[(this.watch = (this.watch + 1) % (this.debris.length || 1))]; if (d && !d.held && this.g.phys.hangs(d.body, d.size * 0.6 + 0.35)) d.body.wakeUp(); }

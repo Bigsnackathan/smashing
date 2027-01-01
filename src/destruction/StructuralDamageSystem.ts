@@ -14,7 +14,7 @@ import { SIDES, Structure, type Extra, type Panel } from './Structure';
 interface Block { body: Body; slot: number; /** The roof and what stands on it. */ range: Range; s: Structure; w: number; h: number; d: number; hp: number; age: number; byPlayer: boolean; broken: boolean;
   /** Storeys by number, from the bottom of the section up. lo is the one being crushed, hi is one past the highest. */
   floors: Storey[]; lo: number; hi: number; col: Collider | null; /** The speed it arrived with, when the body itself has struck something. */ hit: Vector3 | null; next: number; /** Its velocity a frame ago. */ was: Vector3; still: number; /** On its side: every storey lands at once. */ flat: boolean; crushed: number; top: Extra['box'][];
-  /** The storey under load: drawn anew every frame. */ zone: Range | null; /** The bays that have a place in it. */ held: Set<Bay>; pressed: number; /** How far open each side of it still is, as a share of its height. */ open: number[]; /** What it stands on. */ under: any; /** Height of the rubble it has made so far. */ pile: number; /** Share of its strength left: falls while it only just stands. */ tired: number; /** Tonnes counted as each storey goes. */ tonnes: number; gable: boolean; /** Height of the sections that came down before it. */ heap: number;
+  /** The storey under load: drawn anew every frame. */ zone: Range | null; /** The bays that have a place in it. */ held: Set<Bay>; /** How far open it was when last drawn. */ drawn: number[]; pressed: number; /** How far open each side of it still is, as a share of its height. */ open: number[]; /** What it stands on. */ under: any; /** Height of the rubble it has made so far. */ pile: number; /** Share of its strength left: falls while it only just stands. */ tired: number; /** Tonnes counted as each storey goes. */ tonnes: number; gable: boolean; /** Height of the sections that came down before it. */ heap: number;
   /** Set when only part of a floor tore off: its panels, relative to the body's starting point. */ parts?: Part[] }
 /** One wall bay of a storey in a falling section, in the space of the section. limit: how far the storey closes before this bay bursts. */
 interface Bay { p: Panel; o: Vector3; side: number; limit: number; out: number; gone: boolean }
@@ -182,7 +182,7 @@ export class StructuralDamageSystem {
     const top = s.top, segs: [number, number][] = [], sup = supportOf(s, f); for (let a = f; a < top;) { const n = Math.min(g.perf.tier ? 6 : 9, top - a); segs.push([a, a + n]); a += n; }
     this.copy = g.perf.tier ? 60000 : 14000; const made: Block[] = [];
     segs.forEach(([x, y], i) => { const b = this.makeBlock(s, x, y, i); if (b) { b.tonnes = (t * (y - x)) / (top - f) / (y - x); made.push(b); } else { this.count((t * (y - x)) / (top - f), s.byPlayer); for (let l = x; l < y; l++) for (const row of s.walls[l]) for (const p of row) g.destruct.shatterPanel(p, p.n, 0.3); if (y === top) this.roofDown(s); } });
-    const core = sp.core ? (s.core[f] ?? 0) * 0.5 : 0; if (made[0]?.lo === 0 && segs.length) { const b = made[0], k = Math.min(2, 0.82 / Math.max(0.05, sup.cap)); b.floors[0].sides = sup.side.map((v) => (v + core) * k * 0.62); }
+    const core = sp.core ? (s.core[f] ?? 0) * 0.5 : 0; if (made.length && made[0].floors.length) { const l = sup.side.map((v) => v + core), m = (l[0] + l[1] + l[2] + l[3]) / 4, k = Math.min(1.3, 0.42 / Math.max(0.05, m)); made[0].floors[0].sides = l.map((v) => v * k); } // just too little to hold it
     this.dropFloors(s, f, made.length > 0);
     if (s.above && s.above.top > 0) { const up = s.above; g.destruct.activate(up); up.lean.copy(s.lean); up.byPlayer = s.byPlayer; up.failing = 0; this.collapse(up, 0); }
   }
@@ -298,13 +298,15 @@ export class StructuralDamageSystem {
     if (b.pressed !== b.lo) { // it has just become the lowest: what was torn lets go, the rest starts to carry
       b.pressed = b.lo; sm.free(st.range); st.range = null; sm.free(b.zone); const vel = V(lv.x, lv.y * 0.9, lv.z);
       for (const y of st.bays) if (y.p.shards) { y.gone = true; const f: Panel = { ...y.p, o: y.o.clone().applyQuaternion(this.bq).add(this.bc), u: y.p.u.clone().applyQuaternion(this.bq), v: y.p.v.clone().applyQuaternion(this.bq), n: y.p.n.clone().applyQuaternion(this.bq), state: 'fractured' }; for (const q of y.p.shards) g.destruct.spawnDebris(f, q, vel.clone().addScaledVector(f.n, 0.3 + Math.random() * 1.2)); }
-      const n = st.bays.reduce((a, y) => a + (y.gone ? 0 : 48), 12); g.destruct.makeRoom(n); b.zone = sm.begin(n); if (b.zone) b.held = new Set(st.bays.filter((y) => !y.gone)); else for (const y of st.bays) if (!y.gone) this.burst(b, y, lv);
+      const n = st.bays.reduce((a, y) => a + (y.gone ? 0 : 48), 12); g.destruct.makeRoom(n); b.zone = sm.begin(n); b.drawn = []; if (b.zone) { b.held = new Set(st.bays.filter((y) => !y.gone)); } else for (const y of st.bays) if (!y.gone) this.burst(b, y, lv);
     }
     const of = (y: Bay) => { const { p } = y; return [this.gap(b, y.o.x, y.o.z), this.gap(b, y.o.x + p.u.x * p.w, y.o.z + p.u.z * p.w)]; };
     for (const y of st.bays) if (!y.gone) { const [k0, k1] = of(y); if ((k0 + k1) / 2 < y.limit || b.tired < 0.25) this.burst(b, y, lv); } // first, because what flies off is drawn into the same store
-    if (!b.zone) return; sm.reopen(b.zone.start, b.zone.count);
+    if (!b.zone) return; const fresh = b.drawn.length !== 4, step = Math.hypot(this.bc.x - g.player.pos.x, this.bc.z - g.player.pos.z) > 45 ? 0.05 : 0.012; let moved = fresh; for (let i = 0; i < 4 && !moved; i++) moved = Math.abs(Math.min(1, b.open[i]) - b.drawn[i]) > step;
+    for (const y of b.held) if (y.gone) { b.held.delete(y); moved = true; } if (!moved) return; b.drawn = b.open.map((k) => Math.min(1, k)); // a storey that only rides along is not drawn again
+    sm.reopen(b.zone.start, b.zone.count);
     for (const y of st.bays) {
-      if (!b.held.has(y)) continue; const { p } = y, X0 = y.o.x, Z0 = y.o.z, X1 = X0 + p.u.x * p.w, Z1 = Z0 + p.u.z * p.w, [k0, k1] = of(y), k = (k0 + k1) / 2;
+      if (y.p.shards) continue; const { p } = y, X0 = y.o.x, Z0 = y.o.z, X1 = X0 + p.u.x * p.w, Z1 = Z0 + p.u.z * p.w, [k0, k1] = of(y), k = (k0 + k1) / 2;
       if (y.gone) { for (let i = 0; i < 48; i++) sm.vert(0, 0, 0, 0, 1, 0, 0, 0, p.layer, sp.tint, 0, b.slot); continue; }
       const f0 = 0.5 * fh * Math.sqrt(1 - k0 * k0) * y.out, f1 = 0.5 * fh * Math.sqrt(1 - k1 * k1) * y.out, P = this.fold, w = b.slot | (Math.max(p.wound, k < 0.97 ? 3 : 2) << 11), N = p.n;
       for (let j = 0; j < 3; j++) { const t = j / 2, o0 = (j === 1 ? f0 : j === 0 ? f0 * 0.3 : 0), o1 = (j === 1 ? f1 : j === 0 ? f1 * 0.3 : 0); P[j].set(X0 + N.x * o0, head - fh * k0 * (1 - t), Z0 + N.z * o0); P[j + 3].set(X1 + N.x * o1, head - fh * k1 * (1 - t), Z1 + N.z * o1); }
@@ -343,12 +345,12 @@ export class StructuralDamageSystem {
     if (b.flat && i === b.hi - 1 && b.hi - 1 > b.lo) b.hi--; else b.lo++;
     const s = b.s, rest = b.under; b.pile = Math.min(1.1, b.pile + fh * 0.07);
     if (!b.flat && rest?.type === 'structure' && rest.ref === s && s.top > 0) { // the standing storey below takes the load: it is the next to go
-      const f = s.top - 1; b.lo = i; b.floors[i] = this.swallow(b, s, f); this.dropFloors(s, f, true); this.check(s); const n = b.hi - b.lo; b.pile = Math.min(b.pile, 0.5); b.body.setLinvel({ x: v.x, y: (v.y * n) / (n + 0.6), z: v.z }, true); this.tell(b, down ? low : foot, size, speed, f); b.hit = null; b.still = 0; b.tired = 1; b.next = b.age + 0.02; this.hull(b); return;
+      const f = s.top - 1; b.lo = i; b.floors[i] = this.swallow(b, s, f); this.dropFloors(s, f, true); this.check(s); const n = b.hi - b.lo; b.pile = Math.min(b.pile, 0.5); b.body.setLinvel({ x: v.x, y: (v.y * n) / (n + 0.6), z: v.z }, true); this.tell(b, down ? low : foot, size, speed, f); b.hit = null; b.still = 0; b.tired = clamp(0.35 + speed * 0.09, 0.35, 1); b.next = b.age + 0.02; this.hull(b); return;
     }
     if (!b.flat && rest?.type === 'structure' && rest.ref !== s && speed > 4) g.destruct.damage(rest.ref as Structure, foot, V(v.x, v.y, v.z).normalize(), clamp(2 + speed * 0.12, 2, 5), b.byPlayer);
     this.tell(b, down ? low : foot, size, speed, b.hi - b.lo);
     if (b.hi <= b.lo) { this.finish(b, low, down, size); return; }
-    const struck = b.hit; b.hit = null; b.still = 0; b.tired = 1; b.next = b.age + (b.flat ? 0.07 : 0.02); this.hull(b);
+    const struck = b.hit; b.hit = null; b.still = 0; b.tired = clamp(0.35 + speed * 0.09, 0.35, 1); b.next = b.age + (b.flat ? 0.07 : 0.02); this.hull(b);
     if (struck && !b.flat) { const w = b.body.angvel(), m = Math.hypot(w.x, w.y, w.z), k = m > 0.5 ? 0.5 / m : 1; b.body.setLinvel({ x: v.x * 0.8, y: v.y * 0.85, z: v.z * 0.8 }, true); b.body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); } // the body itself had struck the ground, and the solver stopped it dead
   }
   private tell(b: Block, p: Vector3, size: number, speed: number, left: number) { if (b.crushed === 1) this.g.bus.emit('blockHit', { p, speed, size: b.w }); this.g.bus.emit('floorCrush', { p, size, left, speed }); }
@@ -435,7 +437,7 @@ export class StructuralDamageSystem {
   }
 }
 const UP = V(0, 1, 0), DOWN = V(0, -1, 0);
-const CALM = { zone: null as Range | null, held: new Set<Bay>(), pressed: -1, under: null as any, pile: 0, tired: 1, tonnes: 0, gable: false, heap: 0 };
+const CALM = { zone: null as Range | null, held: new Set<Bay>(), drawn: [] as number[], pressed: -1, under: null as any, pile: 0, tired: 1, tonnes: 0, gable: false, heap: 0 };
 /** What a wall still carries when the storey has closed to k of its height, in multiples of the weight it was built for: firm at first, then it has folded. */
 const crushing = (k: number) => (k > 0.93 ? 1.9 : k > 0.72 ? 0.55 + ((k - 0.72) / 0.21) * 1.35 : k > 0.3 ? 0.55 : 0.55 + (0.3 - k) * 2);
 
