@@ -1,0 +1,96 @@
+{
+ "name": "debris",
+ "seed": 1,
+ "pass": false,
+ "cut": false,
+ "load": 5660,
+ "wall": 64.1,
+ "faults": {
+  "rubble under the road": {
+   "n": 1,
+   "worst": 18,
+   "at": [
+    50.25,
+    "settle",
+    "pieces"
+   ],
+   "ex": [
+    [
+     50.25,
+     "settle",
+     18,
+     "pieces"
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 2.83,
+  "player under road m": 0.02,
+  "player in solid m": 0.02,
+  "prop speed": 27.8,
+  "shard speed": 46.03,
+  "missing ground m2": 0,
+  "hole in the view %": 0.04,
+  "debris, of 84": 84,
+  "frames at the limit": 2068,
+  "rubble looked at": 2709
+ },
+ "series": [
+  {
+   "label": "start",
+   "t": 0,
+   "bodies": 65,
+   "dynamic": 23,
+   "colliders": 2862,
+   "owners": 2862,
+   "joints": 0,
+   "props": 62,
+   "debris": 0,
+   "rubble": 0,
+   "loose": 0,
+   "pool": 0,
+   "slots": 2047,
+   "npcs": 3,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 478,
+   "geometries": 142,
+   "textures": 42,
+   "programs": 68,
+   "heap": 180.4
+  },
+  {
+   "label": "end",
+   "t": 50.25,
+   "bodies": 86,
+   "dynamic": 44,
+   "colliders": 2882,
+   "owners": 2882,
+   "joints": 0,
+   "props": 62,
+   "debris": 21,
+   "rubble": 5969,
+   "loose": 0,
+   "pool": 0.93,
+   "slots": 2026,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 513,
+   "geometries": 218,
+   "textures": 46,
+   "programs": 73,
+   "heap": 194.3
+  }
+ ],
+ "frames": 3618,
+ "seconds": 50.25,
+ "probes": 80,
+ "cpu": {
+  "avg": 3.03,
+  "p95": 7,
+  "p99": 11.1,
+  "max": 86.1
+ }
+}

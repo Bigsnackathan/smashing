@@ -1,0 +1,712 @@
+{
+ "name": "long",
+ "seed": 1,
+ "pass": false,
+ "cut": true,
+ "load": 5212,
+ "wall": 700.3,
+ "faults": {
+  "joint torn apart": {
+   "n": 16785,
+   "worst": 0.96,
+   "at": [
+    560.85,
+    "lap 4 stop 2",
+    [
+     "rival",
+     "legR",
+     "ragdoll",
+     "brace",
+     "free",
+     "speed 40.89"
+    ]
+   ],
+   "ex": [
+    [
+     1.05,
+     "lap 0 stop 0",
+     0.31,
+     [
+      "runner",
+      "legR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 14.74"
+     ]
+    ],
+    [
+     1.55,
+     "lap 0 stop 0",
+     0.4,
+     [
+      "runner",
+      "armR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 13.43"
+     ]
+    ],
+    [
+     2.05,
+     "lap 0 stop 0",
+     0.39,
+     [
+      "runner",
+      "legR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 15.41"
+     ]
+    ],
+    [
+     2.95,
+     "lap 0 stop 0",
+     0.29,
+     [
+      "civilian",
+      "chest",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 12.74"
+     ]
+    ]
+   ]
+  },
+  "drawn limb stretched": {
+   "n": 1559,
+   "worst": 0.78,
+   "at": [
+    138.4,
+    "lap 1 stop 0",
+    [
+     "thug",
+     "foreR",
+     "ragdoll",
+     "from ragdoll"
+    ]
+   ],
+   "ex": [
+    [
+     1.1,
+     "lap 0 stop 0",
+     0.31,
+     [
+      "runner",
+      "legR",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     3.05,
+     "lap 0 stop 0",
+     0.31,
+     [
+      "civilian",
+      "armR",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     4.15,
+     "lap 0 stop 0",
+     0.22,
+     [
+      "civilian",
+      "armL",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     4.9,
+     "lap 0 stop 0",
+     0.38,
+     [
+      "civilian",
+      "chest",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ]
+   ]
+  },
+  "joint apart for 3 frames": {
+   "n": 1022,
+   "worst": 0.73,
+   "at": [
+    971.35,
+    "lap 7 stop 3",
+    [
+     "thug",
+     "chest",
+     "ragdoll",
+     "limp",
+     "free",
+     "speed 12.27"
+    ]
+   ],
+   "ex": [
+    [
+     1.15,
+     "lap 0 stop 0",
+     0.37,
+     [
+      "runner",
+      "head",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 14.21"
+     ]
+    ],
+    [
+     3.05,
+     "lap 0 stop 0",
+     0.24,
+     [
+      "civilian",
+      "legR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 12.23"
+     ]
+    ],
+    [
+     4.2,
+     "lap 0 stop 0",
+     0.25,
+     [
+      "civilian",
+      "legR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 19.52"
+     ]
+    ],
+    [
+     4.95,
+     "lap 0 stop 0",
+     0.37,
+     [
+      "civilian",
+      "legR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 10.1"
+     ]
+    ]
+   ]
+  },
+  "ragdoll jumps": {
+   "n": 38,
+   "worst": 1.28,
+   "at": [
+    18.45,
+    "lap 0 stop 0",
+    [
+     "civilian",
+     "legR",
+     "ragdoll",
+     "hurt",
+     "free",
+     "speed 1.62",
+     "pelvis",
+     "up 1.28"
+    ]
+   ],
+   "ex": [
+    [
+     18.45,
+     "lap 0 stop 0",
+     1.28,
+     [
+      "civilian",
+      "legR",
+      "ragdoll",
+      "hurt",
+      "free",
+      "speed 1.62",
+      "pelvis",
+      "up 1.28"
+     ]
+    ],
+    [
+     24.65,
+     "lap 0 stop 1",
+     0.65,
+     [
+      "civilian",
+      "foreL",
+      "ragdoll",
+      "flail",
+      "free",
+      "speed 0.7",
+      "foreL",
+      "up 0.65"
+     ]
+    ],
+    [
+     25.45,
+     "lap 0 stop 1",
+     0.82,
+     [
+      "civilian",
+      "shinR",
+      "ragdoll",
+      "rise",
+      "free",
+      "speed 0.94",
+      "chest",
+      "up 0.82"
+     ]
+    ],
+    [
+     26.35,
+     "lap 0 stop 1",
+     0.69,
+     [
+      "civilian",
+      "shinL",
+      "ragdoll",
+      "rise",
+      "free",
+      "speed 0.87",
+      "legR",
+      "up 0.68"
+     ]
+    ]
+   ]
+  },
+  "ragdoll never ends": {
+   "n": 1,
+   "worst": 20,
+   "at": [
+    121,
+    "lap 0 stop 4",
+    [
+     "runner",
+     "armR",
+     "ko",
+     "limp",
+     "free",
+     "speed 0.01"
+    ]
+   ],
+   "ex": [
+    [
+     121,
+     "lap 0 stop 4",
+     20,
+     [
+      "runner",
+      "armR",
+      "ko",
+      "limp",
+      "free",
+      "speed 0.01"
+     ]
+    ]
+   ]
+  },
+  "loose body too fast": {
+   "n": 18,
+   "worst": 365.06,
+   "at": [
+    162.6,
+    "lap 1 stop 1",
+    [
+     "prop",
+     "twall"
+    ]
+   ],
+   "ex": [
+    [
+     162.6,
+     "lap 1 stop 1",
+     365.06,
+     [
+      "prop",
+      "twall"
+     ]
+    ],
+    [
+     163.2,
+     "lap 1 stop 1",
+     148.7,
+     [
+      "prop",
+      "twall"
+     ]
+    ],
+    [
+     163.8,
+     "lap 1 stop 1",
+     122.38,
+     [
+      "prop",
+      "twall"
+     ]
+    ],
+    [
+     164.4,
+     "lap 1 stop 1",
+     121.97,
+     [
+      "prop",
+      "twall"
+     ]
+    ]
+   ]
+  },
+  "body under the ground": {
+   "n": 7,
+   "worst": 25.68,
+   "at": [
+    697.8,
+    "lap 5 stop 2",
+    [
+     "shard",
+     "dirt",
+     "asleep false",
+     59.5
+    ]
+   ],
+   "ex": [
+    [
+     470.4,
+     "lap 3 stop 3",
+     16.67,
+     [
+      "shard",
+      "dirt",
+      "asleep false",
+      5.45
+     ]
+    ],
+    [
+     697.2,
+     "lap 5 stop 2",
+     8.96,
+     [
+      "shard",
+      "dirt",
+      "asleep false",
+      50.69
+     ]
+    ],
+    [
+     697.8,
+     "lap 5 stop 2",
+     21.78,
+     [
+      "shard",
+      "dirt",
+      "asleep false",
+      57.06
+     ]
+    ]
+   ]
+  },
+  "body falls through the ground far behind": {
+   "n": 124,
+   "worst": 38.79,
+   "at": [
+    707.4,
+    "lap 5 stop 3",
+    [
+     "shard",
+     "dirt",
+     "asleep false",
+     3509.05
+    ]
+   ],
+   "ex": [
+    [
+     477.6,
+     "lap 3 stop 4",
+     19.63,
+     [
+      "shard",
+      "dirt",
+      "asleep false",
+      1875.41
+     ]
+    ],
+    [
+     706.2,
+     "lap 5 stop 3",
+     24.75,
+     [
+      "shard",
+      "dirt",
+      "asleep false",
+      3560.92
+     ]
+    ],
+    [
+     706.8,
+     "lap 5 stop 3",
+     33.73,
+     [
+      "shard",
+      "dirt",
+      "asleep false",
+      3509.45
+     ]
+    ],
+    [
+     707.4,
+     "lap 5 stop 3",
+     38.79,
+     [
+      "shard",
+      "dirt",
+      "asleep false",
+      3509.05
+     ]
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 127.98,
+  "player under road m": 0.24,
+  "drawn joint apart m": 0.96,
+  "player in solid m": 0.98,
+  "prop speed": 365.06,
+  "joint apart m": 0.96,
+  "ragdoll speed": 72.72,
+  "bone under road m": 0.77,
+  "shard speed": 61.39,
+  "missing ground m2": 0.25,
+  "hole in the view %": 0.24,
+  "tremble share": 0
+ },
+ "series": [
+  {
+   "label": "start",
+   "t": 0,
+   "bodies": 67,
+   "dynamic": 23,
+   "colliders": 2864,
+   "owners": 2864,
+   "joints": 0,
+   "props": 61,
+   "debris": 0,
+   "rubble": 0,
+   "loose": 0,
+   "pool": 0,
+   "slots": 2047,
+   "npcs": 7,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 476,
+   "geometries": 143,
+   "textures": 42,
+   "programs": 68,
+   "heap": 180.5
+  },
+  {
+   "label": "lap 0",
+   "t": 126.3,
+   "bodies": 79,
+   "dynamic": 31,
+   "colliders": 4049,
+   "owners": 4049,
+   "joints": 0,
+   "props": 71,
+   "debris": 0,
+   "rubble": 4520,
+   "loose": 0,
+   "pool": 0.93,
+   "slots": 2047,
+   "npcs": 18,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 576,
+   "geometries": 293,
+   "textures": 57,
+   "programs": 83,
+   "heap": 216.3
+  },
+  {
+   "label": "lap 1",
+   "t": 252.6,
+   "bodies": 100,
+   "dynamic": 51,
+   "colliders": 4237,
+   "owners": 4237,
+   "joints": 0,
+   "props": 72,
+   "debris": 20,
+   "rubble": 4144,
+   "loose": 0,
+   "pool": 0.89,
+   "slots": 2027,
+   "npcs": 24,
+   "ragdolls": 0,
+   "structures": 819,
+   "objects": 581,
+   "geometries": 283,
+   "textures": 57,
+   "programs": 83,
+   "heap": 272
+  },
+  {
+   "label": "lap 2",
+   "t": 378.9,
+   "bodies": 77,
+   "dynamic": 31,
+   "colliders": 4178,
+   "owners": 4178,
+   "joints": 0,
+   "props": 71,
+   "debris": 0,
+   "rubble": 3276,
+   "loose": 0,
+   "pool": 0.78,
+   "slots": 2047,
+   "npcs": 22,
+   "ragdolls": 0,
+   "structures": 819,
+   "objects": 600,
+   "geometries": 302,
+   "textures": 57,
+   "programs": 83,
+   "heap": 270.4
+  },
+  {
+   "label": "lap 3",
+   "t": 505.2,
+   "bodies": 75,
+   "dynamic": 32,
+   "colliders": 4272,
+   "owners": 4272,
+   "joints": 0,
+   "props": 69,
+   "debris": 0,
+   "rubble": 3685,
+   "loose": 0,
+   "pool": 0.9,
+   "slots": 2047,
+   "npcs": 25,
+   "ragdolls": 0,
+   "structures": 819,
+   "objects": 604,
+   "geometries": 334,
+   "textures": 57,
+   "programs": 83,
+   "heap": 267.9
+  },
+  {
+   "label": "lap 4",
+   "t": 631.5,
+   "bodies": 80,
+   "dynamic": 34,
+   "colliders": 4472,
+   "owners": 4472,
+   "joints": 0,
+   "props": 70,
+   "debris": 1,
+   "rubble": 3383,
+   "loose": 0,
+   "pool": 0.95,
+   "slots": 2046,
+   "npcs": 17,
+   "ragdolls": 0,
+   "structures": 819,
+   "objects": 600,
+   "geometries": 329,
+   "textures": 57,
+   "programs": 84,
+   "heap": 265.7
+  },
+  {
+   "label": "lap 5",
+   "t": 757.8,
+   "bodies": 85,
+   "dynamic": 38,
+   "colliders": 4456,
+   "owners": 4456,
+   "joints": 0,
+   "props": 73,
+   "debris": 2,
+   "rubble": 2143,
+   "loose": 0,
+   "pool": 0.8,
+   "slots": 2045,
+   "npcs": 28,
+   "ragdolls": 0,
+   "structures": 819,
+   "objects": 599,
+   "geometries": 332,
+   "textures": 58,
+   "programs": 84,
+   "heap": 265.1
+  },
+  {
+   "label": "lap 6",
+   "t": 884.1,
+   "bodies": 124,
+   "dynamic": 79,
+   "colliders": 4655,
+   "owners": 4655,
+   "joints": 0,
+   "props": 77,
+   "debris": 40,
+   "rubble": 2088,
+   "loose": 0,
+   "pool": 0.84,
+   "slots": 2007,
+   "npcs": 20,
+   "ragdolls": 0,
+   "structures": 819,
+   "objects": 600,
+   "geometries": 325,
+   "textures": 59,
+   "programs": 90,
+   "heap": 267
+  },
+  {
+   "label": "lap 7",
+   "t": 1010.4,
+   "bodies": 83,
+   "dynamic": 36,
+   "colliders": 4989,
+   "owners": 4989,
+   "joints": 0,
+   "props": 73,
+   "debris": 0,
+   "rubble": 731,
+   "loose": 0,
+   "pool": 0.78,
+   "slots": 2047,
+   "npcs": 26,
+   "ragdolls": 0,
+   "structures": 819,
+   "objects": 597,
+   "geometries": 327,
+   "textures": 59,
+   "programs": 90,
+   "heap": 266
+  }
+ ],
+ "frames": 22240,
+ "seconds": 1112,
+ "probes": 247,
+ "cpu": {
+  "avg": 3.91,
+  "p95": 9.5,
+  "p99": 15.7,
+  "max": 118.6
+ }
+}

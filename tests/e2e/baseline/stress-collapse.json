@@ -1,0 +1,106 @@
+{
+ "name": "collapse",
+ "seed": 1,
+ "pass": false,
+ "cut": false,
+ "load": 5448,
+ "wall": 56.6,
+ "faults": {
+  "rubble floats": {
+   "n": 2,
+   "worst": 2.74,
+   "at": [
+    50,
+    "settle",
+    [
+     -76.67,
+     2.74,
+     151.98,
+     "area 0.19",
+     "on nothing"
+    ]
+   ],
+   "ex": [
+    [
+     50,
+     "settle",
+     2.74,
+     [
+      -76.67,
+      2.74,
+      151.98,
+      "area 0.19",
+      "on nothing"
+     ]
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 2,
+  "player under road m": -0.03,
+  "player in solid m": 0,
+  "prop speed": 23.94,
+  "missing ground m2": 0,
+  "hole in the view %": 0.02,
+  "shard speed": 45.77,
+  "rubble looked at": 4270
+ },
+ "series": [
+  {
+   "label": "start",
+   "t": 0,
+   "bodies": 63,
+   "dynamic": 23,
+   "colliders": 2860,
+   "owners": 2860,
+   "joints": 0,
+   "props": 60,
+   "debris": 0,
+   "rubble": 0,
+   "loose": 0,
+   "pool": 0,
+   "slots": 2047,
+   "npcs": 4,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 476,
+   "geometries": 142,
+   "textures": 41,
+   "programs": 68,
+   "heap": 180.6
+  },
+  {
+   "label": "end",
+   "t": 50,
+   "bodies": 234,
+   "dynamic": 192,
+   "colliders": 3043,
+   "owners": 3043,
+   "joints": 0,
+   "props": 147,
+   "debris": 84,
+   "rubble": 5306,
+   "loose": 0,
+   "pool": 0.91,
+   "slots": 1963,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 522,
+   "geometries": 252,
+   "textures": 47,
+   "programs": 76,
+   "heap": 192.4
+  }
+ ],
+ "frames": 3600,
+ "seconds": 50,
+ "probes": 80,
+ "cpu": {
+  "avg": 1.84,
+  "p95": 3.6,
+  "p99": 6.1,
+  "max": 74.7
+ }
+}

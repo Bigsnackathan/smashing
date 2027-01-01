@@ -1,0 +1,108 @@
+{
+ "name": "craters",
+ "seed": 1,
+ "pass": false,
+ "cut": false,
+ "load": 6159,
+ "wall": 96.1,
+ "faults": {
+  "ground not drawn": {
+   "n": 1,
+   "worst": 2.25,
+   "at": [
+    47.33,
+    "country",
+    [
+     "m2, nearest 29.01 m away",
+     "nothing there",
+     [
+      1152.56,
+      371.91
+     ],
+     "pool 0.77"
+    ]
+   ],
+   "ex": [
+    [
+     47.33,
+     "country",
+     2.25,
+     [
+      "m2, nearest 29.01 m away",
+      "nothing there",
+      [
+       1152.56,
+       371.91
+      ],
+      "pool 0.77"
+     ]
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 6.8,
+  "player under road m": 0.13,
+  "player in solid m": 0,
+  "prop speed": 21.87,
+  "missing ground m2": 7.25,
+  "hole in the view %": 0.1
+ },
+ "series": [
+  {
+   "label": "start",
+   "t": 0,
+   "bodies": 66,
+   "dynamic": 23,
+   "colliders": 2863,
+   "owners": 2863,
+   "joints": 0,
+   "props": 61,
+   "debris": 0,
+   "rubble": 0,
+   "loose": 0,
+   "pool": 0,
+   "slots": 2047,
+   "npcs": 5,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 477,
+   "geometries": 143,
+   "textures": 41,
+   "programs": 68,
+   "heap": 180.4
+  },
+  {
+   "label": "end",
+   "t": 63.64,
+   "bodies": 3,
+   "dynamic": 0,
+   "colliders": 2722,
+   "owners": 2722,
+   "joints": 0,
+   "props": 0,
+   "debris": 0,
+   "rubble": 6133,
+   "loose": 0,
+   "pool": 0.77,
+   "slots": 2047,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 542,
+   "geometries": 244,
+   "textures": 51,
+   "programs": 84,
+   "heap": 191.8
+  }
+ ],
+ "frames": 4582,
+ "seconds": 63.64,
+ "probes": 190,
+ "cpu": {
+  "avg": 2.1,
+  "p95": 4.5,
+  "p99": 12.5,
+  "max": 397
+ }
+}

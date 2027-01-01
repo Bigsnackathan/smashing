@@ -1,0 +1,413 @@
+{
+ "name": "ragdolls",
+ "seed": 1,
+ "pass": false,
+ "cut": false,
+ "load": 5577,
+ "wall": 136,
+ "faults": {
+  "drawn limb stretched": {
+   "n": 530,
+   "worst": 0.71,
+   "at": [
+    5.71,
+    "at most 4 limp",
+    [
+     "gunner",
+     "head",
+     "ragdoll",
+     "from ragdoll"
+    ]
+   ],
+   "ex": [
+    [
+     0.42,
+     "at most 4 limp",
+     0.16,
+     [
+      "thug",
+      "shinL",
+      "stagger",
+      "from alert"
+     ]
+    ],
+    [
+     1.07,
+     "at most 4 limp",
+     0.13,
+     [
+      "runner",
+      "shinL",
+      "stagger",
+      "from stagger"
+     ]
+    ],
+    [
+     1.65,
+     "at most 4 limp",
+     0.09,
+     [
+      "thug",
+      "head",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     2.36,
+     "at most 4 limp",
+     0.42,
+     [
+      "civilian",
+      "legR",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ]
+   ]
+  },
+  "joint torn apart": {
+   "n": 14292,
+   "worst": 0.97,
+   "at": [
+    40.96,
+    "at most 18 limp",
+    [
+     "civilian",
+     "legL",
+     "ragdoll",
+     "flail",
+     "free",
+     "speed 34.95"
+    ]
+   ],
+   "ex": [
+    [
+     0.47,
+     "at most 4 limp",
+     0.22,
+     [
+      "thug",
+      "chest",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 17.09"
+     ]
+    ],
+    [
+     0.97,
+     "at most 4 limp",
+     0.29,
+     [
+      "civilian",
+      "legL",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 31.61"
+     ]
+    ],
+    [
+     1.47,
+     "at most 4 limp",
+     0.32,
+     [
+      "leaper",
+      "legL",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 22.55"
+     ]
+    ],
+    [
+     1.97,
+     "at most 4 limp",
+     0.25,
+     [
+      "gunner",
+      "armL",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 26.42"
+     ]
+    ]
+   ]
+  },
+  "joint apart for 3 frames": {
+   "n": 301,
+   "worst": 0.69,
+   "at": [
+    0.86,
+    "at most 4 limp",
+    [
+     "leaper",
+     "chest",
+     "ragdoll",
+     "limp",
+     "free",
+     "speed 30.49"
+    ]
+   ],
+   "ex": [
+    [
+     0.5,
+     "at most 4 limp",
+     0.42,
+     [
+      "thug",
+      "chest",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 16.88"
+     ]
+    ],
+    [
+     1.12,
+     "at most 4 limp",
+     0.31,
+     [
+      "runner",
+      "armR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 37.34"
+     ]
+    ],
+    [
+     1.64,
+     "at most 4 limp",
+     0.09,
+     [
+      "thug",
+      "head",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 6.89"
+     ]
+    ],
+    [
+     2.37,
+     "at most 4 limp",
+     0.22,
+     [
+      "civilian",
+      "chest",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 30.12"
+     ]
+    ]
+   ]
+  },
+  "person jumps": {
+   "n": 3,
+   "worst": 0.52,
+   "at": [
+    10.47,
+    "at most 4 limp",
+    [
+     "civilian",
+     "ragdoll to getup",
+     "up -0.16",
+     "away 6.82",
+     "feet moved 1.67",
+     "feet to chest 1.99",
+     "was limp true",
+     "before 0.83"
+    ]
+   ],
+   "ex": [
+    [
+     4.01,
+     "at most 4 limp",
+     0.41,
+     [
+      "runner",
+      "ragdoll to getup",
+      "up 0.11",
+      "away 5.4",
+      "feet moved 2.71",
+      "feet to chest 3.18",
+      "was limp true",
+      "before 0.38"
+     ]
+    ],
+    [
+     10.47,
+     "at most 4 limp",
+     0.52,
+     [
+      "civilian",
+      "ragdoll to getup",
+      "up -0.16",
+      "away 6.82",
+      "feet moved 1.67",
+      "feet to chest 1.99",
+      "was limp true",
+      "before 0.83"
+     ]
+    ]
+   ]
+  },
+  "ragdoll jumps": {
+   "n": 2,
+   "worst": 1.14,
+   "at": [
+    37.85,
+    "at most 18 limp",
+    [
+     "civilian",
+     "foreR",
+     "ragdoll",
+     "limp",
+     "free",
+     "speed 24.86",
+     "foreR",
+     "up 0.68"
+    ]
+   ],
+   "ex": [
+    [
+     34.17,
+     "at most 18 limp",
+     0.98,
+     [
+      "runner",
+      "shinR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 37.2",
+      "shinR",
+      "up 0.34"
+     ]
+    ],
+    [
+     37.85,
+     "at most 18 limp",
+     1.14,
+     [
+      "civilian",
+      "foreR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 24.86",
+      "foreR",
+      "up 0.68"
+     ]
+    ]
+   ]
+  },
+  "ragdoll too fast": {
+   "n": 1,
+   "worst": 91.85,
+   "at": [
+    37.51,
+    "at most 18 limp",
+    [
+     "leaper",
+     "legL",
+     "ragdoll",
+     "limp",
+     "free",
+     "speed 64.3"
+    ]
+   ],
+   "ex": [
+    [
+     37.51,
+     "at most 18 limp",
+     91.85,
+     [
+      "leaper",
+      "legL",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 64.3"
+     ]
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 5.06,
+  "player under road m": 0.03,
+  "drawn joint apart m": 0.97,
+  "player in solid m": 0.03,
+  "prop speed": 27.81,
+  "joint apart m": 0.97,
+  "ragdoll speed": 91.85,
+  "bone under road m": 0.2,
+  "limp at once": 16,
+  "missing ground m2": 0,
+  "hole in the view %": 0.04,
+  "tremble share": 0.08,
+  "shard speed": 36.73
+ },
+ "series": [
+  {
+   "label": "start",
+   "t": 0,
+   "bodies": 66,
+   "dynamic": 23,
+   "colliders": 2863,
+   "owners": 2863,
+   "joints": 0,
+   "props": 61,
+   "debris": 0,
+   "rubble": 0,
+   "loose": 0,
+   "pool": 0,
+   "slots": 2047,
+   "npcs": 6,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 477,
+   "geometries": 144,
+   "textures": 43,
+   "programs": 68,
+   "heap": 180.4
+  },
+  {
+   "label": "end",
+   "t": 60.9,
+   "bodies": 253,
+   "dynamic": 205,
+   "colliders": 4497,
+   "owners": 4497,
+   "joints": 0,
+   "props": 166,
+   "debris": 84,
+   "rubble": 3250,
+   "loose": 0,
+   "pool": 0.75,
+   "slots": 1963,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 533,
+   "geometries": 292,
+   "textures": 59,
+   "programs": 83,
+   "heap": 203.5
+  }
+ ],
+ "frames": 4385,
+ "seconds": 60.9,
+ "probes": 97,
+ "cpu": {
+  "avg": 2.57,
+  "p95": 5.4,
+  "p99": 8.8,
+  "max": 72
+ }
+}

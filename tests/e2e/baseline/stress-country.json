@@ -1,0 +1,178 @@
+{
+ "name": "country",
+ "seed": 1,
+ "pass": false,
+ "cut": false,
+ "load": 5306,
+ "wall": 69.5,
+ "trails": [
+  [
+   "1101.66 22.66 151.05 ground 21.9 ground 21.88 vy -2 stands up by pushing out 0 by surface 0 ",
+   "1290.3 3.18 376.07 ground 2.09 nothing solid vy -1.11 air up by pushing out 0 by surface 0 ",
+   "1290.3 3.02 376.07 ground 2.09 ground 2.09 vy -2.78 air up by pushing out 0 by surface 0 ",
+   "1290.3 2.72 376.07 ground 2.09 ground 2.09 vy -4.44 air up by pushing out 0 by surface 0 ",
+   "1290.3 2.28 376.07 ground 2.09 ground 2.09 vy -6.11 air up by pushing out 0 by surface 0 ",
+   "1290.3 2.13 376.07 ground 2.09 ground 2.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "998.2 80.26 337.44 ground 79.15 ground 80.06 vy -0.56 stands up by pushing out 0 by surface 0 ",
+   "998.2 80.14 337.44 ground 79.15 ground 79.16 vy -2.22 air up by pushing out 0 by surface 0 ",
+   "998.2 80.07 337.44 ground 79.15 ground 79.16 vy -2.78 air up by pushing out 0 by surface 0 ",
+   "998.2 79.89 337.44 ground 79.15 ground 79.16 vy -3.89 air up by pushing out 0 by surface 0 ",
+   "998.2 79.49 337.44 ground 79.15 ground 79.16 vy -5.56 air up by pushing out 0 by surface 0 ",
+   "998.2 79.33 337.44 ground 79.15 ground 79.16 vy -2 stands up by pushing out 0 by surface 0 ",
+   "998.2 79.29 337.44 ground 79.15 ground 79.16 vy -2 stands up by pushing out 0 by surface 0 ",
+   "1240.67 52.89 168.27 ground 50.21 nothing solid vy -1.11 stands up by pushing out 0 by surface 0 "
+  ]
+ ],
+ "faults": {
+  "hole in the ground seen": {
+   "n": 18,
+   "worst": 67.88,
+   "at": [
+    50.67,
+    "landings in the country",
+    [
+     "% of the view",
+     "nothing drawn",
+     4.97
+    ]
+   ],
+   "ex": [
+    [
+     6.67,
+     "landings in the country",
+     1.4,
+     [
+      "% of the view",
+      "nothing drawn",
+      23.1
+     ]
+    ],
+    [
+     20,
+     "landings in the country",
+     5.16,
+     [
+      "% of the view",
+      "nothing drawn",
+      21.28
+     ]
+    ],
+    [
+     25.33,
+     "landings in the country",
+     1.57,
+     [
+      "% of the view",
+      "nothing drawn",
+      4.48
+     ]
+    ],
+    [
+     40,
+     "landings in the country",
+     1.76,
+     [
+      "% of the view",
+      "nothing drawn",
+      24.59
+     ]
+    ]
+   ]
+  },
+  "player moved without cause": {
+   "n": 1,
+   "worst": 0.3,
+   "at": [
+    52.42,
+    "landings in the country",
+    [
+     "green",
+     "by 0.3,0.04,0.15",
+     "speed 1.11",
+     "stage 2"
+    ]
+   ],
+   "ex": [
+    [
+     52.42,
+     "landings in the country",
+     0.3,
+     [
+      "green",
+      "by 0.3,0.04,0.15",
+      "speed 1.11",
+      "stage 2"
+     ]
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 7.22,
+  "player under road m": 0.68,
+  "player in solid m": 0.35,
+  "prop speed": 19.87,
+  "missing ground m2": 1019.25,
+  "hole in the view %": 67.88,
+  "store after the country": 0.9,
+  "shard speed": 45.77,
+  "rubble left by one house": 314
+ },
+ "series": [
+  {
+   "label": "start",
+   "t": 0,
+   "bodies": 65,
+   "dynamic": 23,
+   "colliders": 2862,
+   "owners": 2862,
+   "joints": 0,
+   "props": 62,
+   "debris": 0,
+   "rubble": 0,
+   "loose": 0,
+   "pool": 0,
+   "slots": 2047,
+   "npcs": 5,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 477,
+   "geometries": 143,
+   "textures": 42,
+   "programs": 68,
+   "heap": 180.4
+  },
+  {
+   "label": "end",
+   "t": 81.64,
+   "bodies": 147,
+   "dynamic": 117,
+   "colliders": 2895,
+   "owners": 2895,
+   "joints": 0,
+   "props": 60,
+   "debris": 84,
+   "rubble": 336,
+   "loose": 0,
+   "pool": 0.96,
+   "slots": 1963,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 539,
+   "geometries": 233,
+   "textures": 46,
+   "programs": 73,
+   "heap": 193
+  }
+ ],
+ "frames": 3048,
+ "seconds": 81.64,
+ "probes": 63,
+ "cpu": {
+  "avg": 9.59,
+  "p95": 14.3,
+  "p99": 25.5,
+  "max": 700.9
+ }
+}

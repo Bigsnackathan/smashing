@@ -3,6 +3,7 @@ import { LIMITS, watch } from './watch.mjs';
 import { open } from './harness.mjs';
 
 export async function play(seed, pics, kit, plateau) {
+  pics = false; // a picture from another camera inside a session hangs the emulator
   const g = await open({ vr: true, width: 320, height: 180, query: '&quality=low', args: ['--enable-precise-memory-info', '--js-flags=--expose-gc'] }), t0 = Date.now();
   try {
     await g.ev(watch, [seed, LIMITS, false]); await g.ev(kit); if (pics) await g.ev(() => { W.pics = {}; });
@@ -12,7 +13,7 @@ export async function play(seed, pics, kit, plateau) {
       const r = game.render.renderer, E = new game.render.scene.constructor(), upd = game.update.bind(game), full = game.draw.bind(game); let t = 1000, inner = false, cur; window.todo = []; window.on = 0;
       game.update = (raw, f) => { if (inner) return upd(raw, cur); const job = todo[0]; if (!job) return; t += 1000 / 72; cur = f && { predictedDisplayTime: t, getPose: (a, b) => f.getPose(a, b), getViewerPose: (a) => f.getViewerPose(a), getJointPose: (a, b) => f.getJointPose(a, b) }; job.f?.(job.i); inner = true; try { W.step(1 / 72); } finally { inner = false; } if (++job.i >= job.n) { todo.shift(); job.ok(); } };
       window.frames = (n, f) => new Promise((ok) => todo.push({ n, f, i: 0, ok })); window.both = []; game.draw = () => { if (on > 0) { on--; full(); both.push([r.info.render.calls, r.info.render.triangles]); } else { game.render.rig.updateMatrixWorld(true); r.render(E, game.render.camera); } };
-      game.perf.frame = () => {}; W.ground = 40; K.alone(); window.grow = (s) => K.stage(s);
+      game.perf.frame = () => {}; W.ground = 40; window.grow = (s) => K.stage(s);
     });
     const click = () => g.page.evaluate(() => (document.getElementById('vr').offsetParent ? document.getElementById('vr') : [...document.querySelectorAll('button')].find((b) => /vr/i.test(b.id + b.textContent))).click());
     const laps = 7; for (let lap = 0; lap < laps; lap++) {

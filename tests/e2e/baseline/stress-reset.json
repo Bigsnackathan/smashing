@@ -1,0 +1,421 @@
+{
+ "name": "reset",
+ "seed": 1,
+ "pass": false,
+ "cut": false,
+ "load": 5347,
+ "wall": 157.6,
+ "faults": {
+  "body falls through the ground far behind": {
+   "n": 28,
+   "worst": 5.96,
+   "at": [
+    40.83,
+    "round 17",
+    [
+     "shard",
+     "wood",
+     "asleep false",
+     3766.7
+    ]
+   ],
+   "ex": [
+    [
+     11.5,
+     "round 5",
+     3.29,
+     [
+      "shard",
+      "wood",
+      "asleep false",
+      1018.69
+     ]
+    ],
+    [
+     40.83,
+     "round 17",
+     5.96,
+     [
+      "shard",
+      "wood",
+      "asleep false",
+      3766.7
+     ]
+    ],
+    [
+     63,
+     "round 26",
+     3.98,
+     [
+      "shard",
+      "wood",
+      "asleep false",
+      5611.35
+     ]
+    ]
+   ]
+  },
+  "joint torn apart": {
+   "n": 583,
+   "worst": 0.68,
+   "at": [
+    23.22,
+    "round 9",
+    [
+     "runner",
+     "armR",
+     "ragdoll",
+     "limp",
+     "free",
+     "speed 37.83"
+    ]
+   ],
+   "ex": [
+    [
+     12.6,
+     "round 6",
+     0.33,
+     [
+      "runner",
+      "chest",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 20.4"
+     ]
+    ],
+    [
+     13.11,
+     "round 6",
+     0.33,
+     [
+      "runner",
+      "armR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 25.24"
+     ]
+    ],
+    [
+     20.78,
+     "round 9",
+     0.25,
+     [
+      "runner",
+      "chest",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 31.73"
+     ]
+    ],
+    [
+     21.29,
+     "round 9",
+     0.24,
+     [
+      "runner",
+      "legR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 58.47"
+     ]
+    ]
+   ]
+  },
+  "drawn limb stretched": {
+   "n": 41,
+   "worst": 0.47,
+   "at": [
+    20.82,
+    "round 9",
+    [
+     "runner",
+     "legR",
+     "ragdoll",
+     "from ragdoll"
+    ]
+   ],
+   "ex": [
+    [
+     12.61,
+     "round 6",
+     0.33,
+     [
+      "runner",
+      "chest",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     13.36,
+     "round 6",
+     0.19,
+     [
+      "thug",
+      "legL",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     20.79,
+     "round 9",
+     0.25,
+     [
+      "runner",
+      "chest",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     28.79,
+     "round 12",
+     0.38,
+     [
+      "runner",
+      "chest",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ]
+   ]
+  },
+  "joint apart for 3 frames": {
+   "n": 20,
+   "worst": 0.47,
+   "at": [
+    20.81,
+    "round 9",
+    [
+     "runner",
+     "legR",
+     "ragdoll",
+     "limp",
+     "free",
+     "speed 31.56"
+    ]
+   ],
+   "ex": [
+    [
+     12.63,
+     "round 6",
+     0.29,
+     [
+      "runner",
+      "legL",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 20.23"
+     ]
+    ],
+    [
+     13.35,
+     "round 6",
+     0.19,
+     [
+      "thug",
+      "legL",
+      "ragdoll",
+      "flail",
+      "free",
+      "speed 11.9"
+     ]
+    ],
+    [
+     20.81,
+     "round 9",
+     0.47,
+     [
+      "runner",
+      "legR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 31.56"
+     ]
+    ],
+    [
+     24.63,
+     "round 9",
+     0.14,
+     [
+      "runner",
+      "head",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 10.82"
+     ]
+    ]
+   ]
+  },
+  "hole in the ground seen": {
+   "n": 3,
+   "worst": 7.77,
+   "at": [
+    47.5,
+    "round 19",
+    [
+     "% of the view",
+     "nothing drawn",
+     5.19
+    ]
+   ],
+   "ex": [
+    [
+     47.5,
+     "round 19",
+     7.77,
+     [
+      "% of the view",
+      "nothing drawn",
+      5.19
+     ]
+    ],
+    [
+     49.37,
+     "round 19",
+     5.45,
+     [
+      "% of the view",
+      "nothing drawn",
+      5.84
+     ]
+    ],
+    [
+     50,
+     "round 19",
+     1.04,
+     [
+      "% of the view",
+      "nothing drawn",
+      8.11
+     ]
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 4.6,
+  "player under road m": 0.02,
+  "player in solid m": 0.02,
+  "prop speed": 43.65,
+  "drawn joint apart m": 0.63,
+  "missing ground m2": 0,
+  "hole in the view %": 7.77,
+  "shard speed": 14.25,
+  "joint apart m": 0.68,
+  "ragdoll speed": 71.39,
+  "bone under road m": 0.13,
+  "tremble share": 0.06
+ },
+ "series": [
+  {
+   "label": "start",
+   "t": 0,
+   "bodies": 64,
+   "dynamic": 23,
+   "colliders": 2861,
+   "owners": 2861,
+   "joints": 0,
+   "props": 60,
+   "debris": 0,
+   "rubble": 0,
+   "loose": 0,
+   "pool": 0,
+   "slots": 2047,
+   "npcs": 3,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 476,
+   "geometries": 140,
+   "textures": 39,
+   "programs": 67,
+   "heap": 180.3
+  },
+  {
+   "label": "round 8",
+   "t": 20.33,
+   "bodies": 94,
+   "dynamic": 47,
+   "colliders": 3032,
+   "owners": 3032,
+   "joints": 0,
+   "props": 67,
+   "debris": 24,
+   "rubble": 331,
+   "loose": 0,
+   "pool": 0.08,
+   "slots": 2023,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 840,
+   "objects": 669,
+   "geometries": 343,
+   "textures": 50,
+   "programs": 81,
+   "heap": 281.2
+  },
+  {
+   "label": "round 17",
+   "t": 43.68,
+   "bodies": 87,
+   "dynamic": 40,
+   "colliders": 3148,
+   "owners": 3148,
+   "joints": 0,
+   "props": 67,
+   "debris": 17,
+   "rubble": 653,
+   "loose": 0,
+   "pool": 0.14,
+   "slots": 2030,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 853,
+   "objects": 680,
+   "geometries": 367,
+   "textures": 51,
+   "programs": 81,
+   "heap": 296.8
+  },
+  {
+   "label": "round 26",
+   "t": 67.03,
+   "bodies": 86,
+   "dynamic": 39,
+   "colliders": 3180,
+   "owners": 3180,
+   "joints": 0,
+   "props": 67,
+   "debris": 16,
+   "rubble": 945,
+   "loose": 0,
+   "pool": 0.19,
+   "slots": 2031,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 853,
+   "objects": 657,
+   "geometries": 341,
+   "textures": 51,
+   "programs": 81,
+   "heap": 327
+  }
+ ],
+ "frames": 5403,
+ "seconds": 75.04,
+ "probes": 108,
+ "cpu": {
+  "avg": 2.74,
+  "p95": 7,
+  "p99": 23.3,
+  "max": 187.7
+ }
+}

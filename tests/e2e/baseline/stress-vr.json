@@ -1,0 +1,740 @@
+{
+ "name": "vr",
+ "seed": 1,
+ "pass": false,
+ "cut": false,
+ "load": 5584,
+ "wall": 128.2,
+ "trails": [
+  [
+   "25.32 0.02 145.39 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.43 ground 0 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.57 ground 0.68 ground 0 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.34 0.02 145.57 ground 0.68 ground 0.68 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.37 0.16 145.59 ground 0.67 ground 0.67 vy -2 stands up by pushing out 0.14 by surface 0 ground  0",
+   "25.39 0.3 145.62 ground 0.66 ground 0.66 vy -2 stands up by pushing out 0.14 by surface 0 ground  0",
+   "25.42 0.45 145.65 ground 0.65 ground 0.65 vy -2 stands up by pushing out 0.14 by surface 0 ground  0",
+   "25.45 0.59 145.67 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0.14 by surface 0 ground  0",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0.06 by surface 0 ground  0",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 ",
+   "25.46 0.65 145.68 ground 0.64 ground 0.64 vy -2 stands up by pushing out 0 by surface 0 "
+  ],
+  [
+   "104.76 -0.41 146.21 ground -0.45 ground -0.44 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.76 -0.41 146.21 ground -0.45 ground -0.44 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.8 -0.41 146.21 ground -0.09 ground -0.44 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.81 -0.27 146.23 ground -0.09 ground -0.09 vy -2 stands up by pushing out 0.15 by surface 0 ground  0",
+   "104.83 -0.12 146.25 ground -0.09 ground -0.09 vy -2 stands up by pushing out 0.15 by surface 0 ground  0",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.09 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.08 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.08 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.08 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 ",
+   "104.83 -0.08 146.25 ground -0.1 ground -0.09 vy -2 stands up by pushing out 0 by surface 0 "
+  ]
+ ],
+ "faults": {
+  "joint apart for 3 frames": {
+   "n": 126,
+   "worst": 0.49,
+   "at": [
+    16.14,
+    "visit 2",
+    [
+     "civilian",
+     "legR",
+     "ragdoll",
+     "limp",
+     "free",
+     "speed 12.68"
+    ]
+   ],
+   "ex": [
+    [
+     1.76,
+     "visit 0",
+     0.11,
+     [
+      "thug",
+      "chest",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 17.18"
+     ]
+    ],
+    [
+     2.26,
+     "visit 0",
+     0.33,
+     [
+      "gunner",
+      "armR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 17.18"
+     ]
+    ],
+    [
+     2.89,
+     "visit 0",
+     0.35,
+     [
+      "officer",
+      "armR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 19.86"
+     ]
+    ],
+    [
+     3.44,
+     "visit 0",
+     0.09,
+     [
+      "officer",
+      "head",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 3.51"
+     ]
+    ]
+   ]
+  },
+  "drawn limb stretched": {
+   "n": 227,
+   "worst": 0.49,
+   "at": [
+    16.15,
+    "visit 2",
+    [
+     "civilian",
+     "legR",
+     "ragdoll",
+     "from ragdoll"
+    ]
+   ],
+   "ex": [
+    [
+     1.78,
+     "visit 0",
+     0.11,
+     [
+      "thug",
+      "chest",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     2.39,
+     "visit 0",
+     0.13,
+     [
+      "officer",
+      "shinL",
+      "stagger",
+      "from stagger"
+     ]
+    ],
+    [
+     2.9,
+     "visit 0",
+     0.35,
+     [
+      "officer",
+      "armR",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ],
+    [
+     3.46,
+     "visit 0",
+     0.09,
+     [
+      "officer",
+      "head",
+      "ragdoll",
+      "from ragdoll"
+     ]
+    ]
+   ]
+  },
+  "joint torn apart": {
+   "n": 2686,
+   "worst": 0.75,
+   "at": [
+    9.42,
+    "visit 1",
+    [
+     "thug",
+     "chest",
+     "ragdoll",
+     "flail",
+     "free",
+     "speed 15.56"
+    ]
+   ],
+   "ex": [
+    [
+     1.82,
+     "visit 0",
+     0.21,
+     [
+      "thug",
+      "armL",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 16.86"
+     ]
+    ],
+    [
+     2.33,
+     "visit 0",
+     0.34,
+     [
+      "gunner",
+      "armR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 16.78"
+     ]
+    ],
+    [
+     2.83,
+     "visit 0",
+     0.31,
+     [
+      "gunner",
+      "legR",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 7.06"
+     ]
+    ],
+    [
+     3.33,
+     "visit 0",
+     0.3,
+     [
+      "civilian",
+      "chest",
+      "ragdoll",
+      "limp",
+      "free",
+      "speed 23.53"
+     ]
+    ]
+   ]
+  },
+  "person jumps": {
+   "n": 5,
+   "worst": 4.06,
+   "at": [
+    10.88,
+    "visit 1",
+    [
+     "brute",
+     "stagger to stagger",
+     "up -0.15",
+     "away 2.83",
+     "feet moved 0.13",
+     "feet to chest 6.11",
+     "was limp false",
+     "before 2.27"
+    ]
+   ],
+   "ex": [
+    [
+     3.25,
+     "visit 0",
+     0.46,
+     [
+      "thug",
+      "ragdoll to getup",
+      "up -0.04",
+      "away 5.08",
+      "feet moved 2.4",
+      "feet to chest 2.58",
+      "was limp true",
+      "before 0.31"
+     ]
+    ],
+    [
+     4.86,
+     "visit 0",
+     0.4,
+     [
+      "thug",
+      "chase to chase",
+      "up -0.4",
+      "away 5.09",
+      "feet moved 0.4",
+      "feet to chest 1.08",
+      "was limp false",
+      "before 1.08"
+     ]
+    ],
+    [
+     10.88,
+     "visit 1",
+     4.06,
+     [
+      "brute",
+      "stagger to stagger",
+      "up -0.15",
+      "away 2.83",
+      "feet moved 0.13",
+      "feet to chest 6.11",
+      "was limp false",
+      "before 2.27"
+     ]
+    ],
+    [
+     36.32,
+     "visit 5",
+     1.92,
+     [
+      "officer",
+      "stagger to stagger",
+      "up 1.92",
+      "away 1.38",
+      "feet moved 0.02",
+      "feet to chest 3.06",
+      "was limp false",
+      "before 1.14"
+     ]
+    ]
+   ]
+  },
+  "ragdoll jumps": {
+   "n": 2,
+   "worst": 1.22,
+   "at": [
+    18.29,
+    "visit 2",
+    [
+     "gunner",
+     "legL",
+     "ragdoll",
+     "brace",
+     "free",
+     "speed 8.99",
+     "pelvis",
+     "up 1.22"
+    ]
+   ],
+   "ex": [
+    [
+     10.96,
+     "visit 1",
+     0.76,
+     [
+      "officer",
+      "legR",
+      "ragdoll",
+      "curl",
+      "free",
+      "speed 3.41",
+      "pelvis",
+      "up 0.76"
+     ]
+    ],
+    [
+     18.29,
+     "visit 2",
+     1.22,
+     [
+      "gunner",
+      "legL",
+      "ragdoll",
+      "brace",
+      "free",
+      "speed 8.99",
+      "pelvis",
+      "up 1.22"
+     ]
+    ]
+   ]
+  },
+  "view moves by itself": {
+   "n": 2,
+   "worst": 0.76,
+   "at": [
+    18.75,
+    "visit 2",
+    [
+     "amber",
+     "body 0.72"
+    ]
+   ],
+   "ex": [
+    [
+     18.75,
+     "visit 2",
+     0.76,
+     [
+      "amber",
+      "body 0.72"
+     ]
+    ],
+    [
+     31.83,
+     "visit 4",
+     0.36,
+     [
+      "purple",
+      "body 0.34"
+     ]
+    ]
+   ]
+  },
+  "person in the road": {
+   "n": 1,
+   "worst": 1.2,
+   "at": [
+    18.93,
+    "visit 2",
+    [
+     "runner",
+     "chase"
+    ]
+   ],
+   "ex": [
+    [
+     18.93,
+     "visit 2",
+     1.2,
+     [
+      "runner",
+      "chase"
+     ]
+    ]
+   ]
+  },
+  "lying body trembles": {
+   "n": 1,
+   "worst": 11.03,
+   "at": [
+    31.9,
+    "visit 4",
+    [
+     "thug",
+     "shinR",
+     "ragdoll",
+     "hurt",
+     "free",
+     "speed 0.09",
+     "mm, in 21 of 36 frames"
+    ]
+   ],
+   "ex": [
+    [
+     31.9,
+     "visit 4",
+     11.03,
+     [
+      "thug",
+      "shinR",
+      "ragdoll",
+      "hurt",
+      "free",
+      "speed 0.09",
+      "mm, in 21 of 36 frames"
+     ]
+    ]
+   ]
+  },
+  "ragdoll in the road": {
+   "n": 1,
+   "worst": 0.27,
+   "at": [
+    31.99,
+    "visit 4",
+    [
+     "brute",
+     "legR",
+     "ragdoll",
+     "hurt",
+     "free",
+     "speed 0.06"
+    ]
+   ],
+   "ex": [
+    [
+     31.99,
+     "visit 4",
+     0.27,
+     [
+      "brute",
+      "legR",
+      "ragdoll",
+      "hurt",
+      "free",
+      "speed 0.06"
+     ]
+    ]
+   ]
+  },
+  "more draw calls than the headset may have, both eyes": {
+   "n": 1,
+   "worst": 379,
+   "at": [
+    45.65,
+    "visit 6",
+    "at most 260"
+   ],
+   "ex": [
+    [
+     45.65,
+     "visit 6",
+     379,
+     "at most 260"
+    ]
+   ]
+  },
+  "more triangles than the headset may have, both eyes": {
+   "n": 1,
+   "worst": 1280950,
+   "at": [
+    45.65,
+    "visit 6",
+    "at most 900000"
+   ],
+   "ex": [
+    [
+     45.65,
+     "visit 6",
+     1280950,
+     "at most 900000"
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 6.8,
+  "player under road m": 0.66,
+  "drawn joint apart m": 0.75,
+  "player in solid m": 0.36,
+  "prop speed": 42.83,
+  "missing ground m2": 0,
+  "hole in the view %": 0.09,
+  "shard speed": 44.75,
+  "joint apart m": 0.75,
+  "ragdoll speed": 53.24,
+  "bone under road m": 0.27,
+  "tremble share": 0.58,
+  "view moved by itself m": 0.76,
+  "draw calls, both eyes": 379,
+  "triangles, both eyes": 1280950
+ },
+ "series": [
+  {
+   "label": "visit 0",
+   "t": 6.4,
+   "bodies": 241,
+   "dynamic": 178,
+   "colliders": 3465,
+   "owners": 3465,
+   "joints": 0,
+   "props": 139,
+   "debris": 84,
+   "rubble": 2071,
+   "loose": 1283,
+   "pool": 0.64,
+   "slots": 672,
+   "npcs": 23,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 514,
+   "geometries": 245,
+   "textures": 57,
+   "programs": 114,
+   "heap": 255.6
+  },
+  {
+   "label": "visit 1",
+   "t": 13.08,
+   "bodies": 232,
+   "dynamic": 181,
+   "colliders": 3396,
+   "owners": 3396,
+   "joints": 10,
+   "props": 131,
+   "debris": 84,
+   "rubble": 5209,
+   "loose": 446,
+   "pool": 0.94,
+   "slots": 1516,
+   "npcs": 37,
+   "ragdolls": 1,
+   "structures": 807,
+   "objects": 518,
+   "geometries": 261,
+   "textures": 65,
+   "programs": 117,
+   "heap": 257.7
+  },
+  {
+   "label": "visit 2",
+   "t": 19.49,
+   "bodies": 216,
+   "dynamic": 160,
+   "colliders": 3522,
+   "owners": 3522,
+   "joints": 0,
+   "props": 121,
+   "debris": 84,
+   "rubble": 3583,
+   "loose": 85,
+   "pool": 0.66,
+   "slots": 1877,
+   "npcs": 37,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 529,
+   "geometries": 266,
+   "textures": 65,
+   "programs": 117,
+   "heap": 261
+  },
+  {
+   "label": "visit 3",
+   "t": 26.17,
+   "bodies": 236,
+   "dynamic": 190,
+   "colliders": 3837,
+   "owners": 3837,
+   "joints": 10,
+   "props": 136,
+   "debris": 84,
+   "rubble": 4798,
+   "loose": 27,
+   "pool": 0.91,
+   "slots": 1936,
+   "npcs": 35,
+   "ragdolls": 1,
+   "structures": 807,
+   "objects": 533,
+   "geometries": 273,
+   "textures": 66,
+   "programs": 118,
+   "heap": 262.4
+  },
+  {
+   "label": "visit 4",
+   "t": 32.57,
+   "bodies": 256,
+   "dynamic": 205,
+   "colliders": 4124,
+   "owners": 4124,
+   "joints": 10,
+   "props": 152,
+   "debris": 84,
+   "rubble": 3160,
+   "loose": 15,
+   "pool": 0.74,
+   "slots": 1948,
+   "npcs": 31,
+   "ragdolls": 1,
+   "structures": 807,
+   "objects": 535,
+   "geometries": 276,
+   "textures": 66,
+   "programs": 118,
+   "heap": 264.3
+  },
+  {
+   "label": "visit 5",
+   "t": 39.25,
+   "bodies": 209,
+   "dynamic": 143,
+   "colliders": 4106,
+   "owners": 4106,
+   "joints": 0,
+   "props": 116,
+   "debris": 84,
+   "rubble": 657,
+   "loose": 6,
+   "pool": 0.4,
+   "slots": 1956,
+   "npcs": 29,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 539,
+   "geometries": 280,
+   "textures": 66,
+   "programs": 119,
+   "heap": 265.2
+  },
+  {
+   "label": "visit 6",
+   "t": 45.65,
+   "bodies": 215,
+   "dynamic": 178,
+   "colliders": 4043,
+   "owners": 4043,
+   "joints": 10,
+   "props": 110,
+   "debris": 84,
+   "rubble": 2006,
+   "loose": 286,
+   "pool": 0.7,
+   "slots": 1673,
+   "npcs": 31,
+   "ragdolls": 1,
+   "structures": 807,
+   "objects": 541,
+   "geometries": 283,
+   "textures": 66,
+   "programs": 119,
+   "heap": 267.9
+  }
+ ],
+ "frames": 3287,
+ "seconds": 45.65,
+ "probes": 82,
+ "cpu": {
+  "avg": 6.74,
+  "p95": 10.3,
+  "p99": 17.5,
+  "max": 83.9
+ }
+}

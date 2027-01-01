@@ -1,0 +1,142 @@
+{
+ "name": "ground",
+ "seed": 1,
+ "pass": false,
+ "cut": false,
+ "load": 5547,
+ "wall": 109.1,
+ "faults": {
+  "body under the ground": {
+   "n": 2,
+   "worst": 3.6,
+   "at": [
+    13.67,
+    "pool full",
+    [
+     "shard",
+     "brick",
+     "asleep false",
+     80.65
+    ]
+   ],
+   "ex": [
+    [
+     13.67,
+     "pool full",
+     3.6,
+     [
+      "shard",
+      "brick",
+      "asleep false",
+      80.65
+     ]
+    ],
+    [
+     14.67,
+     "pool full",
+     0.98,
+     [
+      "shard",
+      "brick",
+      "asleep false",
+      79.72
+     ]
+    ]
+   ]
+  },
+  "body falls through the ground far behind": {
+   "n": 72,
+   "worst": 5.46,
+   "at": [
+    28.17,
+    "away and back",
+    [
+     "shard",
+     "concrete",
+     "asleep false",
+     2053.75
+    ]
+   ],
+   "ex": [
+    [
+     27.83,
+     "away and back",
+     3.05,
+     [
+      "shard",
+      "concrete",
+      "asleep false",
+      2155.19
+     ]
+    ]
+   ]
+  }
+ },
+ "max": {
+  "player speed": 115.45,
+  "player under road m": 0.17,
+  "player in solid m": 0.17,
+  "prop speed": 159.8,
+  "missing ground m2": 5.75,
+  "hole in the view %": 0.21,
+  "shard speed": 47.8,
+  "pool load": 0.9156975
+ },
+ "series": [
+  {
+   "label": "start",
+   "t": 0,
+   "bodies": 64,
+   "dynamic": 23,
+   "colliders": 2861,
+   "owners": 2861,
+   "joints": 0,
+   "props": 60,
+   "debris": 0,
+   "rubble": 0,
+   "loose": 0,
+   "pool": 0,
+   "slots": 2047,
+   "npcs": 1,
+   "ragdolls": 0,
+   "structures": 807,
+   "objects": 476,
+   "geometries": 140,
+   "textures": 39,
+   "programs": 67,
+   "heap": 180.3
+  },
+  {
+   "label": "end",
+   "t": 46.24,
+   "bodies": 32,
+   "dynamic": 26,
+   "colliders": 3345,
+   "owners": 3345,
+   "joints": 0,
+   "props": 3,
+   "debris": 26,
+   "rubble": 3229,
+   "loose": 0,
+   "pool": 0.84,
+   "slots": 2021,
+   "npcs": 0,
+   "ragdolls": 0,
+   "structures": 809,
+   "objects": 612,
+   "geometries": 350,
+   "textures": 48,
+   "programs": 78,
+   "heap": 208
+  }
+ ],
+ "frames": 3329,
+ "seconds": 46.24,
+ "probes": 277,
+ "cpu": {
+  "avg": 5.47,
+  "p95": 10.6,
+  "p99": 27.1,
+  "max": 150
+ }
+}

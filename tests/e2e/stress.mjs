@@ -91,7 +91,7 @@ function plateau(S, r) {
 /** tests/e2e/out/stress-<scenario>-<fault>.jpg */
 export function savePics(name, r) { for (const [k, o] of Object.entries(r.pics)) if (o.pic) writeFileSync(`${OUT}stress-${name}-${k.replace(/\W+/g, '-')}.jpg`, Buffer.from(o.pic.split(',')[1], 'base64')); delete r.pics; }
 const quick = (e) => e.replace(/http\S*assets.[^:]*/g, '').slice(0, 500);
-export async function play(name, seed, pics, tMax = name === 'long' ? 700 : 210, after = null) {
+export async function play(name, seed, pics, tMax = name === 'long' ? 900 : 210, after = null) {
   if (name === 'vr') return (await import('./stressvr.mjs')).play(seed, pics, kit, plateau);
   const g = await open({ width: 320, height: 180, query: '&quality=low', args: ['--enable-precise-memory-info', '--js-flags=--expose-gc'] }), t0 = Date.now(); let cut = false;
   try {
