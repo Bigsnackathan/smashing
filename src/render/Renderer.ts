@@ -1,3 +1,4 @@
+import { shadeFrom } from './ShadeIn';
 import { CustomToneMapping, DirectionalLight, FogExp2, Group, HemisphereLight, InstancedMesh, Layers, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer, type Mesh } from 'three';
 
 import { SUN } from './Film';
@@ -60,7 +61,7 @@ export class RenderSystem {
     this.renderer.setSize(innerWidth, innerHeight);
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
   }
-  private half = 48;
+  private half = 48; /** How far over the ground the shadows reach: a low sun stretches their square. */ get shade() { return this.half / Math.max(0.25, SUN.y); }
   /** Half the width of the area that casts shadows. */
   reach(h: number) { this.half = h; const c = this.sun.shadow.camera; c.left = c.bottom = -h; c.right = c.top = h; c.updateProjectionMatrix(); this.sun.shadow.normalBias = 0.05 + h * 0.0006; }
   private snapped = new Vector3();
@@ -95,6 +96,7 @@ export class RenderSystem {
   private sx = new Vector3(); private sy = new Vector3(); private sz = new Vector3();
   /** Shadow frustum follows the player in whole texels, counted the way the light looks at the ground and not along the streets: otherwise every edge crawls as he walks. */
   follow(p: Vector3) {
+    shadeFrom(p, this.half > 60 ? 62 : 36);
     const step = (this.half * 8) / this.sun.shadow.mapSize.x, { sx, sy, sz } = this, on = (a: Vector3, s: number) => Math.round(p.dot(a) / s) * s;
     sz.copy(SUN).normalize(); sx.set(sz.z, 0, -sz.x).normalize(); sy.crossVectors(sz, sx); this.snapped.set(0, 0, 0).addScaledVector(sx, on(sx, step)).addScaledVector(sy, on(sy, step)).addScaledVector(sz, on(sz, 8));
     this.sun.target.position.copy(this.snapped);

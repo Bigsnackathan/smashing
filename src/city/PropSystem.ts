@@ -1,5 +1,6 @@
 import { BufferAttribute, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, Sphere } from 'three';
 import { uPass } from '../render/Film';
+import { shadeIn } from '../render/ShadeIn';
 import type { Game } from '../core/Game';
 import { UP, V, clamp, type Mat } from '../core/util';
 import { G, GROUPS, RAPIER, type Body, type Contact } from '../physics/PhysicsSystem';
@@ -355,7 +356,7 @@ export class PropSystem {
   }
   /** Room for more of one kind. In a headset knee-high things get a contact patch instead of a shadow (Contact). */
   private grow(n: string, t: PropType, near: boolean) {
-    const old = this.meshes[n], mesh = new InstancedMesh(near ? t.geo : t.far!, this.mat, Math.max(16, Math.ceil((old?.list.length ?? 0) * 1.6))); mesh.receiveShadow = near; mesh.castShadow = near && (this.g.perf.tier > 0 || !low(t) && n !== 'gianthead' && n !== 'giantslab'); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE); mesh.boundingSphere = new Sphere(); mesh.count = 0;
+    const old = this.meshes[n], mesh = new InstancedMesh(near ? t.geo : t.far!, this.mat, Math.max(16, Math.ceil((old?.list.length ?? 0) * 1.6))); if (near && t.far) mesh.customDepthMaterial = shadeIn; mesh.receiveShadow = near; mesh.castShadow = near && (this.g.perf.tier > 0 || !low(t) && n !== 'gianthead' && n !== 'giantslab'); mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.setColorAt(0, WHITE); mesh.boundingSphere = new Sphere(); mesh.count = 0;
     if (old) { mesh.instanceMatrix.array.set(old.mesh.instanceMatrix.array); mesh.instanceColor!.array.set(old.mesh.instanceColor!.array); mesh.boundingSphere.copy(old.mesh.boundingSphere!); this.group.remove(old.mesh); old.mesh.dispose(); }
     this.group.add(mesh); const e: Drawn = { mesh, list: old?.list ?? [], moved: true, seen: 1e9 }; this.meshes[n] = e;
     // Reflections look the other way and shadows fall from behind, so those still draw every one

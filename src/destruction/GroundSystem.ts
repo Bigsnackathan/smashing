@@ -258,7 +258,7 @@ export class GroundSystem {
   }
   private later: { p: Vector3; r: number; d: number }[] = []; private skip = false;
   /** Cracks run outwards over several frames: it looks right and it spreads the cost. */
-  update(dt: number) { this.crack(); this.redraw(); this.streets.flush(); this.g.terrain.update(); this.rise(dt); this.catch(); }
+  update(dt: number) { this.crack(); this.redraw(); this.streets.around(this.g.player.pos, this.g.render.shade); this.streets.flush(); this.g.terrain.update(); this.rise(dt); this.catch(); }
   private crack() {
     if (!this.g.perf.tier && (this.skip = !this.skip)) return;
     const c = this.later.shift(); if (c) { this.crater(c.p, c.r, c.d); this.g.fx.dust(c.p, 1, 0.8, V(0, 1.4, 0), 'asphalt'); }

@@ -109,7 +109,7 @@ export class Terrain {
     const g = this.g!; let n = g.perf.tier ? 60 : 24; for (const [id, [a, b, k]] of this.draws) { if (n-- <= 0) break; this.draws.delete(id); this.draw(a, b, k); }
     n = g.perf.tier ? 9 : 4; for (const [id, [a, b, k]] of this.jobs) { if (n-- <= 0) break; this.jobs.delete(id); const key = `${a},${b}`; if (this.cols.has(key) || this.pits.has(key)) { this.pit(a, b, k); const x = a * TILE + (k % N) * CELL, z = b * TILE + Math.floor(k / N) * CELL; g.ground.raise(x, z, x + CELL, z + CELL); } }
     for (const [key, [a, b]] of this.open) { this.open.delete(key); if (this.cols.has(key)) { this.collide(a, b, true); break; } }
-    if (++this.beat % 30 === 0 && this.land.left) this.again(); this.land.flush();
+    if (++this.beat % 30 === 0 && this.land.left) this.again(); this.land.around(g.player.pos, g.render.shade); this.land.flush();
     // The sun moves with the hour: a hillside that was lit may now have its back to it
     if (this.lit.distanceToSquared(SUN) > 1e-4) { this.lit.copy(SUN); this.dim = [...this.fine.values()]; } const m = this.dim.pop(); if (m) m.castShadow = steep(m.geometry.attributes.normal.array as Int8Array);
   }
