@@ -624,13 +624,13 @@ export class DestructionSystem {
 
   /** Drops pieces nothing holds up and updates the panel's remaining strength. */
   settlePanel(q: Panel, dir: Vector3, lag = 0) {
-    if (!q.shards) return; const r = this.rng, go = (s: Shard, t: number) => this.pry(q, s, this.abrupt ? 0 : t, dir.clone().multiplyScalar(r.range(0.2, 0.9)).add(V(r.range(-0.3, 0.3), 0, r.range(-0.3, 0.3)))); // nothing but its weight pulls these out
-    for (const i of floating(q.shards)) go(q.shards[i], 0.05 + r.next() * 0.22 - lag);
+    if (!q.shards) return; const r = this.rng, c = (BREAKS[q.s.spec.material] ?? BREAKS.concrete).cling * 1.7, go = (s: Shard, t: number) => this.pry(q, s, this.abrupt ? 0 : t, dir.clone().multiplyScalar(r.range(0.2, 0.9)).add(V(r.range(-0.3, 0.3), 0, r.range(-0.3, 0.3)))); // nothing but its weight pulls these out
+    for (const i of floating(q.shards)) go(q.shards[i], (0.05 + r.next() * 0.22) * c - lag);
     let a = 0, full = 0;
     for (const s of q.shards) { full += s.area; if (s.alive) a += s.area; }
     q.frac = full ? a / full : 0;
     if (q.frac < 0.26) {
-      for (const s of q.shards) go(s, 0.1 + (s.cy / q.h) * 0.2 + r.next() * 0.25);
+      for (const s of q.shards) go(s, (0.1 + (s.cy / q.h) * 0.2 + r.next() * 0.25) * c);
       this.edges.add(q.s); q.frac = 0; q.state = 'gone'; this.g.shards.free(q.rebar); q.rebar = null; if (!q.going) { this.g.shards.free(q.range); q.range = null; } this.dirtyCols.add(q);
     } else if (!q.going) this.rebar(q);
   }
