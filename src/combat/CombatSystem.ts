@@ -344,11 +344,11 @@ export class CombatSystem {
         const r = n.ragdoll;
         if (r && !held) this.ahead(n, dt);
         if (r && !held && n.hostile && r.stuck > 6 && n.hp > 0) { n.hp = 0; this.beaten(n); } // nobody fights on from under a car
-        const calm = !!r && r.onFloor && r.vel.x ** 2 + r.vel.y ** 2 + r.vel.z ** 2 < 2;
+        const calm = !!r && this.slow(r) && (r.onFloor || n.t > 9); // far from the player there is no solid ground, and a body never quite settles
         if (r && !held && n.hostile && n.hp <= 0 && (r.standing || (n.t > 7 && calm))) { n.thrown = false; n.go('ko'); } // the beaten stay beaten, however they came to lie
         else if (r && !held) { if (r.standing || (n.t > 12 && calm && !r.pinned)) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && !r.pinned && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
         if (!n.ragdoll && (n.state as string) === 'ragdoll') ragdolls.start(n, V()); // nobody hangs in the air without a body
-      } else if (n.state === 'ko') { n.t += dt; if (n.ragdoll && n.t > 5 && n.ragdoll.age < 25 && !n.ragdoll.pinned && n.ragdoll.rest < 0.3) n.t = 5; // still on the move
+      } else if (n.state === 'ko') { n.t += dt; if (n.ragdoll && n.t > 5 && n.ragdoll.age < 25 && !this.slow(n.ragdoll)) n.t = 5; // still on the move
         if (!n.ragdoll && n.t < 4.5 && (Math.floor(n.t * 3) !== Math.floor((n.t - dt) * 3)) && !this.lies(n)) ragdolls.start(n, V()); // the ground he lay on is gone
         if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
       else if (n.state === 'getup') {
@@ -375,6 +375,7 @@ poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
   private dismiss(n: Npc) { this.g.ragdolls.stop(n); if (n.body) { this.g.phys.removeBody(n.body); n.body = null; } this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
   /** Something solid is under at least part of someone who lies there without a body of his own. */
   private lies(n: Npc) { const { phys, ground } = this.g; return n.pose.p.some((p, i) => (i < 3 || i > 6) && (p.y - ground.heightAt(p.x, p.z) < 0.35 || !!phys.ray({ x: p.x, y: p.y + 0.1, z: p.z }, { x: 0, y: -1, z: 0 }, 0.45, G.STATIC | G.PROP))); }
+  private slow(r: { vel: { x: number; y: number; z: number } }) { return Math.hypot(r.vel.x, r.vel.y, r.vel.z) < 3; }
   private beaten(n: Npc) { if (n.ko) return; n.ko = 0.01; this.kos++; this.g.bus.emit('ko', { kind: n.kind }); }
   /** Flames eat at whoever is on fire. Civilians beat them out and only get a fright. */
   private scorch(n: Npc, dt: number) {
