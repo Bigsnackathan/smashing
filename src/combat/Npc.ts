@@ -7,7 +7,7 @@ import { OUTFITS, PART, PIVOT, newPose, type Look, type Outfit, type Pose } from
 import type { Ragdoll } from './RagdollSystem';
 import { Reaction } from './Reactions';
 
-export type NpcKind = 'civilian' | 'thug' | 'runner' | 'brute' | 'gunner' | 'officer' | 'swat' | 'shield' | 'trooper' | 'leaper';
+export type NpcKind = 'civilian' | 'thug' | 'runner' | 'brute' | 'gunner' | 'officer' | 'swat' | 'shield' | 'trooper' | 'rival' | 'leaper';
 export type NpcState = 'idle' | 'walk' | 'alert' | 'chase' | 'attack' | 'throw' | 'aim' | 'charge' | 'retreat' | 'flee' | 'stagger' | 'ragdoll' | 'getup' | 'ko' | 'leap' | 'dodge';
 
 export const KINDS: Record<NpcKind, { hp: number; speed: number; scale: number; resist: number; damage: number; tint: number; pants: number }> = {
@@ -21,6 +21,8 @@ export const KINDS: Record<NpcKind, { hp: number; speed: number; scale: number; 
   shield: { hp: 105, speed: 3.1, scale: 1.12, resist: 0.7, damage: 14, tint: 0x15181d, pants: 0x15181d },
   leaper: { hp: 78, speed: 5.2, scale: 1.08, resist: 0.85, damage: 15, tint: 0x2a1a1a, pants: 0x1a1a1e },
   trooper: { hp: 95, speed: 2.7, scale: 1.2, resist: 0.65, damage: 24, tint: 0x3a4030, pants: 0x3a4030 },
+  /** Someone with the hero's own powers. See Rival.ts. */
+  rival: { hp: 820, speed: 13, scale: 1.24, resist: 0.42, damage: 18, tint: 0x1a1b20, pants: 0x24252b },
 };
 
 const rng = new Rng(4242);
@@ -61,7 +63,7 @@ const both = (x: number, y: number, z: number, fx: number, fy: number, fz: numbe
  * the legs reach for them, so nobody slides; everything above the hips is a set of targets on springs, so moves flow into each other.
  */
 export function poseNpc(n: Npc, dt: number) {
-  const s = n.scale, sp = Math.hypot(n.vel.x, n.vel.z), P = n.pose, t = n.t, st = n.state, id = n.id, g = n.gait, heavy = n.kind === 'brute' || n.kind === 'trooper' ? 1 : 0, flying = st === 'leap' && t >= 0.35;
+  const s = n.scale, sp = Math.hypot(n.vel.x, n.vel.z), P = n.pose, t = n.t, st = n.state, id = n.id, g = n.gait, heavy = n.kind === 'brute' || n.kind === 'trooper' || n.kind === 'rival' ? 1 : 0, flying = st === 'leap' && t >= 0.35;
   g.update(dt, n.pos.x, n.pos.z, n.yaw, n.vel.x, n.vel.z, s, 0.1 + heavy * 0.05 + (n.hostile && sp < 3 ? 0.04 : 0)); n.phase += dt * (1.5 + (id % 7) * 0.08 + (n.hostile ? 0.6 : 0));
   const c = Math.cos(n.yaw), z = Math.sin(n.yaw), ahead = (-z * n.vel.x - c * n.vel.z) / s, run = g.run, pace = clamp(ahead / 1.2, -1, 1), sw = g.swing(), br = Math.sin(n.phase), slow = Math.sin(n.phase * 0.31 + id);
   w.fill(0); w[12] = -clamp(ahead, -3, 9) * 0.03 - run * 0.06 - br * 0.012; w[16] = 0.02;

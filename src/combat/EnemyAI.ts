@@ -14,7 +14,7 @@ import { KINDS, type Npc, type NpcKind } from './Npc';
 /** Everyone who came because of the response. They were sent for the hero, so they do not lose interest on the way. */
 export const RESPONSE = 200;
 /** Seconds an arm is drawn back before it comes. Long enough to see in a headset and step aside, raise a guard or hit first. */
-export const WIND: Partial<Record<NpcKind, number>> = { thug: 0.52, runner: 0.46, brute: 0.85, shield: 0.58, leaper: 0.5 };
+export const WIND: Partial<Record<NpcKind, number>> = { thug: 0.52, runner: 0.46, brute: 0.85, shield: 0.58, leaper: 0.5, rival: 0.42 };
 const wind = (k: NpcKind) => WIND[k] ?? 0.5;
 
 export class EnemyAI {
@@ -26,10 +26,11 @@ export class EnemyAI {
     const to = p.pos.clone().sub(n.pos); const dy = to.y; to.y = 0; const d = to.length(), dir = d > 0.01 ? to.clone().divideScalar(d) : V(0, 0, 1);
     if (n.think <= 0) { n.think = 0.25 + Math.random() * 0.2; this.sense(n, d, dir); }
     const gun = n.kind === 'gunner' || n.kind === 'officer' || n.kind === 'swat' || n.kind === 'trooper'; if (n.leaving) { n.leaveT += dt; if (!['flee', 'stagger', 'leap'].includes(n.state)) n.go('flee'); }
+    if (n.kind === 'rival' && this.g.rival.think(n, dt, d, dir, dy)) return;
     if (n.shocked > 0) { this.move(n, V(), 0, n.yaw, dt); return; }
     if (n.state === 'leap') { this.leap(n, dt); return; }
     if (n.r.awe > 0) { n.r.awe -= dt; this.move(n, dir.clone().negate(), n.r.awe > 0.25 ? 1.1 : 0.2, Math.atan2(-dir.x, -dir.z), dt); return; } // they cannot take their eyes off it
-    if (n.burn > 0) { const a = n.id + Math.sin(this.g.time * 2.3 + n.id) * 2; this.move(n, V(Math.cos(a), 0, Math.sin(a)), K.speed * 1.2, Math.atan2(-Math.cos(a), -Math.sin(a)), dt); return; } // on fire, nobody keeps aiming
+    if (n.burn > 0 && n.kind !== 'rival') { const a = n.id + Math.sin(this.g.time * 2.3 + n.id) * 2; this.move(n, V(Math.cos(a), 0, Math.sin(a)), K.speed * 1.2, Math.atan2(-Math.cos(a), -Math.sin(a)), dt); return; } // on fire, nobody keeps aiming
     // They see a big swing coming, some of the time
     n.jink -= dt; if (n.jink <= 0 && (n.state === 'chase' || n.state === 'aim') && ['thug', 'runner', 'swat', 'leaper'].includes(n.kind) && d < 5 + s.scale * 2) for (const w of this.g.combat.swings) if (w.live && w.speed > 3.4 && w.v.x * -dir.x + w.v.z * -dir.z > w.speed * 0.6) { n.jink = 3 + Math.random() * 3; if (Math.random() < (n.kind === 'leaper' ? 0.6 : 0.3)) { n.side = Math.random() < 0.5 ? 1 : -1; n.go('dodge'); } break; }
     const reach = 0.95 * n.scale + s.radius, giant = s.power > 1.5;
@@ -67,13 +68,13 @@ export class EnemyAI {
       case 'attack': {
         // Drawn back they still follow you; once the arm comes it goes where it was aimed, so a step to the side is a real answer
         if (n.t < 0.22) { n.aim.copy(dir); n.rise = clamp((dy + s.height * 0.74 - 1.37 * n.scale) / Math.max(0.5, d), -0.7, 0.9); this.tell(n, dt); } else { if (n.aim.lengthSq() < 0.1) n.aim.copy(dir); face = Math.atan2(-n.aim.x, -n.aim.z); }
-        want.copy(n.aim); speed = d < s.radius + 0.55 * n.scale ? 0 : n.t < 0.2 ? (d < reach - 0.15 ? 0 : 0.8) : n.kind === 'brute' ? 5 : 2.6; // step into the swing
+        want.copy(n.aim); speed = d < s.radius + 0.55 * n.scale ? 0 : n.t < 0.2 ? (d < reach - 0.15 ? 0 : 0.8) : n.kind === 'brute' || n.kind === 'rival' ? 5 : 2.6; // step into the swing
         if (n.t > 0.25 && n.t < 0.5 && !n.hitDone) { // the fist has to arrive
           const i = n.side > 0 ? PART.foreR : PART.foreL, f = V(n.side * 0.32, 0, 0).multiplyScalar(n.scale).applyQuaternion(n.pose.q[i]).add(n.pose.p[i]);
           // anywhere along the arm: a big man's fist ends up behind someone standing right in front of him
           const c = n.pose.p[1], ax = f.x - c.x, az = f.z - c.z, u = clamp(((p.pos.x - c.x) * ax + (p.pos.z - c.z) * az) / (ax * ax + az * az || 1), 0, 1);
           if (Math.hypot(c.x + ax * u - p.pos.x, c.z + az * u - p.pos.z) < s.radius + 0.17 * n.scale && f.y > p.pos.y && f.y < p.pos.y + s.height + 0.3 * n.scale) {
-            n.hitDone = true; if (this.open(n)) { p.hurt(K.damage, n.aim.clone()); const kb = (n.kind === 'brute' ? 9 : 2.4) / (1 + s.power * 1.6); 
+            n.hitDone = true; if (this.open(n)) { p.hurt(K.damage, n.aim.clone()); const kb = (n.kind === 'brute' || n.kind === 'rival' ? 9 : 2.4) / (1 + s.power * 1.6); 
 this.g.combat.shove(n.aim.clone().multiplyScalar(kb).setY(n.kind === 'brute' && s.power < 1 ? 3 : 0)); }
 
           }

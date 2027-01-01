@@ -19,9 +19,9 @@ export const OUTFITS = {
   thug: { skins: [3, 0, 1, 7], cloth: 13, hair: 17, dye: [0, 0] }, brute: { skins: [7, 3, 1], cloth: 14, hair: 16, dye: [1, 1] }, soldier: { skins: [0, 1, 2, 7], cloth: 13, hair: 17, dye: [1, 1] },
 } as const;
 export type Outfit = keyof typeof OUTFITS;
-export interface Look { outfit: Outfit; skinLayer: number; shirt: Color; pants: Color; hair: Color; gear: Color; /** How thick chest, belly, arms and legs are. */ build: [number, number, number, number] }
+export interface Look { outfit: Outfit; skinLayer: number; shirt: Color; pants: Color; hair: Color; gear: Color; /** Colour of the skin, where it is not a human one. */ tone?: Color; /** How thick chest, belly, arms and legs are. */ build: [number, number, number, number] }
 
-const COLS = PARTS * 2 + 4;
+const COLS = PARTS * 2 + 5;
 const GLSL = `
   uniform highp sampler2D uPose; attribute vec4 aSkin; attribute float ao; varying float vOpen; varying vec4 vTone; varying vec2 vMap; varying float vZone;
   const vec3 PIV[11] = vec3[11](${PIVOT.map((v) => `vec3(${v.map((x) => x.toFixed(4)).join(',')})`).join(',')});
@@ -36,7 +36,7 @@ const GLSL = `
   vec3 tip(vec3 v, vec3 at, float y, int a){ float k = (a == 16 ? px(16).w : a == 20 ? px(20).w : 0.0)*(1.0 - smoothstep(0.075, 0.14, y)); float c = cos(k), n = sin(k); v -= at; return at + vec3(v.x, c*v.y - n*v.z, n*v.y + c*v.z); }`;
 const POSE = `int a = int(aSkin.x+0.5)*2, b = int(aSkin.y+0.5)*2; float s = px(4).w, wa = aSkin.z/255.0; vec3 me = own(position, wa, a); me = tip(me, vec3(0.0, 0.085, 0.01), position.y, a); vOpen = ao;
   vec3 transformed = mix(qr(px(b+1), (me - PIV[b/2])*s) + px(b).xyz, qr(px(a+1), (me - PIV[a/2])*s) + px(a).xyz, wa);
-  vZone = aSkin.w; int z = int(aSkin.w+0.5); vMap = uv; vTone = z == 0 ? vec4(1.0,1.0,1.0,px(22).w) : z < 4 ? px(22 + z) : z == 4 ? vec4(1.0,1.0,1.0,21.0) : z == 5 ? vec4(px(22).rgb,23.0) : z == 6 ? vec4(0.95,0.32,0.06,23.0) : vec4(1.0,1.0,1.0,20.0);`;
+  vZone = aSkin.w; int z = int(aSkin.w+0.5); vMap = uv; vTone = z == 0 ? vec4(px(26).rgb,px(22).w) : z < 4 ? px(22 + z) : z == 4 ? vec4(1.0,1.0,1.0,21.0) : z == 5 ? vec4(px(22).rgb,23.0) : z == 6 ? vec4(0.95,0.32,0.06,23.0) : vec4(1.0,1.0,1.0,20.0);`;
 
 /** Draws everyone who wears one outfit in one call. Each person is eleven parts blended at the joints, posed from a texture. */
 class Batch {
@@ -49,7 +49,7 @@ class Batch {
   push(pose: Pose, scale: number, look: Look) {
     if (this.n >= this.max) return; let o = this.n++ * COLS * 4; const d = this.data, k = OUTFITS[look.outfit];
     for (let i = 0; i < PARTS; i++) { const p = pose.p[i], q = pose.q[i], B = look.build; d[o++] = p.x; d[o++] = p.y; d[o++] = p.z; d[o++] = i === 0 ? B[1] : i === 1 ? B[0] : i === 3 ? B[2] : i === 7 ? B[3] : i === 8 ? pose.foot[0] : i === 10 ? pose.foot[1] : scale; d[o++] = q.x; d[o++] = q.y; d[o++] = q.z; d[o++] = q.w; }
-    d[o++] = look.gear.r; d[o++] = look.gear.g; d[o++] = look.gear.b; d[o++] = look.skinLayer; for (const [c, l] of [[look.shirt, k.cloth], [look.pants, k.cloth], [look.hair, k.hair]] as const) { d[o++] = c.r; d[o++] = c.g; d[o++] = c.b; d[o++] = l; }
+    d[o++] = look.gear.r; d[o++] = look.gear.g; d[o++] = look.gear.b; d[o++] = look.skinLayer; for (const [c, l] of [[look.shirt, k.cloth], [look.pants, k.cloth], [look.hair, k.hair]] as const) { d[o++] = c.r; d[o++] = c.g; d[o++] = c.b; d[o++] = l; } const t = look.tone; d[o++] = t?.r ?? 1; d[o++] = t?.g ?? 1; d[o++] = t?.b ?? 1; d[o] = 1;
   }
   end() { this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0; if (this.n) this.tex.needsUpdate = true; }
 }

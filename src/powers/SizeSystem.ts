@@ -62,7 +62,7 @@ export class SizeSystem implements Kit {
     const { g } = this; if (q.gone || q.type.limb || q.armor > 0) { if (!q.gone) g.props.hit(q, q.pos.clone(), dir, 60000, true); return; } const now = q.size ?? 1, to = clamp(now * k, 0.15, 3), m = Math.max(...q.type.half); if (Math.abs(to / now - 1) < 0.05 || (to > now && m * (to / now) > 7)) return;
     g.props.resize(q, to); g.glow.burst(q.pos, 14, 3 + m * 2, 0.1 + m * 0.05, 0.35, PALE, GLOW); g.fx.ring(q.pos, 0.6 + m * 1.6, 0.25); g.bus.emit('power', { kind: k < 1 ? 'sizeLess' : 'sizeMore', p: q.pos.clone(), k: clamp(m / 3, 0.2, 1) });
   }
-  shrink(n: Npc) { if (!n.hostile || n.state === 'ko' || n.ragdoll || this.small.has(n) || n.scale < 0.4) return; this.small.set(n, { to: n.scale * TINY }); n.hp *= 0.3; n.shocked = Math.max(n.shocked, 0.6); const { g } = this, c = n.pose.p[1].clone(); g.glow.burst(c, 16, 5, 0.1, 0.35, PALE, GLOW); g.bus.emit('power', { kind: 'sizeLess', p: c, k: 0.8 }); }
+  shrink(n: Npc) { if (n.kind === 'rival') { this.g.combat.struck(n, this.g.player.gaze.clone().setY(0.2).normalize(), 9, n.pose.p[1].clone(), true); return; } if (!n.hostile || n.state === 'ko' || n.ragdoll || this.small.has(n) || n.scale < 0.4) return; this.small.set(n, { to: n.scale * TINY }); n.hp *= 0.3; n.shocked = Math.max(n.shocked, 0.6); const { g } = this, c = n.pose.p[1].clone(); g.glow.burst(c, 16, 5, 0.1, 0.35, PALE, GLOW); g.bus.emit('power', { kind: 'sizeLess', p: c, k: 0.8 }); }
 
   // ------------------------------------------------------------------ being huge
   /** Every step of a giant comes down on something. */

@@ -223,11 +223,13 @@ export class CombatSystem {
     if (n.ice > 0) { dv = dv * 1.6 + 5; blow = undefined; this.g.powers.ices.free(n, dir); } // what is frozen stiff cannot give
     // A riot shield turns a frontal blow aside until something heavy enough comes along
     const front = n.kind === 'shield' && !n.down && n.shocked <= 0 && dir.x * Math.sin(n.yaw) + dir.z * Math.cos(n.yaw) > 0.35 && dv < 24; if (front) { this.g.fx.chips(at, dir.clone().multiplyScalar(-3), 5, 0.05, 'metal'); this.g.bus.emit('impact', { p: at.clone(), energy: 3000, material: 'metal', byPlayer: false }); }
+    if (n.kind === 'rival' && !byPlayer) { dv *= 0.25; if (dv < 4) return; } // what falls on him of his own making hardly counts
     const eff = dv * KINDS[n.kind].resist * (front ? 0.3 : 1), where = !blow || front ? 1 : blow.zone === 'head' ? 1.15 : blow.zone === 'arm' || blow.zone === 'leg' ? 0.85 : 1; n.byPlayer = byPlayer; n.aware = 1;
     n.hp -= (eff + (blow?.extra ?? 0) * KINDS[n.kind].resist * (front ? 0.3 : 1)) * where * (n.hostile ? 5.2 : 1.5); const ko = n.hp <= 0 && n.hostile, fresh = ko && n.ko === 0, soft = n.kind === 'brute' ? 0.7 : 1;
     if (!n.down) n.r.take(front ? 'arm' : blow?.zone ?? 'body', dir, blow ? blow.k : Math.min(1.4, eff / 8), blow?.side ?? 0, soft * (front ? 0.5 : 1));
     this.g.bus.emit('enemyHit', { p: at.clone(), energy: eff, ko: fresh, kind: n.kind });
-    const vel = dir.clone().multiplyScalar(eff); vel.y += eff > 5 ? clamp(eff * 0.28, 1, 7) : 0;
+    if (n.kind === 'rival' && !ko && !n.ragdoll && !this.g.rival.gives(n, eff, dir)) return; // he takes it standing, for a while
+    const vel = dir.clone().multiplyScalar(n.kind === 'rival' ? Math.min(46, eff * 2.4) : eff); vel.y += eff > 5 ? clamp(eff * 0.28, 1, 7) : 0;
     if (n.kind === 'brute' && fresh && !n.ragdoll && !n.down && eff < 9 && n.state !== 'leap') { n.go('stagger'); n.r.reel = 0.75; n.r.drop = vel; n.r.hold = blow?.hold ?? 0; } // a big man takes a moment to find out he has lost
     else if (n.r.reel > 0 && n.r.drop && !n.ragdoll && eff < 9) n.r.drop.add(vel);
     else if (eff > 1.8 || ko || n.ragdoll) {
@@ -336,7 +338,8 @@ export class CombatSystem {
         n.t += dt; const held = this.g.interact.held(0)?.ref === n || this.g.interact.held(1)?.ref === n;
         const r = n.ragdoll;
         if (r && !held) this.ahead(n, dt);
-        if (r && !held) { if (r.standing || n.t > 12) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
+        if (r && !held && n.hostile && n.hp <= 0 && (r.standing || n.t > 7)) { n.thrown = false; n.go('ko'); } // the beaten stay beaten, however they came to lie
+        else if (r && !held) { if (r.standing || n.t > 12) { n.thrown = false; this.beginGetup(n); } else if (!r.rising && (r.rest > 0.55 || (n.t > 6 && r.onFloor))) { n.thrown = false; if (n.hp <= 0 && n.hostile) n.go('ko'); else r.rise(); } }
         if (!n.ragdoll && (n.state as string) === 'ragdoll') { if (n.hostile && n.hp <= 0) n.go('ko'); else this.beginGetup(n); } // its body was needed elsewhere: the beaten stay beaten
       } else if (n.state === 'ko') { n.t += dt; if (!n.ragdoll && n.t < 5) this.sag(n, dt); if (n.t > 5) { ragdolls.stop(n); for (const q of n.pose.p) q.y -= dt * 0.35; } if (n.t > 8) n.gone = true; }
       else if (n.state === 'getup') {
@@ -345,7 +348,7 @@ poseNpc(n, dt); n.r.apply(n, dt); // rises from where he lay
         if (n.t > n.blend) { n.from = null; this.gear.take(n); if (n.hostile) { n.go('chase'); n.cool = 1; n.dazed = n.hp < KINDS[n.kind].hp * 0.6 ? 1.6 : 0.8; } else { n.go('flee'); n.fear = 6; n.target.copy(p.pos); } }
       } else { if (n.hostile) this.g.ai.update(n, dt); else this.g.people.think(n, dt, d); poseNpc(n, dt); n.r.apply(n, dt); }
       this.bodyOf(n, d);
-      if (n.gone || (n.hostile && d > 240)) { ragdolls.stop(n); if (n.body) this.g.phys.removeBody(n.body); this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
+      if (n.gone || (n.hostile && d > 240 && n.kind !== 'rival')) { ragdolls.stop(n); if (n.body) this.g.phys.removeBody(n.body); this.g.interact.forget(n); this.npcs.splice(this.npcs.indexOf(n), 1); }
     }
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i]; m.age += dt; const q = m.prop.pos, s = this.g.scaling;

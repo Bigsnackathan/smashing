@@ -9,8 +9,8 @@ import { RESPONSE } from './EnemyAI';
 
 export const LEVELS = ['', 'LOCAL POLICE', 'SWAT TEAM', 'BLACKLINE UNIT', 'THE ARMY', 'FULL ASSAULT'];
 /** Fights that only come when asked for: past the levels in the same list. */
-export const EXTRA = ['DRONE SWARM', 'THE WALKER', 'BEDROCK'];
-const SUBS = ['', 'A patrol is on its way', 'They brought armour', 'Private soldiers, and something big', 'A tank, a helicopter and drones', 'A seven metre machine', 'They come from every side', 'Break a leg and it falls', 'Something as big as a building is getting up'];
+export const EXTRA = ['DRONE SWARM', 'THE WALKER', 'BEDROCK', 'YOUR RIVAL'];
+const SUBS = ['', 'A patrol is on its way', 'They brought armour', 'Private soldiers, and something big', 'A tank, a helicopter and drones', 'A seven metre machine', 'They come from every side', 'Break a leg and it falls', 'Something as big as a building is getting up', 'Someone has the same powers you have'];
 /** Trouble it takes to reach each level, before the setting scales it. */
 export const TROUBLE = [0, 12, 34, 70, 120, 185];
 export const PACE = { peaceful: { need: Infinity, rest: Infinity }, relaxed: { need: 2.2, rest: 240 }, normal: { need: 1, rest: 120 }, intense: { need: 0.45, rest: 40 } } as const;
@@ -45,8 +45,8 @@ export class Response {
   /** How far the next level is, 0..1, for the display. */
   get meter() { return this.peaceful ? 0 : clamp(this.trouble / (TROUBLE[Math.min(5, this.last + 1)] * this.pace.need), 0, 1); }
   /** An encounter the player asked for. It comes whatever the settings say. */
-  summon(l: number) { this.end(); this.level = l; this.t = 0; this.away = 0; this.due = 4; this.asked = true; this.g.bus.emit('siren', { p: this.spot(85) }); this.g.bus.emit('toast', { text: [...LEVELS, ...EXTRA][l], sub: SUBS[l] }); }
-  get title() { return [...LEVELS, ...EXTRA][this.level]; }
+  summon(l: number) { this.end(); this.level = l; this.t = 0; this.away = 0; this.due = 4; this.asked = true; if (l !== 9) this.g.bus.emit('siren', { p: this.spot(85) }); this.g.bus.emit('toast', { text: [...LEVELS, ...EXTRA][l], sub: SUBS[l] }); }
+  get title() { const t = [...LEVELS, ...EXTRA][this.level]; return this.level === 9 && this.g.rival.n ? `${t} ${this.g.rival.left}%` : t; }
   calm() { this.end(); this.woken = 0; this.trouble = 0; this.last = 0; this.rest = Math.max(this.rest, 60); }
   private asked = false;
   add(n: number, at?: Vector3) { if (this.peaceful) return; this.trouble = Math.min(TROUBLE[5] * this.pace.need * 1.1, this.trouble + n); this.quiet = 0; const at0 = at ?? this.g.player.pos; if (BASES.some((b) => Math.hypot(at0.x - b.x, at0.z - b.z) < b.r)) this.baseAlert = 90; }
@@ -57,6 +57,7 @@ export class Response {
     this.quiet += dt; this.baseAlert = Math.max(0, this.baseAlert - dt); if (this.quiet > 15 && !this.active) this.trouble = Math.max(0, this.trouble - dt * 0.22 * this.pace.need);
     if (!this.active) {
       if (this.woken > 0 && (this.woken -= dt) <= 0) { this.summon(8); return; }
+      if (!g.challenges.active && g.player.downed <= 0 && (this.hunt -= dt) <= 0) { this.summon(9); return; } // and now and then, somebody comes looking for him
       this.rest -= dt; if (this.trouble < TROUBLE[Math.max(0, this.last - 1)] * this.pace.need) this.last = Math.max(0, this.last - 1);
       const l = levelFor(this.trouble, this.pace.need, this.last);
       if (l > 0 && this.rest <= 0 && !g.challenges.active && g.player.downed <= 0) { this.level = l; this.t = 0; this.away = 0; this.due = 7; g.bus.emit('siren', { p: this.spot(85) }); g.bus.emit('toast', { text: LEVELS[l], sub: SUBS[l] }); }
@@ -67,11 +68,14 @@ export class Response {
     if (this.due > 0) { if ((this.due -= dt) <= 0) this.send(this.level); return; }
     const p = g.player.pos, up = this.men.filter((n) => !n.gone && !n.ko), run = this.units.filter((u) => !u.dead && !u.body.gone), near = [...up.map((n) => n.pos), ...run.map((u) => u.body.pos)].some((q) => q.distanceTo(p) < 140);
     this.away = near ? 0 : this.away + dt;
-    if (!up.length && !run.length) { g.bus.emit('toast', { text: 'YOU BEAT THEM', sub: 'They need time to regroup' }); this.finish(true); }
+    if (this.level === 9 && g.player.downed > 0) { g.bus.emit('toast', { text: 'YOUR RIVAL WINS', sub: 'This time' }); this.finish(false); return; }
+    if (!up.length && !run.length) { g.bus.emit('toast', this.level === 9 ? { text: 'YOU BEAT YOUR RIVAL', sub: 'It will not be the last time' } : { text: 'YOU BEAT THEM', sub: 'They need time to regroup' }); this.finish(true); }
     else if (this.away > 9) { g.bus.emit('toast', { text: 'YOU LOST THEM', sub: 'The search is called off' }); this.finish(false); }
-    else if (this.t > (this.level === 8 ? 420 : 150)) { g.bus.emit('toast', { text: 'THEY ARE PULLING BACK' }); this.finish(false); }
+    else if (this.t > (this.level > 7 ? 420 : 150)) { g.bus.emit('toast', { text: 'THEY ARE PULLING BACK' }); this.finish(false); }
   }
-  private finish(won: boolean) { const five = this.level === 5; if (this.level > 5) { this.end(); return; } this.last = won ? this.level : Math.max(0, this.level - 1); this.rest = this.pace.rest * (0.8 + Math.random() * 0.5); if (!Number.isFinite(this.rest)) this.rest = 60; this.trouble *= won ? 0.8 : 0.55; this.end(); if (won && five) this.g.bus.emit('toast', { text: 'THE GROUND IS SHAKING' }), this.woken = 14; }
+  /** Seconds until the rival comes without being asked. */
+  private hunt = 540;
+  private finish(won: boolean) { if (this.level === 9) { this.hunt = (this.pace.rest < 100 ? 420 : this.pace.rest < 200 ? 780 : 1300) * (0.8 + Math.random() * 0.4); this.rest = Math.max(this.rest, 40); } const five = this.level === 5; if (this.level > 5) { this.end(); return; } this.last = won ? this.level : Math.max(0, this.level - 1); this.rest = this.pace.rest * (0.8 + Math.random() * 0.5); if (!Number.isFinite(this.rest)) this.rest = 60; this.trouble *= won ? 0.8 : 0.55; this.end(); if (won && five) this.g.bus.emit('toast', { text: 'THE GROUND IS SHAKING' }), this.woken = 14; }
   /** For this many seconds more, what goes wrong around him counts as his doing. */
   private guilty = 0;
   /** Seconds until the giant answers a beaten army. */
@@ -80,7 +84,7 @@ export class Response {
   private end() { for (const n of this.men) if (!n.ko) { n.leaving = true; n.aware = 0; } for (const u of this.units) u.leaving = true; this.men = []; this.units = []; this.level = 0; this.due = 0; this.siren = null; this.asked = false; }
 
   /** A street behind the player (or before him, when front is positive), or far enough off that nobody appears out of thin air. */
-  private spot(r: number, front = -30) {
+  spot(r: number, front = -30) {
     const { g } = this, p = g.player.pos; let best = g.streetSpot(p.x, p.z), score = -1e9;
     for (let i = 0; i < 10; i++) { const a = Math.random() * 6.283, q = g.streetSpot(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r), d = q.distanceTo(p), v = q.clone().sub(p).normalize(), s = v.dot(g.player.gaze) * front - Math.abs(d - r) - (q.y < -2 ? 500 : 0); if (s > score) { score = s; best = q; } }
     return best;
@@ -95,6 +99,7 @@ export class Response {
     if (l === 6 || l === 4) this.swarm(l === 6 ? Math.round(9 * k * (lo ? 0.7 : 1)) : lo ? 2 : 3);
     if (l === 7 || l === 5) { const q = this.spot(l === 7 ? 45 : 80); this.units.push(g.military.spawn('walker', q.x, q.z)); if (l === 7) return; }
     if (l === 8) { const q = this.spot(42, 60); this.units.push(g.military.spawn('giant', q.x, q.z)); return; }
+    if (l === 9) { const q = this.spot(75); this.men.push(g.rival.arrive(q)); return; }
     if (l === 4 || l === 5) { const b = this.spot(80), f = g.player.pos, w = a.clone().sub(f).setLength(130); this.squad([...many('gunner', l - 2), ...many('leaper', l - 3), ...many('trooper', l - 3)], a); if (b.y > -1 && l === 4) this.units.push(g.military.spawn('tank', b.x, b.z)); this.units.push(g.military.spawn('heli', f.x + w.x, f.z + w.z)); if (l === 5 && !lo) { this.units.push(g.military.spawn('tank', b.x, b.z)); this.swarm(3); } }
   }
   private swarm(n: number) { const f = this.g.player.pos, a = Math.random() * 6.28; for (let i = 0; i < Math.max(2, n); i++) this.units.push(this.g.military.spawn('drone', f.x + Math.cos(a + i * 0.3) * (55 + i * 3), f.z + Math.sin(a + i * 0.3) * (55 + i * 3))); }

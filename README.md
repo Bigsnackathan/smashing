@@ -69,6 +69,8 @@ Jet pack fighters leap at you from far off. Drones swarm and die in one hit. The
 
 **Bedrock** is a giant of split rock, sixteen metres tall. It gets up out of the street, wades through buildings, picks up parked cars and throws them, and climbs a tower to leap down on you. Hit it hard while it is on a wall and it falls. It is built from twenty-six pieces: plates come off first, then arms, legs and head, and it crawls after you with what is left until its core gives. Ask for it in the menu under World, or beat the full assault. Plates and boulders can be thrown back.
 
+**Your rival** has the same power you have. They cross the map over the rooftops to find you, trade punches, back off and use your own power on you: fire, lightning, seekers, pulses, ice, a dash, or whatever heavy thing is lying around. Clap to send a shot back. They take the first blows standing, then fly. At two thirds and one third of their strength they leap up and bring the street down. Pick the fight in the World tab, or wait: unless the world is set to Peaceful, they come looking for you now and then.
+
 ## Breaking things
 
 Walls crack before they give way, with the cracks spreading from the hole and climbing when a floor is overloaded. A weak floor bursts bay by bay, then the storeys above come down in tilted slabs. Fire leaves soot, lightning blacks out a building, and arcane blasts leave the pieces floating. Cars lose glass, doors, bonnet and wheels, smoke, catch fire, and their drivers run.
