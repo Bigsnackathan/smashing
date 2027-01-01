@@ -730,10 +730,11 @@ export class DestructionSystem {
     { const d = this.debris[(this.watch = (this.watch + 1) % (this.debris.length || 1))]; if (d && !d.held && this.g.phys.hangs(d.body, d.size * 0.6 + 0.35)) d.body.wakeUp(); }
     let k = 0;
     for (const p of this.dirtyCols) { this.rebuildCols(p); this.dirtyCols.delete(p); if (++k > 24) break; }
+    let far = 2; const eye = this.g.player.pos; // far behind him a few a frame are laid down early, so that `bed` finds little left
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i], t = d.body.translation();
       d.age += dt;
-      if (d.body.isSleeping()) { d.still += dt; if (d.age > 25 && !d.held && (d.age > 60 || this.resting(d))) this.settle(i); continue; }
+      if (d.body.isSleeping()) { d.still += dt; if (!d.held && (d.age > 25 ? d.age > 60 || this.resting(d) : far > 0 && (t.x - eye.x) ** 2 + (t.z - eye.z) ** 2 > 14400 && far-- > 0)) this.settle(i); continue; }
       const lv = d.body.linvel(), av = d.body.angvel(); d.still = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z < 0.0225 && av.x * av.x + av.y * av.y + av.z * av.z < 0.09 ? d.still + dt : 0;
       if (!(t.y > -6)) { this.g.shards.free(d.range); this.g.shards.freeSlot(d.slot); this.g.phys.removeBody(d.body); this.debris.splice(i, 1); continue; }
       this.g.shards.setBody(d.slot, t, d.body.rotation() as any);
