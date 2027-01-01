@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import type { Game } from '../core/Game';
 import { Rng, V, clamp, hash2, type Mat } from '../core/util';
-import { GROUPS, RAPIER, type Collider } from '../physics/PhysicsSystem';
+import { GROUPS, RAPIER, type Body, type Collider } from '../physics/PhysicsSystem';
 import { hull } from 'physx-1';
 import type { QuadMesh, RGB } from '../render/GeoWriter';
 import { GroundMesh, STREET } from '../render/GroundMesh';
@@ -124,7 +124,7 @@ export class GroundSystem {
   private redraw() {
     const hi = this.g.perf.tier > 0; let left = hi ? 9000 : 3600; // corners a frame can afford
     for (const [q, a] of this.bent) { this.bent.delete(q); const n = this.lay(q, a); left -= Math.max(60, n); if (left <= 0) break; }
-    let n = hi ? 2 : 1; for (const k of this.hollow) { this.hollow.delete(k); const old = this.tiles.get(k); if (!old) continue; const [x, z] = k.split(',').map(Number); this.g.phys.removeCollider(old); this.tiles.set(k, this.tileMesh(x, z)); if (--n <= 0) break; }
+    let n = hi ? 2 : 1; for (const k of this.hollow) { this.hollow.delete(k); const old = this.tiles.get(k); if (!old) continue; const [x, z] = k.split(',').map(Number); this.g.phys.removeCollider(old); this.tiles.set(k, this.tileMesh(x, z)); this.raise(x, z, x + TILE, z + TILE); if (--n <= 0) break; }
     if (this.late.size && ++this.beat % 6 === 0) { let near: Bed | null = null, d = Infinity; for (const q of this.late) { const e = this.away(q); if (e < d) { d = e; near = q; } } if (near) this.lay(near, null); }
     // After an hour of digging the holes would fill the whole store
     if (this.bent.size) return; const M = this.streets, load = M.used / M.slots, full = load > 0.5, far = (hi ? 110 : 70) * (load > 0.8 ? 0.45 : load > 0.7 ? 0.65 : 1);
@@ -207,6 +207,12 @@ export class GroundSystem {
       for (let f = 0; f < plain; f++) { const slot = s.flats[f]; v = slot * 54; top = -99; for (let i = f * fit; i < Math.min(flat.length, f * fit + fit); i++) { const [a, b, e, g] = flat[i]; if (kerb) { if (alongX) rib(a / bx, e / bx, 0, 0); else rib(b / bz, g / bz, 0, 0); continue; } const X = a / bx, Z = b / bz, X1 = e / bx, Z1 = g / bz; put(X, Z, 0, 0, lean); put(X, Z1, 0, 0, lean); put(X1, Z, 0, 0, lean); put(X1, Z, 0, 0, lean); put(X, Z1, 0, 0, lean); put(X1, Z1, 0, 0, lean); } done += 54; if (v < (slot + 1) * 54) M.blank(slot, v - slot * 54); M.wrote(slot, top); }
     }
     return done;
+  }
+  /** The ground here has just changed shape. What lies where the rim of a hole came up is taken along: left below the new surface it would fall out of the world. */
+  raise(x0: number, z0: number, x1: number, z1: number) {
+    const { phys } = this.g, c = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 }, y = this.cut(c.x, c.z), up: [Body, number][] = [];
+    phys.world.intersectionsWithShape({ x: c.x, y, z: c.z }, { x: 0, y: 0, z: 0, w: 1 }, new RAPIER.Cuboid((x1 - x0) / 2, 4, (z1 - z0) / 2), (q) => { const b = q.parent(); if (b?.isDynamic()) { const t = b.translation(), e = this.cut(t.x, t.z) + 0.06 - t.y; if (e > 0 && e < 1) up.push([b, e]); } return true; }, undefined, undefined, undefined, undefined, (q) => !!q.parent()?.isDynamic());
+    for (const [b, e] of up) { const t = b.translation(), v = b.linvel(); if (t.y >= this.cut(t.x, t.z)) continue; b.setTranslation({ x: t.x, y: t.y + e, z: t.z }, true); if (v.y < 0) b.setLinvel({ x: v.x, y: 0, z: v.z }, true); }
   }
   private H = new Float64Array(0); private L16 = new Float64Array(16); private n = V();
   /** Lets the browser compile the digging before the first fist lands. */
