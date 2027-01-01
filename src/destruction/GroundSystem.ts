@@ -35,7 +35,7 @@ export class GroundSystem {
   private rng = new Rng(5);
   /** Every street that has been dug open. One slot is a block of three by three steps. */
   readonly streets: GroundMesh;
-  constructor(private g: Game) { this.streets = new GroundMesh(g.cityView.mat, STREET, 54, g.perf.tier ? 7000 : 2600); g.render.scene.add(this.streets.mesh); }
+  constructor(private g: Game) { this.streets = new GroundMesh(g.cityView.mat, STREET, 54, g.perf.tier ? 9000 : 4000); g.render.scene.add(this.streets.mesh); }
 
   init() {
     const { city, chunks, cityView } = this.g; this.add(city.ground); this.add(city.beds.map(([c, q, also]) => this.bed(chunks[c], q, also))); this.pave(cityView.rim, cityView.rims);
@@ -65,7 +65,7 @@ export class GroundSystem {
   add(list: Bed[]) {
     for (const q of list) {
       this.cellsOf(q, (k) => { const G = q.y ? this.over : this.grid, l = G.get(k); if (l) l.push(q); else G.set(k, [q]); });
-      if (this.dug(q.x0, q.z0, q.x1, q.z1)) { if (this.away(q) < 70) { if (this.remesh(q, null) < 0) this.late.add(q); } else this.bent.set(q, null); }
+      if (this.dug(q.x0, q.z0, q.x1, q.z1)) { if (this.away(q) < 70) this.lay(q, null); else this.bent.set(q, null); }
     }
     this.streets.flush();
   }
@@ -119,14 +119,16 @@ export class GroundSystem {
   /** Streets drawn with fewer triangles because they are far away and room is scarce. */
   private coarse = new Set<Bed>(); private round: IterableIterator<Bed> | null = null;
   private away(q: Area) { const p = this.g.player.pos; return Math.hypot(Math.max(0, q.x0 - p.x, p.x - q.x1), Math.max(0, q.z0 - p.z, p.z - q.z1)); }
+  /** Draws a street, more coarsely if there is no room for it otherwise, and remembers it for later if even that fails. */
+  private lay(q: Bed, a: Area | null) { this.late.delete(q); let n = this.remesh(q, a); if (n < 0 && !this.coarse.has(q)) { this.coarse.add(q); n = this.remesh(q, null); if (n < 0) this.coarse.delete(q); } if (n < 0) this.late.add(q); return n; }
   private redraw() {
     const hi = this.g.perf.tier > 0; let left = hi ? 9000 : 3600; // corners a frame can afford
-    for (const [q, a] of this.bent) { this.bent.delete(q); const n = this.remesh(q, a); if (n < 0) this.late.add(q); left -= Math.max(60, n); if (left <= 0) break; }
+    for (const [q, a] of this.bent) { this.bent.delete(q); const n = this.lay(q, a); left -= Math.max(60, n); if (left <= 0) break; }
     let n = hi ? 2 : 1; for (const k of this.hollow) { this.hollow.delete(k); const old = this.tiles.get(k); if (!old) continue; const [x, z] = k.split(',').map(Number); this.g.phys.removeCollider(old); this.tiles.set(k, this.tileMesh(x, z)); if (--n <= 0) break; }
-    if (this.late.size && ++this.beat % 20 === 0) { let near: Bed | null = null, d = Infinity; for (const q of this.late) { const e = this.away(q); if (e < d) { d = e; near = q; } } if (near) { this.late.delete(near); if (this.remesh(near, null) < 0) this.late.add(near); } }
+    if (this.late.size && ++this.beat % 6 === 0) { let near: Bed | null = null, d = Infinity; for (const q of this.late) { const e = this.away(q); if (e < d) { d = e; near = q; } } if (near) this.lay(near, null); }
     // After an hour of digging the holes would fill the whole store
     if (this.bent.size) return; const M = this.streets, load = M.used / M.slots, full = load > 0.5, far = (hi ? 110 : 70) * (load > 0.8 ? 0.45 : load > 0.7 ? 0.65 : 1);
-    for (let i = 0; i < 6; i++) { const o = (this.round ??= this.ranges.keys()).next(); if (o.done) { this.round = null; return; } const q = o.value, d = this.away(q), was = this.coarse.has(q); if (was ? d < far * 0.7 : full && d > far) { if (was) this.coarse.delete(q); else this.coarse.add(q); this.bent.set(q, null); return; } }
+    for (let i = 0; i < 6; i++) { const o = (this.round ??= this.ranges.keys()).next(); if (o.done) { this.round = null; return; } const q = o.value, d = this.away(q), was = this.coarse.has(q); if (was ? d < far * 0.7 && load < 0.85 : full && d > far) { if (was) this.coarse.delete(q); else this.coarse.add(q); this.bent.set(q, null); return; } }
   }
   crater(p: Vector3, r: number, depth: number, apart = false) {
     r = clamp(r, 0.8, 7); depth = clamp(depth, 0.1, 1.3);
@@ -178,7 +180,7 @@ export class GroundSystem {
     if (need > M.left) return push && this.spare(q, need) ? this.remesh(q, area, false) : -1;
     // From here on nothing can fail
     if (!old) { const m = q.mesh ?? this.g.chunks[q.chunk]; m.hide(q.q); for (const i of q.also ?? []) m.hide(i); } else if (fresh) this.fold(q);
-    const s: Dug = fresh ? { bx, bz, coarse: far, blocks: new Map(), flats: [], get count() { return (this.blocks.size + this.flats.length) * 54; } } : old; if (fresh) this.ranges.set(q, s);
+    const s: Dug = fresh ? { bx, bz, coarse: far, blocks: new Map(), flats: [], get count() { return (this.blocks.size + this.flats.length) * 54; } } : old; if (fresh) this.ranges.set(q, s); while (s.flats.length > plain) M.give(s.flats.pop()!); // what is counted as free has to be free before the blocks ask for it
     const kerb = q.kerb, [nor, tint, uv, data] = M.at, P = M.pos, t = q.tex, u4 = q.uv, y = q.y, c = q.c, over = q.kerb ? [] : y ? this.strips(q, q).filter((o) => o.y![0] > y[0] + 0.01 || o.y![3] > y[3] + 0.01) : this.strips(q); let v = 0, top = -99;
     const put = (fx: number, fz: number, h: number, low: number, n: Vector3) => {
       const a = (1 - fx) * (1 - fz), b = fx * (1 - fz), e = (1 - fx) * fz, g = fx * fz, Y = h - low + (y && !kerb ? y[0] * a + y[1] * b + y[2] * e + y[3] * g + Math.min(0.05, Math.abs(h) * 0.4) : 0), dirt = 1 - clamp(-h * 1.6, 0, 0.55); if (Y > top) top = Y;
@@ -201,7 +203,7 @@ export class GroundSystem {
       M.wrote(slot, top);
     }
     if (fresh || more) {
-      while (s.flats.length > plain) M.give(s.flats.pop()!); while (s.flats.length < plain) s.flats.push(M.take());
+      while (s.flats.length < plain) s.flats.push(M.take());
       for (let f = 0; f < plain; f++) { const slot = s.flats[f]; v = slot * 54; top = -99; for (let i = f * fit; i < Math.min(flat.length, f * fit + fit); i++) { const [a, b, e, g] = flat[i]; if (kerb) { if (alongX) rib(a / bx, e / bx, 0, 0); else rib(b / bz, g / bz, 0, 0); continue; } const X = a / bx, Z = b / bz, X1 = e / bx, Z1 = g / bz; put(X, Z, 0, 0, lean); put(X, Z1, 0, 0, lean); put(X1, Z, 0, 0, lean); put(X1, Z, 0, 0, lean); put(X, Z1, 0, 0, lean); put(X1, Z1, 0, 0, lean); } done += 54; if (v < (slot + 1) * 54) M.blank(slot, v - slot * 54); M.wrote(slot, top); }
     }
     return done;
