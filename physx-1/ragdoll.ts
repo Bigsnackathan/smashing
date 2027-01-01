@@ -33,6 +33,8 @@ export interface RagdollOptions {
   /** Which groups count as floor, and which can be clutched while falling. */
   floor: number; grab?: number;
   owner: (part: number) => any; velocity?: Vec; solverIterations?: number;
+  /** How each bone was turning when physics took over, in radians a second, so that a runner's legs run on into the fall. */
+  turning?: Vec[];
 }
 interface Hold { joint: RAPIER.ImpulseJoint; body: Body; t: number }
 /** No body is ever thrown faster than this, in m/s. */
@@ -58,31 +60,55 @@ export class Ragdoll {
   private m: number[] = []; private I: number[] = []; private sub: number[][] = []; private own: JointDef[] = [];
   private goal: Vec[] = []; private bend: number[] = []; private tone: number[] = [];
   private floorY = 0; private balance = 0; private riseT = -1; private wound: Vec | null = null; private woundPart = 1; private pain = 0; private clock = Math.random() * 9; private yaw = 0;
+  /** Where each bone hangs on its parent, in the parent's space. */ private at: Vec[] = []; private look: number[] = []; private groups: number; private slack: { on: boolean; t: number; again: number; open: number }[] = [];
   private steps: { at: Vec; from: Vec; to: Vec; t: number }[] = []; private stepWait = 0; private steady = 0; private holds: (Hold | null)[] = [null, null]; private grabbed = 0; private stepsTaken = 0;
 
   constructor(readonly world: World, readonly plan: BodyPlan, pose: PoseLike, readonly o: RagdollOptions) {
     const s = (this.scale = o.scale ?? 1), W = world.world, v = o.velocity ?? v3(), total = plan.parts.reduce((a, p) => a + p.mass, 0), k = (o.mass ?? total * s * s * s) / total;
     // Small bones hung between heavy ones make a solver jitter, so each bone turns a little more sluggishly than its bare capsule would
     const inertia = (i: number, m: number, l: number, r: number) => m * ((l * l) / 12 + (r * r) / 3) * (i === plan.pelvis ? 6 : i === plan.chest ? 3 : 2.2);
-    this.n = plan.parts.length; let M = 0;
+    this.n = plan.parts.length; this.groups = o.groups; let M = 0; const start = this.join(pose, v);
     plan.parts.forEach((d, i) => {
-      const p = pose.p[i], q = pose.q[i], l = len(d.end) * s, r = d.r * s, m = d.mass * k, I = inertia(i, m, l, r); M += m;
-      const b = W.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q).setLinvel(v.x, v.y, v.z).setLinearDamping(0.02).setAngularDamping(0.35).setAdditionalSolverIterations(o.solverIterations ?? 6));
-      const c = (d.ball ? RAPIER.ColliderDesc.ball(r) : RAPIER.ColliderDesc.capsule(Math.max(0.01, l / 2 - r * 0.3), r)).setTranslation((d.end.x * s) / 2, (d.end.y * s) / 2, (d.end.z * s) / 2).setRotation(fromY(d.end)).setMassProperties(m, v3((d.end.x * s) / 2, (d.end.y * s) / 2, (d.end.z * s) / 2), v3(I, I, I), { x: 0, y: 0, z: 0, w: 1 }).setFriction(MATERIALS.flesh.friction).setRestitution(MATERIALS.flesh.restitution).setCollisionGroups(o.groups);
-      world.own(W.createCollider(c, b), o.owner(i)); this.bodies.push(b); this.m.push(m); this.I.push(I); this.sub.push([i]);
-      this.P.push(v3()); this.Q.push({ x: 0, y: 0, z: 0, w: 1 }); this.C.push(v3()); this.U.push(v3()); this.W.push(v3()); this.F.push(v3()); this.T.push(v3()); this.goal.push(v3(0, 1, 0)); this.bend.push(0); this.tone.push(0);
+      const { p, q, v, w } = start[i], l = len(d.end) * s, r = d.r * s, m = d.mass * k, I = inertia(i, m, l, r); M += m;
+      const b = W.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(q).setLinvel(v.x, v.y, v.z).setAngvel(w).setLinearDamping(0.02).setAngularDamping(0.35).setAdditionalSolverIterations(o.solverIterations ?? 10));
+      // The centre of mass counts from the middle of the capsule, which is already the middle of the bone
+      const c = (d.ball ? RAPIER.ColliderDesc.ball(r) : RAPIER.ColliderDesc.capsule(Math.max(0.01, l / 2 - r * 0.3), r)).setTranslation((d.end.x * s) / 2, (d.end.y * s) / 2, (d.end.z * s) / 2).setRotation(fromY(d.end)).setMassProperties(m, v3(), v3(I, I, I), { x: 0, y: 0, z: 0, w: 1 }).setFriction(MATERIALS.flesh.friction).setRestitution(MATERIALS.flesh.restitution).setCollisionGroups(o.groups);
+      this.shell.set(world.own(W.createCollider(c, b), o.owner(i)).handle, i); this.bodies.push(b); this.m.push(m); this.I.push(I); this.sub.push([i]);
+      this.P.push(v3()); this.Q.push({ x: 0, y: 0, z: 0, w: 1 }); this.C.push(v3()); this.U.push(v3()); this.W.push(v3()); this.F.push(v3()); this.T.push(v3()); this.goal.push(v3(0, 1, 0)); this.bend.push(0); this.tone.push(0); this.look.push(0); this.slack.push({ on: false, t: 0, again: 0, open: 0 });
     });
     this.mass = M;
     for (const j of [...plan.joints].reverse()) this.sub[j.parent].push(...this.sub[j.child]);
     for (const j of plan.joints) {
-      this.own[j.child] = j; const a = plan.parts[j.child].pivot, b = plan.parts[j.parent].pivot, at = v3((a.x - b.x) * s, (a.y - b.y) * s, (a.z - b.z) * s), z = v3();
-      let d: RAPIER.JointData; if (j.kind === 'hinge') { d = RAPIER.JointData.revolute(at, z, v3(1, 0, 0)); d.limitsEnabled = true; d.limits = [j.min!, j.max!]; } else d = RAPIER.JointData.spherical(at, z);
-      W.createImpulseJoint(d, this.bodies[j.parent], this.bodies[j.child], true).setContactsEnabled(false);
+      this.own[j.child] = j; const at = this.at[j.child], z = v3(), d = j.kind === 'hinge' ? RAPIER.JointData.revolute(at, z, v3(1, 0, 0)) : RAPIER.JointData.spherical(at, z);
+      const J = W.createImpulseJoint(d, this.bodies[j.parent], this.bodies[j.child], true); J.setContactsEnabled(false); this.stops(j, J, start[j.parent].q, start[j.child].q);
     }
-    world.track(this.bodies[plan.pelvis], 0.09 * s); world.track(this.bodies[plan.chest], 0.1 * s); world.track(this.bodies[plan.head], 0.08 * s);
+    // Trunk and head report what they hit. They are never swept on their own: a sweep stops one bone at the wall after the joints were solved and lets the rest fly on, which tears the body apart. See update().
+    for (const i of [plan.pelvis, plan.chest, plan.head]) world.track(this.bodies[i], Infinity);
     this.read(); const f = rot(v3(), this.Q[plan.pelvis], v3(0, 0, -1)); this.yaw = Math.atan2(-f.x, -f.z);
     for (const [, c] of plan.legs) { const e = this.tip(c, v3()); this.steps.push({ at: v3(e.x, e.y, e.z), from: v3(), to: v3(), t: -1 }); }
     this.floorY = Math.min(...this.steps.map((f) => f.at.y)) - 0.06 * s;
+  }
+  /** The pose it is given, put together so that every bone starts exactly where its parent ends, and moves as one body. */
+  private join(pose: PoseLike, v: Vec) {
+    const { plan, o } = this, s = this.scale, out = plan.parts.map((_, i) => ({ p: v3(pose.p[i].x, pose.p[i].y, pose.p[i].z), q: { ...pose.q[i] } as Quat, v: v3(v.x, v.y, v.z), w: o.turning?.[i] ? v3(o.turning[i].x, o.turning[i].y, o.turning[i].z) : v3() })); let mx = 0, my = 0, mz = 0, M = 0;
+    for (const j of plan.joints) { // parents come first in a plan
+      const a = plan.parts[j.child].pivot, b = plan.parts[j.parent].pivot, c = out[j.child], p = out[j.parent]; this.at[j.child] = v3((a.x - b.x) * s, (a.y - b.y) * s, (a.z - b.z) * s);
+      if (j.kind === 'hinge') { const h = clamp(hinge(p.q, c.q), j.min!, j.max!) / 2; c.q = mul(p.q, { x: Math.sin(h), y: 0, z: 0, w: Math.cos(h) }); }
+      const r = rot(v3(), p.q, this.at[j.child]); set(c.p, p.p.x + r.x, p.p.y + r.y, p.p.z + r.z); const t = cross(v3(), p.w, r); set(c.v, p.v.x + t.x, p.v.y + t.y, p.v.z + t.z);
+    }
+    plan.parts.forEach((d, i) => { const m = d.mass; M += m; mx += (out[i].v.x - v.x) * m; my += (out[i].v.y - v.y) * m; mz += (out[i].v.z - v.z) * m; }); for (const b of out) { b.v.x -= mx / M; b.v.y -= my / M; b.v.z -= mz / M; } // swinging limbs give the whole no speed of its own
+    return out;
+  }
+  /**
+   * How far a joint goes at the very most, kept by the solver itself. The muscles' end stops begin earlier and give a little; they alone
+   * lose against a heavy blow, and a neck or a spine then folds over backwards. A body that starts outside keeps the room it needs.
+   */
+  private stops(j: JointDef, J: RAPIER.ImpulseJoint, p: Quat, c: Quat) {
+    if (j.kind === 'hinge') { (J as RAPIER.RevoluteImpulseJoint).setLimits(j.min! - 0.05, j.max! + 0.05); return; }
+    const bone = norm(copy(v3(), this.plan.parts[j.child].end)), to = between(bone, j.centre!), B = between(v3(1, 0, 0), bone), A = mul(to, B); J.setFrameX1(A); J.setFrameX2(B); // both frames look along the bone when it lies in the middle of its cone
+    const e = mul(conj(mul(p, A)), mul(c, B)), k = e.w < 0 ? -1 : 1, raw = (J as unknown as { rawSet: { jointSetLimits(h: number, axis: number, min: number, max: number): void } }).rawSet;
+    const most = (axis: number, now: number, room: number) => { const m = Math.min(3.1, Math.max(room, Math.abs(2 * Math.asin(clamp(now * k, -1, 1))) + 0.05)); raw.jointSetLimits(J.handle, axis, -m, m); };
+    most(RAPIER.JointAxis.AngX, e.x, j.twist! + 0.3); most(RAPIER.JointAxis.AngY, e.y, j.swing! + 0.12); most(RAPIER.JointAxis.AngZ, e.z, j.swing! + 0.12);
   }
   dispose() { this.release(0); this.release(1); for (const b of this.bodies) this.world.removeBody(b); this.bodies.length = 0; }
 
@@ -123,15 +149,60 @@ export class Ragdoll {
       if (w > 50) { const k = 50 / w, a = this.W[i]; set(a, a.x * k, a.y * k, a.z * k); this.bodies[i].setAngvel(a, true); }
     }
   }
+  /** Which groups this body belongs to and touches from now on, for when it is picked up or let go. */
+  collide(groups: number) { this.groups = groups; this.shells(); }
+  private shells() { const off = new Set<number>(); this.slack.forEach((l, i) => { if (l.on) for (const k of this.sub[i]) off.add(k); }); this.bodies.forEach((b, i) => { const g = off.has(i) ? (this.groups & 0xffff0000) >>> 0 : this.groups; for (let k = 0; k < b.numColliders(); k++) b.collider(k).setCollisionGroups(g); }); }
+  /**
+   * A bone that hits the ground at speed is stopped there by the solver's own sweep, after the joints were solved, while the others finish
+   * their step. So the body is put together again at once, around the same middle; left to the joints, that gap comes back as spin.
+   * A limb caught behind something keeps opening its joint. After a few steps of that it goes slack: it touches nothing until it is back where
+   * it belongs. If it is caught again at once it is left alone for longer, so it does not flicker.
+   */
+  private mend() {
+    let worst = 0, change = false; const s = this.scale, dt = this.world.world.timestep;
+    for (const j of this.plan.joints) {
+      const l = this.slack[j.child], p = this.P[j.parent], e = rot(t2, this.Q[j.parent], this.at[j.child]), c = this.P[j.child], gap = Math.hypot(p.x + e.x - c.x, p.y + e.y - c.y, p.z + e.z - c.z) / s; worst = Math.max(worst, gap); l.t -= dt; l.open = gap > 0.03 ? l.open + 1 : Math.max(0, l.open - 0.25);
+      if (!l.on && l.open > 3) { l.again = l.t > -1 ? clamp(l.again * 2, 0.15, 2) : 0.15; l.on = change = true; l.t = l.again; } else if (l.on && gap < 0.012 && l.t <= 0) { l.on = false; l.t = l.open = 0; change = true; }
+    }
+    if (change) this.shells(); if (worst < 0.02) return;
+    const was = this.P.map((p) => copy(v3(), p)), d = v3(); for (const j of this.plan.joints) { const p = this.P[j.parent], e = rot(t2, this.Q[j.parent], this.at[j.child]); set(this.P[j.child], p.x + e.x, p.y + e.y, p.z + e.z); }
+    was.forEach((a, i) => { const p = this.P[i], k = this.m[i] / this.mass; d.x += (a.x - p.x) * k; d.y += (a.y - p.y) * k; d.z += (a.z - p.z) * k; }); this.P.forEach((p, i) => { add(p, d); this.bodies[i].setTranslation(p, false); });
+  }
+  /** Bones with something far heavier on top of them. */
+  private loads: { i: number; c: RAPIER.Collider; on: RAPIER.Collider; b: Body; t: number; top: boolean }[] = []; private shell = new Map<number, number>(); private borne: boolean[] = []; private duck = 0;
+  /** Something heavy lies on this body, and it cannot get up. */
+  get pinned() { return this.loads.some((l) => l.top); }
+  /**
+   * A car weighs a hundred times what a shin does. Between the two of them and the road no solver finds an answer in a few rounds: the
+   * bone sinks into the car, or is shot out sideways. So once such a weight comes down on a body that lies there, every bone near the ground
+   * passes it straight on: the heavy thing rests on it as it would on a stone, and the bone itself feels nothing of it.
+   */
+  private press() {
+    const { world } = this, low = this.floorY + 0.45 * this.scale;
+    for (const c of world.contacts) for (const [mine, on] of [[c.ca, c.cb], [c.cb, c.ca]]) {
+      const i = this.shell.get(mine.handle); if (i === undefined || this.shell.has(on.handle)) continue; const b = on.isValid() ? on.parent() : null; if (!b || !b.isDynamic() || b.mass() <= this.mass * 3 || this.loads.some((l) => l.c === mine && l.on === on)) continue; this.loads.push({ i, c: mine, on, b, t: 0, top: false });
+    }
+    const dt = world.world.timestep, heavy = (b: Body | null) => !!b && b.isDynamic() && b.mass() > this.mass * 3; this.duck -= dt;
+    if (this.o.grab && this.com.y < low) { const c = this.com; world.overlapSphere(set(tmp, c.x, c.y + this.scale, c.z), 1.6 * this.scale, this.o.grab, (_, x) => { const b = x.parent(); if (heavy(b) && b!.linvel().y < -1.5) this.duck = 0.1; }); } // about to land on it: by the time they touch it is too late
+    if (!this.loads.length && this.duck <= 0 && !this.borne.includes(true)) return;
+    this.loads = this.loads.filter((l) => {
+      if (!world.exists(l.b) || !l.on.isValid()) return false; let touch = false, up = 0; world.world.contactPair(l.c, l.on, (m, flipped) => { if (!m.numContacts()) return; for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) < 0.02) touch = true; up = m.normal(tmp).y * (flipped ? -1 : 1); });
+      l.t = touch ? 0 : l.t + dt; if (touch) l.top = up > 0.35 && this.C[l.i].y < low; return l.t < 0.15;
+    });
+    const held = this.pinned || this.duck > 0; this.C.map((c) => held && c.y < low).forEach((on, i) => { if (on !== !!this.borne[i]) { this.borne[i] = on; this.bodies[i].setDominanceGroup(on ? 1 : 0); } });
+  }
   /** Call right after the world has stepped: whatever the solver shot out of a squeeze never gets to fly. */
-  settle() { if (!this.bodies.length || this.bodies[this.plan.pelvis].isSleeping()) return; this.read(); this.tame(); }
+  settle() { if (!this.bodies.length || (this.bodies[this.plan.pelvis].isSleeping() && !this.loads.length)) return; this.read(); this.tame(); this.mend(); this.press(); }
   private tip(i: number, o: Vec) { const e = this.plan.parts[i].end, s = this.scale; rot(o, this.Q[i], set(t2, e.x * s, e.y * s, e.z * s)); return add(o, this.P[i]); }
 
   update(dt: number) {
     if (dt <= 0 || !this.bodies.length) return;
     this.age += dt; this.clock += dt; this.stun = Math.max(0, this.stun - dt); this.pain = Math.max(0, this.pain - dt * 0.12);
     const sp = len(this.vel); if (this.bodies[this.plan.pelvis].isSleeping() && this.riseT < 0) { this.rest += dt; return; }
-    this.read(); this.tame(); for (let i = 0; i < this.n; i++) { set(this.F[i], 0, 0, 0); set(this.T[i], 0, 0, 0); this.tone[i] = 0; }
+    this.read(); this.tame();
+    // Each bone looks as far ahead as it moves in this step. What it is about to touch then takes part in the same solve as the joints, so a wall stops the whole body. The faster, the more rounds the solver gets to agree on it.
+    for (let i = 0; i < this.n; i++) { const v = len(this.U[i]), far = Math.min(1.25, Math.ceil((v * dt + 0.02) * 20) / 20); if (far !== this.look[i]) { this.look[i] = far; this.bodies[i].setSoftCcdPrediction(far); this.bodies[i].setAdditionalSolverIterations(Math.round((this.o.solverIterations ?? 10) + Math.min(14, v * 0.3))); } }
+    for (let i = 0; i < this.n; i++) { set(this.F[i], 0, 0, 0); set(this.T[i], 0, 0, 0); this.tone[i] = 0; }
     const s = this.scale, pl = this.plan, hip = this.P[pl.pelvis], down = this.world.ray(hip, v3(0, -1, 0), 40, this.o.floor); if (down) this.floorY = hip.y - down.t; else if (this.age > 0.1) this.floorY = hip.y - 40; // queries only see new colliders after the first step
     const h = hip.y - this.floorY; this.onFloor = h < 1.05 * s || this.steps.some((_, i) => this.tip(pl.legs[i][1], tmp).y < this.floorY + 0.14 * s);
     this.rest = sp < 0.6 && !this.heldAt ? this.rest + dt : 0;
@@ -288,8 +359,11 @@ export class Ragdoll {
   }
   get hanging() { return !!(this.holds[0] || this.holds[1]); }
   private release(i: number) { const h = this.holds[i]; if (!h) return; this.holds[i] = null; if (this.world.world.getImpulseJoint(h.joint.handle) === h.joint) this.world.world.removeImpulseJoint(h.joint, true); }
-  /** Copies the simulated pose out for drawing. */
-  write(pose: PoseLike) { for (let i = 0; i < this.n; i++) { copy(pose.p[i], this.bodies[i].translation()); const q = this.bodies[i].rotation(), o = pose.q[i]; o.x = q.x; o.y = q.y; o.z = q.z; o.w = q.w; } }
+  /** Copies the simulated pose out for drawing: where the hips are and how every bone is turned. Each bone hangs from its parent, so what is drawn is one body whatever the solver has left open. */
+  write(pose: PoseLike) {
+    for (let i = 0; i < this.n; i++) { const q = this.bodies[i].rotation(), o = pose.q[i]; o.x = q.x; o.y = q.y; o.z = q.z; o.w = q.w; }
+    copy(pose.p[this.plan.pelvis], this.bodies[this.plan.pelvis].translation()); for (const j of this.plan.joints) { const a = pose.p[j.parent], r = rot(t2, pose.q[j.parent], this.at[j.child]), p = pose.p[j.child]; p.x = a.x + r.x; p.y = a.y + r.y; p.z = a.z + r.z; }
+  }
 }
 
 const UP = v3(0, 1, 0), tmp = v3(), t2 = v3(), eM = v3(), eL = v3(), rel = v3(), acc = v3(), dirA = v3(), dirB = v3();
@@ -303,5 +377,9 @@ function twist(p: Quat, c: Quat, axis: Vec) {
   const x = p.w * c.x - p.x * c.w - p.y * c.z + p.z * c.y, y = p.w * c.y + p.x * c.z - p.y * c.w - p.z * c.x, z = p.w * c.z - p.x * c.y + p.y * c.x - p.z * c.w, w = p.w * c.w + p.x * c.x + p.y * c.y + p.z * c.z, l = len(axis) || 1, d = (x * axis.x + y * axis.y + z * axis.z) / l;
   let a = 2 * Math.atan2(d, w); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; return a;
 }
+const conj = (a: Quat): Quat => ({ x: -a.x, y: -a.y, z: -a.z, w: a.w });
+const mul = (a: Quat, b: Quat): Quat => ({ x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z });
+/** The shortest turn from one unit direction to another. */
+function between(a: Vec, b: Vec): Quat { const t = turn(v3(), a, b), l = len(t), k = l < 1e-9 ? 0 : Math.sin(l / 2) / l; return { x: t.x * k, y: t.y * k, z: t.z * k, w: Math.cos(l / 2) }; }
 function fromY(d: Vec): Quat { const l = len(d) || 1, y = d.y / l; if (y > 0.9999) return { x: 0, y: 0, z: 0, w: 1 }; if (y < -0.9999) return { x: 1, y: 0, z: 0, w: 0 }; const x = d.z / l, z = -d.x / l, w = 1 + y, n = Math.hypot(x, z, w); return { x: x / n, y: 0, z: z / n, w: w / n }; }
 function segment(p: Vec, a: Vec, b: Vec) { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, t = clamp(((p.x - a.x) * x + (p.y - a.y) * y + (p.z - a.z) * z) / (x * x + y * y + z * z || 1), 0, 1); return Math.hypot(p.x - a.x - x * t, p.y - a.y - y * t, p.z - a.z - z * t); }
