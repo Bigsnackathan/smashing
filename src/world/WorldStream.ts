@@ -156,7 +156,7 @@ export class WorldStream {
   private nearby(all = false) { const { x, y, z } = this.g.player.eye, l = this.g.chunks; for (let i = 0; i < l.length; i++) { const q = l[(this.turn = (this.turn + 1) % l.length)]; if (q.geo && q.lod(x, y, z) && !all) return; } }
   flush() { for (const f of this.steps.splice(0)) f(); }
   update(raw: number) {
-    this.t += raw; this.tick -= raw; const { g } = this, p = g.player.pos, t0 = performance.now(), room = g.perf.tier ? 4 : 2.2; if (this.steps.length) do this.steps.shift()!(); while (this.steps.length && performance.now() - t0 < room);
+    this.t += raw; this.tick -= raw; const { g } = this, p = g.player.pos, t0 = performance.now(), room = (g.perf.tier ? 4 : 2.2) * g.perf.stream; if (this.steps.length) do this.steps.shift()!(); while (this.steps.length && performance.now() - t0 < room);
     const fast = Math.hypot(g.player.vel.x, g.player.vel.z); g.terrain.solid(p, 150 + clamp(fast, 0, 80), 1); g.ground.solid(p, 150 + clamp(fast, 0, 80), 12); this.eye.value.copy(g.props.center); this.near.value = 210 * (g.perf.tier ? 1 : 0.72);
     this.nearby(); if (this.tick > 0) return; this.tick = 0.2; this.patches(false); this.blocks(false); this.country(false);
     if (this.bay) { const d = Math.hypot(Math.max(0, Math.abs(p.x) - 390), Math.max(0, Math.abs(p.z) - 390)), out = d > (g.perf.tier ? 900 : 520); this.bay.far.visible = out; for (const m of this.bay.full) { const b = m.geometry.boundingSphere!; m.visible = Math.abs(b.center.x) < PLATE && Math.abs(b.center.z) < PLATE ? !out : b.center.distanceTo(p) - b.radius < 1300; } }

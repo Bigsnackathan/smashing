@@ -36,7 +36,7 @@ const LEVELS = 6;
  */
 export class Pipeline {
   private hdr: WebGLRenderTarget; private chain: WebGLRenderTarget[] = []; private blit: Blit; private size = new Vector2(); private boxes: Vector4[] = [];
-  /** How large the scene is drawn compared to the display. Falls before anything else when frames run late. */
+  /** How large the scene is drawn compared to the display. Set once, by the performance manager. */
   scale = 1;
   /** Bloom: how much of the light smears, and how bright it has to be. */
   readonly look = { strength: 0.085, knee: 1.1 }; /** Extra smear while something enormous happens, 0 to 1. */ surge = 0;
