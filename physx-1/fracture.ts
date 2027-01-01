@@ -25,6 +25,7 @@ export interface Shard {
   anchored: boolean;        // touches the panel border, so neighbouring structure holds it
   nb: number[];             // adjacent shards
   alive: boolean; start: number; count: number;
+  gone?: boolean;           // it has left its place for everyone to see
 }
 interface P { x: number; y: number; cut: boolean } // cut: the edge leaving this vertex is a fracture line
 

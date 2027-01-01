@@ -17,8 +17,11 @@ export class QuadMesh {
   }
   private vert(i: number, x: number, y: number, z: number, n: Vector3, u: number, v: number, c: RGB, b: number, a: number, layer: number, rnd: number, sink: number) {
     const p = i * 3, q = i * 4; this.pos[p] = x; this.pos[p + 1] = y; this.pos[p + 2] = z; this.nor[q] = Math.round(n.x * 127); this.nor[q + 1] = Math.round(n.y * 127); this.nor[q + 2] = Math.round(n.z * 127); this.uv[i * 2] = u; this.uv[i * 2 + 1] = v;
-    this.tint[q] = Math.min(255, c[0] * b * 127); this.tint[q + 1] = Math.min(255, c[1] * b * 127); this.tint[q + 2] = Math.min(255, c[2] * b * 127); this.tint[q + 3] = a; this.data[q] = layer; this.data[q + 1] = rnd * 255; this.data[q + 2] = sink;
+    this.tint[q] = Math.min(255, c[0] * b * 127); this.tint[q + 1] = Math.min(255, c[1] * b * 127); this.tint[q + 2] = Math.min(255, c[2] * b * 127); this.tint[q + 3] = a; this.data[q] = layer; this.data[q + 1] = rnd * 255; this.data[q + 2] = sink; this.data[q + 3] = this.first ? 1 : 0;
   }
+  private first = false;
+  /** The next quad begins a new small part, one that comes off on its own. Kept in the low bits of the wound, which the picture does not look at. */
+  cut() { this.first = true; }
   quads = 0; coarse = 0;
   /** Stamped on every new quad: which way and how far it stands out from its wall, so that it can sink in with distance. */
   sink = 0; private small: QuadMesh | null = null;
@@ -47,7 +50,7 @@ export class QuadMesh {
   /** Corner o, edges u*w and v*h with u x v = n. bottom darkens the lower edge to fake contact occlusion. */
   quad(o: Vector3, u: Vector3, v: Vector3, n: Vector3, w: number, h: number, uv: [number, number, number, number], layer: number, c: RGB, rnd = 0, bottom = 1, glass: number | boolean = true): number {
     if (this.quads * 16 >= this.data.length) this.more(this.quads + 1); const a = glass === true ? 255 : +glass, i = this.quads * 4;
-    for (let k = 0; k < 4; k++) { const x = k === 1 || k === 2 ? w : 0, y = k > 1 ? h : 0; this.vert(i + k, o.x + u.x * x + v.x * y, o.y + u.y * x + v.y * y, o.z + u.z * x + v.z * y, n, uv[k === 1 || k === 2 ? 2 : 0], uv[k > 1 ? 3 : 1], c, k < 2 ? bottom : 1, a, layer, rnd, this.sink); }
+    for (let k = 0; k < 4; k++) { const x = k === 1 || k === 2 ? w : 0, y = k > 1 ? h : 0; this.vert(i + k, o.x + u.x * x + v.x * y, o.y + u.y * x + v.y * y, o.z + u.z * x + v.z * y, n, uv[k === 1 || k === 2 ? 2 : 0], uv[k > 1 ? 3 : 1], c, k < 2 ? bottom : 1, a, layer, rnd, this.sink); } this.first = false;
     return this.quads++;
   }
 
@@ -114,6 +117,15 @@ export class QuadMesh {
   }
   /** Where a quad lies and what is painted on it, for ground that will be dug up. */
   corners(q: number) { const a = this.all, t = a.tint; return { p: a.pos.subarray(q * 12, q * 12 + 12), uv: a.uv.subarray(q * 8, q * 8 + 8), layer: a.data[q * 16], c: [t[q * 16] / 127, t[q * 16 + 1] / 127, t[q * 16 + 2] / 127] as RGB }; }
+  /** First quad and number of a group of small parts, and whether a quad begins a part. */
+  run(group: number): [number, number] { return [this.coarse + this.parts[group * 8], this.parts[group * 8 + 1]]; }
+  starts(q: number) { return (this.all.data[q * 16 + 3] & 7) === 1; }
+  /** Hands over the six corners of a quad's two triangles: place, normal, picture, layer, colour, chance number, light. */
+  each(q: number, f: (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, layer: number, c: RGB, rnd: number, glass: number) => void) {
+    const a = this.all, t = a.tint; for (const k of [0, 1, 2, 0, 2, 3]) { const i = q * 4 + k, p = i * 3, n = i * 4; f(a.pos[p], a.pos[p + 1], a.pos[p + 2], a.nor[n] / 127, a.nor[n + 1] / 127, a.nor[n + 2] / 127, a.uv[i * 2], a.uv[i * 2 + 1], a.data[n], [t[n] / 127, t[n + 1] / 127, t[n + 2] / 127], a.data[n + 1] / 255, t[n + 3] === LIT ? LIT / 255 + 1e-4 : 0); }
+  }
+  /** Draws quads to nothing, whether they are small parts or not. */
+  erase(q: number, n: number) { const a = this.all; a.pos.fill(0, q * 12, (q + n) * 12); if (!this.whole && q >= this.coarse) return; const at = this.geo.attributes.position as BufferAttribute; at.addUpdateRange(q * 12, n * 12); at.needsUpdate = true; }
   hide(q: number) {
     if (q < 0 || !this.geo) return;
     const i = q * 6;

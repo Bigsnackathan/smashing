@@ -257,7 +257,7 @@ export class StructuralDamageSystem {
     s.walls[f].forEach((row, side) => { for (const p of row) {
       if (p.state === 'gone') { open = true; continue; } let v = 0; if (p.shards) for (const q of p.shards) if (q.alive) v += prismVerts(q.pts.length / 2);
       if (p.shards && v <= this.copy) { torn.push(p); n += v; this.copy -= v; open = true; } else { whole.push(p); n += 6; }
-      bays.push({ p: { ...p, quad: -1, range: null, rebar: null, cols: [], shards: p.shards && torn[torn.length - 1] === p ? p.shards.filter((q) => q.alive).map((q) => ({ ...q })) : null }, o: p.o.clone().sub(c), side, limit: 0.32 + Math.random() * 0.45, out: Math.random() < 0.78 ? 1 : -0.7, gone: false });
+      bays.push({ p: { ...p, fittings: undefined, panes: undefined, quad: -1, range: null, rebar: null, cols: [], shards: p.shards && torn[torn.length - 1] === p ? p.shards.filter((q) => q.alive).map((q) => ({ ...q })) : null }, o: p.o.clone().sub(c), side, limit: 0.32 + Math.random() * 0.45, out: Math.random() < 0.78 ? 1 : -0.7, gone: false });
     } });
     if (open) n += whole.length * 6; g.destruct.makeRoom(n); const range = sm.begin(n), y = sp.y + f * sp.fh - c.y, H = V(0, sp.fh, 0), W = V(s.w, 0, 0);
     if (range) {

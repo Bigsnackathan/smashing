@@ -7,6 +7,7 @@ import type { RGB } from '../render/GeoWriter';
 import type { Range } from '../render/ShardMesh';
 import { L, WINDOWS } from '../render/TextureLab';
 import { BREAKS, MATERIALS, breachRadius, breakPoly, breakup, floating, fracture, ragged, inside, prismVerts, hull, LooseField, type LoosePiece, type Shard } from 'physx-1';
+import { Fixtures } from './Fixtures';
 import { SIDES, Structure, Y, type Extra, type Panel, type Slab } from './Structure';
 
 export interface Debris { body: Body; slot: number; range: Range; age: number; area: number; mass: number; mat: Mat; size: number; held: boolean; p: Panel; s: Shard; gen: number; /** Seconds it has hardly moved. */ still: number }
@@ -36,7 +37,10 @@ export class DestructionSystem {
   private dirtyCols = new Set<Panel>();
   tonnes = 0;
 
-  constructor(private g: Game) {}
+  /** Signs, trims and whole panes on walls that are breaking. */
+  readonly fixtures: Fixtures;
+  constructor(private g: Game) { this.fixtures = new Fixtures(g, (p, b) => this.trimOff(p, b), (p, s, v) => { this.pry(p, s, 0.05 + this.rng.next() * 0.1, v.clone()); this.torn.add(p); }, (p) => this.dirtyCols.add(p)); }
+  private torn = new Set<Panel>();
 
   init() {
     const L = (this.loose = new LooseField<LooseRef>(this.g.phys, 1, -6, 2)); L.look = this.g.perf.tier ? 5 : 8; L.holds = (o) => o?.type !== 'prop'; L.expels = (o) => o?.type !== 'structure' && o?.type !== 'landmark'; L.onHit = (o, w, v) => this.pelt(o, w, v); L.onRest = (o) => this.rest(o); L.onLost = (o) => { this.g.shards.free(o.ref.range); this.g.shards.freeSlot(o.ref.slot); };
@@ -62,7 +66,7 @@ export class DestructionSystem {
   /** Takes a structure out of the world with everything it owns, broken or not. */
   release(s: Structure, key?: string) {
     const { phys, shards } = this.g; this.over(s, (k) => { const l = this.cells.get(k), i = l?.indexOf(s) ?? -1; if (l && i >= 0) { l.splice(i, 1); if (!l.length) this.cells.delete(k); } });
-    const col = (c: Collider | null | undefined) => { if (c) phys.removeCollider(c); }, panel = (p: Panel) => { p.cols.forEach(col); p.cols.length = 0; shards.free(p.range); shards.free(p.rebar); p.range = p.rebar = null; p.shards = null; p.state = 'gone'; p.quad = -1; this.dirtyCols.delete(p); };
+    const col = (c: Collider | null | undefined) => { if (c) phys.removeCollider(c); }, panel = (p: Panel) => { p.cols.forEach(col); p.cols.length = 0; shards.free(p.range); shards.free(p.rebar); p.range = p.rebar = null; this.fixtures.forget(p); p.shards = null; p.state = 'gone'; p.quad = -1; this.dirtyCols.delete(p); };
     this.edges.delete(s); this.panes = this.panes.filter((o) => o.q.s !== s); this.front = this.front.filter((h) => h.q.s !== s || (h.hang && this.hanging--, false)); this.runs = this.runs.filter((h) => h.q.s !== s); this.spread = this.spread.filter((o) => o.q.s !== s);
     col(s.solid); s.solid = null; col(s.coreCol); s.coreCol = null; s.gables.forEach(col); s.gables = []; for (const e of s.extras) { shards.free(e.range); e.range = null; } s.strips.flat().forEach(col); s.strips = [];
     for (const f of s.walls) for (const w of f) w?.forEach(panel); for (const l of s.slabs) { col(l.col); shards.free(l.whole); l.panels.forEach(panel); } shards.free(s.coreRange); s.innerRanges.forEach((r) => shards.free(r)); s.walls = []; s.slabs = []; s.top = 0;
@@ -159,7 +163,7 @@ export class DestructionSystem {
     for (let j = 0; j < ny; j++) {
       let run = -1;
       for (let i = 0; i <= nx; i++) {
-        const x = (i + 0.5) * dx, y = (j + 0.5) * dy, solid = i < nx && p.shards.some((s) => s.alive && inside(s.pts, x, y));
+        const x = (i + 0.5) * dx, y = (j + 0.5) * dy, solid = i < nx && (p.shards.some((s) => s.alive && inside(s.pts, x, y)) || this.fixtures.glass(p, x, y));
         if (solid && run < 0) run = i;
         if (!solid && run >= 0) { this.panelBox(p, run * dx, j * dy, i * dx, (j + 1) * dy); run = -1; }
       }
@@ -167,8 +171,7 @@ export class DestructionSystem {
   }
 
   // ------------------------------------------------------------------ fracturing
-  private trims(p: Panel, burst: boolean) {
-    if (p.kind === 'wall') this.strip(p, burst);
+  private trimOff(p: Panel, burst: boolean) {
     const t = p.kind === 'wall' ? p.s.trims.get(p.floor * 1000 + p.side * 100 + p.bay) : undefined; if (!t) return; p.s.trims.delete(p.floor * 1000 + p.side * 100 + p.bay);
     for (let i = 0; i < t.n; i++) this.g.chunks[p.s.chunk].hide(t.q + i); if (!burst) return;
     const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h / 2).addScaledVector(p.n, 0.8);
@@ -177,10 +180,9 @@ export class DestructionSystem {
     else if (t.kind === 'pier' || t.kind === 'trim') { const pier = t.kind === 'pier', w = pier ? 0.48 : p.w, h = pier ? p.h : 0.24; this.loosePlate(p.o.clone().addScaledVector(p.n, pier ? 0.34 : 0.3).addScaledVector(p.u, pier ? -0.24 : 0).addScaledVector(p.v, pier ? 0 : p.h - h), p.u, p.v, p.n, w, h, 0.3, L.CONCRETE, L.RUBBLE, 'concrete', p.s.spec.tint, 2, p.n.clone().multiplyScalar(1.6), w / 4, h / 4); }
     else this.g.fx.chips(c, p.n.clone().multiplyScalar(3), 5, 0.16, p.s.spec.material as Mat, p.w * 0.6);
   }
-  /** The small parts of a bay come off: sills, ledges and signs, as a handful of chips. */
-  strip(p: Panel, burst: boolean) {
-    const k = p.floor * 1000 + p.side * 100 + p.bay, f = p.s.fine.get(k); if (f === undefined) return; p.s.fine.delete(k); this.g.chunks[p.s.chunk].drop(f);
-    if (burst) this.g.fx.chips(p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h * 0.6).addScaledVector(p.n, 0.3), p.n.clone().multiplyScalar(2), 3, 0.14, p.s.spec.material as Mat, p.w * 0.6);
+  /** Everything mounted on a bay comes off: sills, ledges, signs, awnings. */
+  strip(p: Panel, burst: boolean, vel?: Vector3) {
+    this.fixtures.clear(p, burst ? vel ?? p.n.clone().multiplyScalar(1.5) : null);
   }
   /** Reinforcing bars left bent and bare along the broken edge of a panel. */
   rebar(p: Panel) {
@@ -196,7 +198,7 @@ export class DestructionSystem {
   /** Takes a panel out of the standing building without breaking it, because it now belongs to a falling section. */
   lift(p: Panel) {
     if (p.kind === 'wall') this.splitStrip(p.s, p.floor, p.side);
-    this.trims(p, true); if (p.quad >= 0) { this.g.chunks[p.s.chunk].hide(p.quad); p.quad = -1; } this.hideExtras(p.s, p);
+    this.strip(p, true); if (p.quad >= 0) { this.g.chunks[p.s.chunk].hide(p.quad); p.quad = -1; } this.hideExtras(p.s, p);
     this.g.shards.free(p.range); p.range = null; this.g.shards.free(p.rebar); p.rebar = null;
     for (const c of p.cols) this.g.phys.removeCollider(c); p.cols.length = 0; this.dirtyCols.add(p); p.shards = null; p.state = 'gone'; p.frac = 0; this.edges.add(p.s); // rebuildCols then drops what lay on it
   }
@@ -211,8 +213,8 @@ export class DestructionSystem {
     this.gen = d.gen + 1; for (const s of parts) { const c = u.clone().multiplyScalar(s.cx - d.s.cx).addScaledVector(v, s.cy - d.s.cy); this.spawnDebris(fake, s, V(lv.x, Math.abs(lv.y) * 0.25, lv.z).multiplyScalar(0.7).addScaledVector(c.normalize(), 1.6).add(V(0, this.rng.range(0.4, 1.8), 0))); } this.gen = 0;
     this.g.fx.dust(V(t.x, t.y, t.z), 2, 1.1, V(0, 0.3, 0), d.mat); this.g.fx.chips(V(t.x, t.y, t.z), V(0, 2, 0), 5, 0.09, d.mat, 0.8);
   }
-  private hideIntact(p: Panel, glassOnly = false) {
-    if (!glassOnly || p.s.trims.get(p.floor * 1000 + p.side * 100 + p.bay)?.kind === 'bay') this.trims(p, true);
+  private hideIntact(p: Panel) {
+    if (p.kind === 'wall' && p.s.trims.get(p.floor * 1000 + p.side * 100 + p.bay)?.kind === 'bay') this.trimOff(p, true);
     if (p.quad >= 0) { this.g.chunks[p.s.chunk].hide(p.quad); p.quad = -1; }
     if (p.kind === 'slab' && p.range) { this.g.shards.free(p.range); p.range = null; }
   }
@@ -298,17 +300,16 @@ export class DestructionSystem {
     for (const s of list) { s.start += range.start; this.writePrism(p, s, 0, null); }
     if (p.kind === 'wall') this.splitStrip(p.s, p.floor, p.side);
     this.hideIntact(p); this.hideExtras(p.s, p);
-    if (p.state === 'intact') this.breakGlass(p, false);
-    this.trims(p, true);
+    if (p.state === 'glassless') p.broken = 255;
     if (p.range) { this.g.shards.free(p.range); p.range = null; }
-    p.state = 'fractured'; p.shards = list; p.range = range;
+    p.state = 'fractured'; p.shards = list; p.range = range; this.fixtures.mount(p);
     this.furnish(p);
     this.dirtyCols.add(p); return true;
   }
   /** Glass falls out of a bay; the frame stays standing with a real opening. */
   breakGlass(p: Panel, rebuild = true) {
     const wins = p.kind === 'wall' && !p.s.spec.skeleton ? WINDOWS[p.layer] : undefined;
-    if (!wins || p.state !== 'intact') return;
+    if (!wins || p.state !== 'intact') return; if (!rebuild) p.broken = 255;
     const strips = rebuild ? stripShards(p.w, p.h, wins) : [], total = strips.length * prismVerts(4); let range: Range | null = null;
     if (rebuild) { this.makeRoom(total); range = this.g.shards.begin(total); if (!range) { this.mark(p, 2); return; } strips.forEach((s, i) => { s.start = range!.start + i * prismVerts(4); s.count = prismVerts(4); this.writePrism(p, s, 0, null); }); } // no room to draw the frame: the pane holds
     for (const w of wins) {
@@ -319,8 +320,8 @@ export class DestructionSystem {
     if (!rebuild) return;
     // Four solid strips around the opening replace the flat quad.
     this.splitStrip(p.s, p.floor, p.side);
-    this.hideIntact(p, true);
-    p.state = 'glassless';
+    this.hideIntact(p);
+    p.state = 'glassless'; p.broken = 255;
     p.range = range;
     p.shards = strips; this.dirtyCols.add(p); this.furnish(p);
   }
@@ -546,10 +547,11 @@ export class DestructionSystem {
   private breach(q: Panel, b: Blow, lag: number) {
     const { p, dir, R } = b, crackOnly = R < 0.34;
     const r = p.clone().sub(q.o), ix = clamp(r.dot(q.u), 0, q.w), iy = clamp(r.dot(q.v), 0, q.h);
-    if (crackOnly) { if (q.state === 'intact' && WINDOWS[q.layer]?.some((w) => ix > w[0] * q.w && ix < w[2] * q.w && iy > w[1] * q.h && iy < w[3] * q.h)) this.breakGlass(q); else if (R > 0.2) this.fracturePanel(q, ix, iy, 0.5); return; }
+    if (crackOnly) { if (q.state === 'intact' && WINDOWS[q.layer]?.some((w) => ix > w[0] * q.w && ix < w[2] * q.w && iy > w[1] * q.h && iy < w[3] * q.h)) this.breakGlass(q); else { if (R > 0.2) this.fracturePanel(q, ix, iy, 0.5); this.fixtures.smash(q, ix, iy, R); } return; }
+    const u0 = r.dot(q.u), v0 = r.dot(q.v), depth = Math.abs(r.dot(q.n)), rr = Math.sqrt(Math.max(0, R * R - depth * depth)); if (q.state === 'intact') this.fixtures.struck(q, u0, v0, rr); else this.fixtures.smash(q, u0, v0, rr);
     this.fracturePanel(q, ix, iy, R * 0.7);
     if (!q.shards || !q.range) return;
-    const u0 = r.dot(q.u), v0 = r.dot(q.v), depth = Math.abs(r.dot(q.n)), rr = Math.sqrt(Math.max(0, R * R - depth * depth)), m = BREAKS[q.s.spec.material] ?? BREAKS.concrete, peak = Math.min(22, 6.5 + R * 2.6), rng = this.rng;
+    const m = BREAKS[q.s.spec.material] ?? BREAKS.concrete, peak = Math.min(22, 6.5 + R * 2.6), rng = this.rng;
     for (const sh of q.shards) {
       if (!sh.alive) continue;
       const dx = sh.cx - u0, dy = sh.cy - v0, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx), rim = rr * (1 + 0.07 * Math.sin(3 * a + b.seed) + 0.06 * Math.sin(5 * a - b.seed * 2)); // no hole is a circle
@@ -576,12 +578,12 @@ export class DestructionSystem {
   /** Pieces that have broken free and still stand in their place, waiting for the break to open round them. To everything else in the game they have gone already. */
   private front: Loosening[] = []; private hanging = 0;
   private pry(q: Panel, s: Shard, t: number, v: Vector3, w?: Vector3, hang = false) {
-    if (!s.alive) return; s.alive = false; this.dirtyCols.add(q); if (!q.range) { this.spawnDebris(q, s, v, false, w); return; }
+    if (!s.alive) return; s.alive = false; this.dirtyCols.add(q); if (!q.range) { s.gone = true; this.fixtures.shaken(q); this.spawnDebris(q, s, v, false, w); return; }
     const o: Loosening = { q, s, r: q.range, t, v, w, hang, ease: hang ? 0.22 : 0.05, lift: 0, fresh: true }; if (t <= 0 && this.born < (this.g.perf.tier ? 44 : 18)) { this.leave(o); return; } q.going = (q.going ?? 0) + 1; this.front.push(o);
   }
   /** It comes away: from here on it is a piece of debris. */
   private leave(o: Loosening) {
-    const { q, s } = o, d = this.spawnDebris(q, s, o.v, false, o.w); if (o.r.count) this.g.shards.blank(s.start, s.count); if (d && o.lift) this.levitate([d], o.lift);
+    const { q, s } = o, d = this.spawnDebris(q, s, o.v, false, o.w); s.gone = true; this.fixtures.shaken(q); if (o.r.count) this.g.shards.blank(s.start, s.count); if (d && o.lift) this.levitate([d], o.lift);
   }
   private advance(dt: number) {
     const F = this.front, { perf, fx } = this.g; if (!F.length) return; let room = Math.max(perf.tier ? 40 : 14, Math.ceil(F.length / 7)), move = perf.tier ? 60 : 24;
@@ -620,7 +622,7 @@ export class DestructionSystem {
   /** Raises the cracks, soot or darkness on a panel. Never heals it. */
   mark(p: Panel, crack: number, soot = 0, dark = false) {
     if (p.state === 'gone') return; const w = Math.max(p.wound & 3, crack) | (Math.max((p.wound >> 2) & 3, Math.min(3, soot)) << 2) | (dark ? 16 : p.wound & 16); if (w === p.wound) return; p.wound = w;
-    if (p.quad >= 0) this.g.chunks[p.s.chunk].wound(p.quad, w); if (p.range?.count) this.g.shards.wound(p.range, w);
+    if (p.quad >= 0) this.g.chunks[p.s.chunk].wound(p.quad, w); if (p.range?.count) this.g.shards.wound(p.range, w); this.fixtures.wound(p, w);
   }
   /** Cracks run out from a blow into the walls around it. */
   private crackAround(s: Structure, p: Vector3, R: number) {
@@ -662,10 +664,11 @@ export class DestructionSystem {
     if (q.state === 'gone') return; const whole = q.state === 'intact' || q.state === 'glassless';
     if (whole) {
       if (q.kind === 'wall') this.splitStrip(q.s, q.floor, q.side); if (q.state === 'intact') this.breakGlass(q, false);
-      this.hideIntact(q); this.hideExtras(q.s, q); this.trims(q, true); this.g.shards.free(q.range); q.range = null;
+      this.hideIntact(q); this.hideExtras(q.s, q); this.g.shards.free(q.range); q.range = null;
       const hi = this.g.perf.tier > 0, few = ++this.burst > (hi ? 26 : 8); // it goes straight to pieces, without being drawn as a cracked wall first
       q.shards = fracture(q.w, q.h, q.kind === 'wall' && !q.s.spec.skeleton ? WINDOWS[q.layer] ?? NONE : NONE, q.w * this.rng.range(0.25, 0.75), q.h * this.rng.range(0.25, 0.75), 0.9, this.rng, few ? 0.3 : hi ? 0.65 : 0.45);
     }
+    this.strip(q, true, vel.clone().multiplyScalar(0.7).addScaledVector(q.n, 0.8));
     if (q.shards) for (const s of q.shards) {
       if (!s.alive) continue; s.alive = false; const k = clamp((0.6 / s.area) ** 0.2, 0.7, 1.5), v = vel.clone().multiplyScalar(k * this.rng.range(0.6, 1.2)).add(this.tv.set(this.rng.range(-1, 1), this.rng.range(-0.4, 0.9), this.rng.range(-1, 1)));
       if (this.rng.next() < keep) this.spawnDebris(q, s, v); else if (s.area > 0.12) this.fling(q, s, q.o.clone().addScaledVector(q.u, s.cx).addScaledVector(q.v, s.cy).addScaledVector(q.n, -q.t / 2), v, false);
@@ -679,7 +682,7 @@ export class DestructionSystem {
     for (const s of this.near(p, r)) {
       if (s.spec.skeleton || s.spec.kind === 'highway' || (!s.active && fresh-- <= 0)) continue;
       this.activate(s); const fh = s.spec.fh, f0 = Math.max(0, Math.floor((p.y - r - s.spec.y) / fh)), f1 = Math.min(s.top - 1, Math.floor((p.y + r - s.spec.y) / fh));
-      for (let f = f0; f <= f1; f++) for (let side = 0; side < 4; side++) for (const q of s.walls[f][side]) if (q.state === 'intact' && !q.due && WINDOWS[q.layer]) { const d = panelDist(q, p); if (d < r) found.push([d, q]); }
+      for (let f = f0; f <= f1; f++) for (let side = 0; side < 4; side++) for (const q of s.walls[f][side]) if ((q.state === 'intact' || q.panes) && !q.due && WINDOWS[q.layer]) { const d = panelDist(q, p); if (d < r) found.push([d, q]); }
     }
     found.sort((a, b) => a[0] - b[0]); for (const [d, q] of found) { if (n >= max) break; n++; q.due = true; this.panes.push({ q, t: (d - found[0][0]) / 42 + this.rng.range(0, 0.05) }); }
     return n;
@@ -687,7 +690,7 @@ export class DestructionSystem {
   private found: [number, Panel][] = []; private panes: { q: Panel; t: number }[] = [];
   /** Sends the windows of one floor out one bay after another, as when the frame around them twists. */
   unzip(s: Structure, f: number, side: number) { const row = s.walls[f]?.[side]; if (!row) return; const back = this.rng.chance(0.5); row.forEach((q, i) => { if (q.state === 'intact' && !q.due) { q.due = true; this.panes.push({ q, t: (back ? row.length - 1 - i : i) * 0.07 }); } }); }
-  private popGlass(dt: number) { let n = this.g.perf.tier ? 8 : 3; const P = this.panes; for (let i = 0; i < P.length; i++) { const o = P[i]; o.t -= dt; if (o.t > 0 || n <= 0) continue; P[i--] = P[P.length - 1]; P.pop(); o.q.due = false; if (o.q.state === 'intact') { n--; this.breakGlass(o.q); } } }
+  private popGlass(dt: number) { let n = this.g.perf.tier ? 8 : 3; const P = this.panes; for (let i = 0; i < P.length; i++) { const o = P[i]; o.t -= dt; if (o.t > 0 || n <= 0) continue; P[i--] = P[P.length - 1]; P.pop(); o.q.due = false; if (o.q.state === 'intact') { n--; this.breakGlass(o.q); } else if (o.q.panes) { n--; this.fixtures.smash(o.q); } } }
 
   // ------------------------------------------------------------------ coming back to it
   /** Everything needed to put a damaged building back exactly as it was left. */
@@ -695,15 +698,15 @@ export class DestructionSystem {
   /** Gives one panel the damage it is known to have. */
   private seat(p: Panel, state: Panel['state'], wound: number, frac: number, list: Shard[] | null) {
     const { s } = p, { shards } = this.g, l = p.floor, k = p.kind === 'wall' ? p.side : 4;
-      if (k < 4) this.splitStrip(s, l, k); this.trims(p, false); this.hideIntact(p); if (k < 4 && s.spec.kind === 'highway') this.hideExtras(s, p); p.state = state; p.frac = frac; p.wound = wound; p.shards = list && state !== 'gone' ? list.map((x) => ({ ...x, nb: [], anchored: true })) : null; this.dirtyCols.add(p);
-      if (p.shards?.length) { let total = 0; for (const x of p.shards) { x.count = prismVerts(x.pts.length / 2); x.start = total; total += x.count; } this.makeRoom(total); p.range = shards.begin(total); if (p.range) for (const x of p.shards) { x.start += p.range.start; this.writePrism(p, x, 0, null); } }
+      if (k < 4) this.splitStrip(s, l, k); if (state === 'gone') this.strip(p, false); this.hideIntact(p); if (k < 4 && s.spec.kind === 'highway') this.hideExtras(s, p); p.state = state; p.frac = frac; p.wound = wound; p.shards = list && state !== 'gone' ? list.map((x) => ({ ...x, nb: [], anchored: true })) : null; this.dirtyCols.add(p);
+      if (p.shards?.length) { let total = 0; for (const x of p.shards) { x.count = prismVerts(x.pts.length / 2); x.start = total; total += x.count; } this.makeRoom(total); p.range = shards.begin(total); if (p.range) for (const x of p.shards) { x.start += p.range.start; this.writePrism(p, x, 0, null); } if (k < 4 && state !== 'gone') { if (state === 'glassless') p.broken = 255; this.fixtures.mount(p, true); } }
   }
   /** Damage somebody else has done to a panel, which may already be damaged here. What is missing afterwards comes loose. */
   adopt(p: Panel, state: Panel['state'], wound: number, frac: number, list: Shard[] | null) {
     const c = p.o.clone().addScaledVector(p.u, p.w / 2).addScaledVector(p.v, p.h / 2), m = p.s.spec.material, was = p.frac, { fx } = this.g;
     if (state === 'gone') { this.shatterPanel(p, p.n.clone().multiplyScalar(1.5), 0.3); fx.jetOut(c, p.n, 2, 4, 1.4, m); }
     else if (state === 'glassless') { if (p.state === 'intact') this.breakGlass(p); }
-    else if (state === 'fractured') { if (p.state === 'intact') this.breakGlass(p, false); this.g.shards.free(p.range); this.g.shards.free(p.rebar); p.range = p.rebar = null; this.seat(p, state, Math.max(wound & 3, p.wound & 3) | Math.max(wound & 12, p.wound & 12) | ((wound | p.wound) & 16), frac, list); this.rebar(p); if (was - frac > 0.02) { fx.jetOut(c, p.n, 2, 5, 1, m); fx.chips(c, p.n.clone().multiplyScalar(4), 4 + (was - frac) * 12, 0.14, m, 1); } }
+    else if (state === 'fractured') { const had = p.state === 'intact' ? [0, 1] : p.panes?.map((o) => o.w) ?? []; this.g.shards.free(p.range); this.g.shards.free(p.rebar); p.range = p.rebar = null; this.seat(p, state, Math.max(wound & 3, p.wound & 3) | Math.max(wound & 12, p.wound & 12) | ((wound | p.wound) & 16), frac, list); this.fixtures.lost(p, had); this.rebar(p); if (was - frac > 0.02) { fx.jetOut(c, p.n, 2, 5, 1, m); fx.chips(c, p.n.clone().multiplyScalar(4), 4 + (was - frac) * 12, 0.14, m, 1); } }
     this.mark(p, wound & 3, (wound >> 2) & 3, !!(wound & 16)); if (state !== 'intact') { this.edges.add(p.s); this.g.structural.check(p.s); }
   }
   restore(s: Structure, m: Snapshot, key = '') {
@@ -717,7 +720,7 @@ export class DestructionSystem {
   }
 
   update(dt: number) {
-    this.born = this.flung = this.burst = 0; this.pelts = this.g.perf.tier ? 6 : 3; this.hitBudget = this.g.perf.tier ? 5 : 2; if (this.riding.length) this.ride(); if (dt > 0) { this.sweep(); this.crackOn(dt); this.spreadOut(dt); this.advance(dt); this.popGlass(dt); } for (const s of this.edges) { this.edges.delete(s); if (s.active) this.trimEdges(s); if (!this.g.perf.tier) break; }
+    this.born = this.flung = this.burst = 0; this.pelts = this.g.perf.tier ? 6 : 3; this.hitBudget = this.g.perf.tier ? 5 : 2; if (this.riding.length) this.ride(); if (dt > 0) { for (const q of this.torn) { this.torn.delete(q); this.settlePanel(q, q.n); } this.fixtures.update(); this.sweep(); this.crackOn(dt); this.spreadOut(dt); this.advance(dt); this.popGlass(dt); } for (const s of this.edges) { this.edges.delete(s); if (s.active) this.trimEdges(s); if (!this.g.perf.tier) break; }
     { const a = this.g.shards.alloc; if (a.used > a.capacity * 0.86) this.clear(this.g.perf.tier ? 30 : 14); } // a few at a time and ahead of need
     for (const w of this.waiting.splice(0, this.g.perf.tier ? 200 : 70)) this.fling(...w); if (dt > 0) { this.loose.step(dt, this.g.phys.gravity); for (const o of this.loose.pieces) this.g.shards.setBody(o.ref.slot, o.p, o.q); } { let n = this.g.perf.tier ? 5 : 2; for (const d of this.toSplit) { if (n-- <= 0) break; this.toSplit.delete(d); this.splitDebris(d); } if (this.toSplit.size > 30) this.toSplit.clear(); }
     for (let i = this.lifted.length - 1; i >= 0; i--) { const q = this.lifted[i]; q.t -= dt; const on = this.debris.includes(q.d); if (on && Math.random() < dt * 6) { const t = q.d.body.translation(); this.g.glow.mote(V(t.x, t.y, t.z), V(0, 0.4, 0), 0.5, 0.05, 0.4, 0xe2c2ff, 0x5a1fc0, 0, 0); } if (q.t <= 0 || !on) { if (on) q.d.body.setGravityScale(1, true); this.lifted.splice(i, 1); } }

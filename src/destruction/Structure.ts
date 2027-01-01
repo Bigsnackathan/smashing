@@ -5,6 +5,7 @@ import type { Range } from '../render/ShardMesh';
 import type { Collider } from '../physics/PhysicsSystem';
 import { L } from '../render/TextureLab';
 import type { Shard } from 'physx-1';
+import type { Fitting, Pane } from './Fixtures';
 import { cooler, dress, parapet, roofGear } from './Facade';
 
 export interface StructureSpec {
@@ -47,6 +48,8 @@ export interface Panel {
   due?: boolean;
   /** Pieces that have broken free and are about to leave. */
   going?: number;
+  /** What is mounted on it, once it has begun to break; its windows that are still whole; those that are not, one bit each. */
+  fittings?: Fitting[]; panes?: Pane[]; broken?: number;
 }
 
 export interface Slab { y: number; panels: Panel[]; split: boolean; whole: Range | null; col: Collider | null }

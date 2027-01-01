@@ -216,7 +216,8 @@ export class ShardMesh {
     if (!all && d >= R + 2) { if (l.rad < 0.0008 * d) return n; const q = R / d, c = (Math.cos(s.half + s.turn) * Math.sqrt(1 - q * q) - Math.sin(s.half + s.turn) * q) * d, g = dx * s.gx + dz * s.gz; if (g + dy * s.gy < c && g - dy * s.gy < c) return n; }
     const far = s.move * 127 + d * 6;
     for (let i = l.r.start, end = i + l.r.count; i < end; i += 3) {
-      if (D[i / 3]) continue; if (!all) { const k = i * 3, m = i * 4, y = N[m + 1], f = N[m] * (P[k] - s.x) + N[m + 2] * (P[k + 2] - s.z); if (f + y * (P[k + 1] - s.y) > far && f + y * (P[k + 1] + s.y) > far && W[m] !== L.METAL && W[m] !== L.PLASTER) continue; }
+      if (D[i / 3]) continue; if (!all && l.r.count > 6) { // a pane is seen from both sides
+        const k = i * 3, m = i * 4, y = N[m + 1], f = N[m] * (P[k] - s.x) + N[m + 2] * (P[k + 2] - s.z); if (f + y * (P[k + 1] - s.y) > far && f + y * (P[k + 1] + s.y) > far && W[m] !== L.METAL && W[m] !== L.PLASTER) continue; }
       I[n++] = i; I[n++] = i + 1; I[n++] = i + 2;
     }
     return n;
